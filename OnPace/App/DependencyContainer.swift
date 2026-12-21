@@ -69,7 +69,7 @@ final class DependencyContainer {
     /// Configure live services (called once at app launch)
     func configureLiveServices() {
         healthDataSource = RealHealthDataSource()
-        llmClient = MockLLMClient() // replaced by OpenAICompatibleClient in checklist step 4
+        llmClient = OpenAICompatibleClient()
         watchExporter = RealWatchExporter()
         clock = SystemClock()
     }
