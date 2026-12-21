@@ -1,3 +1,11 @@
+# ORCHESTRATOR UPDATE — REVIEW-DRIVEN QUEUE (after current H1d slice finishes; `git merge main` FIRST — main has the timezone-correct CalendarDay the reviewer's B1 is about; re-run the suite and fix whatever breaks)
+Source: Design/review/review-health.md (Sonnet reviewer; read it) + Design/ORCHESTRATION.md "Spec decisions". These come BEFORE H2/H3.
+- [ ] HA  After merging main: verify RunMatcher/MissDetector/EnergyAggregator tests build their inputs from absolute fixed ISO instants (not CalendarDay(...).date or Date()) so a CalendarDay bug can't cancel out; assert exact window boundaries for Chicago, Auckland and both DST transitions. Remove non-determinism (review M5, M4: one shared FakeHealthDataSource, no hardcoded duplicates).
+- [ ] HB  MissDetector rewrite (review B4): compute from the ORDERED list of planned workouts (status/reason/resolution): walk backward, skip paused/skipped/sick/injured, STOP at any completed run, count trailing .missed; .moved/.paused handled per spec. Replace the two wrong tests (consecutiveMissesResetsOnCompletedRun, sickInjuredBreak...) with ones using real completed runs, incl. busy-completed-busy => 1 and busy-sick-busy per spec section 10. Remove the side type duplicating the real model (M1) and fabricated reasons.
+- [ ] HC  RunMatcher remaining spec rules (review M2); EnergyAggregator: failure must be "unknown"/nil, never 0 (M3, hard rule 7).
+- [ ] HD  (= H2) REAL WorkoutKitMapper under `#if canImport(WorkoutKit)`: CustomWorkout/IntervalBlock/IntervalStep, goals (time/distance), targets (pace -> speed m/s with the range reversed, HR zone/range), work/recovery kinds, <=40 step cap, supportsAlert drop-and-report; validate() before mapping; delete the fake home-made types; assert structure (goal kind+value, alert range, iterations, step count) in tests. WatchExportService stub must return a FAILURE ("WorkoutKit unavailable") in simulator, never .scheduled (decision 6); real scheduling under canImport; reconcile/remove/isScheduled real.
+- [ ] HE  (= H3) real HealthDataSource over HKHealthStore (READ-ONLY; empty = unknown) + HealthSyncService (ModelActor). (= H4) STATUS.md + device checklist.
+
 # ORCHESTRATOR UPDATE #6 — H1a DONE (EnergyAggregator tests fixed)
 
 State: Fixed two failing tests by correcting test inputs/expectations per spec:
@@ -70,6 +78,22 @@ All MissDetector tests pass. Tests verify spec behavior:
 - PlannedWorkoutInfo converter - Already exists as PlannedWorkoutView(from: PlannedWorkout) in RunMatcher.swift
 
 All 174 tests pass.
+
+# ORCHESTRATOR UPDATE #9 — H1d DONE (Cleanup debts completed)
+
+State: Completed remaining cleanup debts from brief:
+- EnergyAggregator.swift:96 - Fixed to use `clock.calendarDayComponents().dayOffset(1)` instead of `Calendar.current.date(byAdding:)`
+- FakeHealthDataSource.swift:144 - Fixed isSameDay to use UTC calendar instead of `Calendar.current`
+- MissDetector tests - Moved from HealthServicesTests.swift to dedicated OnPaceTests/MissDetectorTests.swift with 14 tests covering:
+  - Basic miss detection, sick/injured exclusions, unknown history path
+  - Consecutive miss threshold and streak tracking
+  - America/Chicago and Pacific/Auckland time zones
+  - DST spring forward (2024-03-10) and fall back (2024-11-03)
+  - DST boundary edge cases for 2027-03-14 and 2026-11-01
+  - Window close at D+1 03:00 in Chicago and Auckland
+- Calendar.current grep - Verified only UI-presentation code uses it; Health/Watch/Core/Models use Clock/CalendarDay API
+
+All tests pass. H1d ticked, stop.
 
 # ORCHESTRATOR UPDATE #4 — H1 split into one-file slices (H1 agent hit 60% context just reading)
 Slices now: H1a EnergyAggregator, H1b RunMatcher, H1c MissDetector (each: review ONE file vs spec, fix, real tests, commit, tick, stop). Then H2 (WorkoutKitMapper + WatchExportService real), H3 (HealthDataSource + HealthSyncService), H4 (STATUS.md).
