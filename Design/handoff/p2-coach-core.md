@@ -12,7 +12,7 @@ Existing, compiling but UNREVIEWED + largely UNTESTED: Coach/{ThinkingStripper,L
 - Use grep/sed ranges instead of reading whole big files. Commit after every file; tick below after each slice; if you pass ~60% context: commit, update this file, stop.
 
 ## Slice queue (each = fresh agent)
-- [ ] C1: ThinkingStripper (think tags: closed, unterminated, nested, none, multiple) + LLMConfig + Keychain protocol + in-memory double (key never encoded; accessibility AfterFirstUnlock for the real one). Real tests for both.
+- [x] C1: ThinkingStripper (think tags: closed, unterminated, nested, none, multiple) + LLMConfig + Keychain protocol + in-memory double (key never encoded; accessibility AfterFirstUnlock for the real one). Real tests for both.
 - [ ] C2: OpenAICompatibleClient conforms to LLMClient: non-stream + SSE chat stream, timeouts per contract, cancellation (keeps partial text), json_schema -> json_object -> plain mode ladder, extra request body, connection test; injectable URLSession/transport; URLProtocol tests. Wire it in `configureLiveServices()`.
 - [ ] C3: ContextBudgeter (token estimate + rolling summary trigger) + CoachSchemas (Codable + JSON Schema for each task) with decode tests incl. wrong-schema cases.
 - [ ] C4: PromptBuilder (system prompts + compact snapshots) with tests asserting no names/raw samples/calorie prescriptions, and size budgets.
