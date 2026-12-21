@@ -660,4 +660,296 @@ final class RunMatcherTests: XCTestCase {
         XCTAssertEqual(info.startDate, model.startDate)
         XCTAssertEqual(info.distanceMeters, model.distanceMeters)
     }
+    
+    // MARK: - HA-rest: Absolute ISO-8601 Boundary Tests
+    
+    /// Helper to create absolute ISO-8601 instants for boundary testing.
+    /// Per HA-rest: use absolute instants like "2027-03-14T07:59:59Z" to assert exact window boundaries.
+    private func isoInstant(_ dateTime: String) -> Date {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.date(from: dateTime)!
+    }
+    
+    /// Test RunMatcher window boundary: last second inside (D+1 02:59:59) should match.
+    func testRunMatcher_WindowBoundary_LastSecondInsideMatches_Chicago() {
+        let planTimeZone = "America/Chicago"  // UTC-6 in winter (March is still CST)
+        
+        // Plan for March 14, 2027 (day D)
+        let planDay = CalendarDay(year: 2027, month: 3, day: 14, timeZoneIdentifier: planTimeZone)
+        
+        // Run at D+1 02:59:59 Chicago time = last second INSIDE the window
+        // March 15, 2027 02:59:59 Chicago = 2027-03-15T07:59:59Z (Chicago is UTC-6)
+        let runDate = isoInstant("2027-03-15T07:59:59Z")
+        
+        let plannedWorkouts = [
+            PlannedWorkoutView(
+                id: UUID(),
+                date: planDay.date,
+                type: .easy,
+                status: .planned,
+                targetDistanceMeters: 5000,
+                matchedRunID: nil
+            )
+        ]
+        
+        let matcher = RunMatcher()
+        let result = matcher.findMatch(
+            runStartDate: runDate,
+            runDistanceMeters: 5000,
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            planTimeZoneIdentifier: planTimeZone
+        )
+        
+        // Should match - this is the last second inside the window
+        switch result {
+        case .matched, .partialMatch:
+            break  // Expected
+        default:
+            XCTFail("Last second inside window (D+1 02:59:59) should match")
+        }
+    }
+    
+    /// Test RunMatcher window boundary: first second outside (D+1 03:00:00) should NOT match.
+    func testRunMatcher_WindowBoundary_FirstSecondOutsideRejects_Chicago() {
+        let planTimeZone = "America/Chicago"  // UTC-6 in winter (March is still CST)
+        
+        // Plan for March 14, 2027 (day D)
+        let planDay = CalendarDay(year: 2027, month: 3, day: 14, timeZoneIdentifier: planTimeZone)
+        
+        // Run at D+1 03:00:01 Chicago time = first second OUTSIDE the window
+        // March 15, 2027 03:00:01 Chicago = 2027-03-15T08:00:01Z (Chicago is UTC-6)
+        let runDate = isoInstant("2027-03-15T08:00:01Z")
+        
+        let plannedWorkouts = [
+            PlannedWorkoutView(
+                id: UUID(),
+                date: planDay.date,
+                type: .easy,
+                status: .planned,
+                targetDistanceMeters: 5000,
+                matchedRunID: nil
+            )
+        ]
+        
+        let matcher = RunMatcher()
+        let result = matcher.findMatch(
+            runStartDate: runDate,
+            runDistanceMeters: 5000,
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            planTimeZoneIdentifier: planTimeZone
+        )
+        
+        // Should NOT directly match - window closed at D+1 03:00
+        // May return adjacent-day prompt or extraRun (within ±1 day), but NOT .matched/.partialMatch
+        switch result {
+        case .noMatch, .adjacentDayPrompt, .extraRun:
+            break  // Expected - window closed, may suggest adjacent day or mark as extra
+        case .matched, .partialMatch:
+            XCTFail("First second outside window (D+1 03:00:01) should NOT directly match")
+        }
+    }
+    
+    /// Test RunMatcher window boundary for Pacific/Auckland (UTC+12/13).
+    func testRunMatcher_WindowBoundary_LastSecondInsideMatches_Auckland() {
+        let planTimeZone = "Pacific/Auckland"  // UTC+12 in winter, UTC+13 in summer
+        
+        // Plan for March 14, 2027 (day D) - note: Auckland is in DST (summer) in March
+        let planDay = CalendarDay(year: 2027, month: 3, day: 14, timeZoneIdentifier: planTimeZone)
+        
+        // Run at D+1 02:59:59 Auckland time = last second INSIDE the window
+        // March 15, 2027 02:59:59 Auckland = 2027-03-14T13:59:59Z (Auckland is UTC+13 in summer)
+        let runDate = isoInstant("2027-03-14T13:59:59Z")
+        
+        let plannedWorkouts = [
+            PlannedWorkoutView(
+                id: UUID(),
+                date: planDay.date,
+                type: .easy,
+                status: .planned,
+                targetDistanceMeters: 5000,
+                matchedRunID: nil
+            )
+        ]
+        
+        let matcher = RunMatcher()
+        let result = matcher.findMatch(
+            runStartDate: runDate,
+            runDistanceMeters: 5000,
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            planTimeZoneIdentifier: planTimeZone
+        )
+        
+        // Should match - this is the last second inside the window
+        switch result {
+        case .matched, .partialMatch:
+            break  // Expected
+        default:
+            XCTFail("Last second inside window (D+1 02:59:59 Auckland) should match")
+        }
+    }
+    
+    /// Test RunMatcher window boundary for Pacific/Auckland: first second outside.
+    func testRunMatcher_WindowBoundary_FirstSecondOutsideRejects_Auckland() {
+        let planTimeZone = "Pacific/Auckland"  // UTC+12 in winter, UTC+13 in summer
+        
+        // Plan for March 14, 2027 (day D)
+        let planDay = CalendarDay(year: 2027, month: 3, day: 14, timeZoneIdentifier: planTimeZone)
+        
+        // Run at D+1 03:00:01 Auckland time = first second OUTSIDE the window
+        // March 15, 2027 03:00:01 Auckland = 2027-03-14T14:00:01Z (Auckland is UTC+13 in summer)
+        let runDate = isoInstant("2027-03-14T14:00:01Z")
+        
+        let plannedWorkouts = [
+            PlannedWorkoutView(
+                id: UUID(),
+                date: planDay.date,
+                type: .easy,
+                status: .planned,
+                targetDistanceMeters: 5000,
+                matchedRunID: nil
+            )
+        ]
+        
+        let matcher = RunMatcher()
+        let result = matcher.findMatch(
+            runStartDate: runDate,
+            runDistanceMeters: 5000,
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            planTimeZoneIdentifier: planTimeZone
+        )
+        
+        // Should NOT directly match - window closed at D+1 03:00
+        // May return adjacent-day prompt or extraRun (within ±1 day), but NOT .matched/.partialMatch
+        switch result {
+        case .noMatch, .adjacentDayPrompt, .extraRun:
+            break  // Expected - window closed, may suggest adjacent day or mark as extra
+        case .matched, .partialMatch:
+            XCTFail("First second outside window (D+1 03:00:01 Auckland) should NOT directly match")
+        }
+    }
+    
+    /// Test DST spring forward boundary (March 10, 2024 in America/Chicago).
+    /// At 2:00 AM clocks spring forward to 3:00 AM, so D+1 03:00 window is affected.
+    func testRunMatcher_DSTSpringForward_WindowBoundary() {
+        let planTimeZone = "America/Chicago"
+        
+        // Plan for March 10, 2024 (DST spring forward day)
+        let planDay = CalendarDay(year: 2024, month: 3, day: 10, timeZoneIdentifier: planTimeZone)
+        
+        // After spring forward, D+1 03:00 Chicago = 2024-03-11T08:00:00Z (Chicago is UTC-5 after DST)
+        // Last second inside: D+1 02:59:59 = 2024-03-11T07:59:59Z
+        let runDateInside = isoInstant("2024-03-11T07:59:59Z")
+        
+        let plannedWorkouts = [
+            PlannedWorkoutView(
+                id: UUID(),
+                date: planDay.date,
+                type: .easy,
+                status: .planned,
+                targetDistanceMeters: 5000,
+                matchedRunID: nil
+            )
+        ]
+        
+        let matcher = RunMatcher()
+        let resultInside = matcher.findMatch(
+            runStartDate: runDateInside,
+            runDistanceMeters: 5000,
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            planTimeZoneIdentifier: planTimeZone
+        )
+        
+        // Should match - last second inside window on DST day
+        switch resultInside {
+        case .matched, .partialMatch:
+            break  // Expected
+        default:
+            XCTFail("Last second inside window on DST spring forward day should match")
+        }
+        
+        // First second outside: D+1 03:00:01 = 2024-03-11T08:00:01Z
+        let runDateOutside = isoInstant("2024-03-11T08:00:01Z")
+        let resultOutside = matcher.findMatch(
+            runStartDate: runDateOutside,
+            runDistanceMeters: 5000,
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            planTimeZoneIdentifier: planTimeZone
+        )
+        
+        // Should NOT directly match - first second outside window
+        // May return adjacent-day prompt or extraRun (within ±1 day), but NOT .matched/.partialMatch
+        switch resultOutside {
+        case .noMatch, .adjacentDayPrompt, .extraRun:
+            break  // Expected - window closed, may suggest adjacent day or mark as extra
+        case .matched, .partialMatch:
+            XCTFail("First second outside window on DST spring forward day should NOT directly match")
+        }
+    }
+    
+    /// Test DST fall back boundary (November 3, 2024 in America/Chicago).
+    /// At 2:00 AM clocks fall back to 1:00 AM, so D+1 03:00 window is affected.
+    func testRunMatcher_DSTFallBack_WindowBoundary() {
+        let planTimeZone = "America/Chicago"
+        
+        // Plan for November 3, 2024 (DST fall back day)
+        let planDay = CalendarDay(year: 2024, month: 11, day: 3, timeZoneIdentifier: planTimeZone)
+        
+        // After fall back, D+1 03:00 Chicago = 2024-11-04T09:00:00Z (Chicago is UTC-6 after DST)
+        // Last second inside: D+1 02:59:59 = 2024-11-04T08:59:59Z
+        let runDateInside = isoInstant("2024-11-04T08:59:59Z")
+        
+        let plannedWorkouts = [
+            PlannedWorkoutView(
+                id: UUID(),
+                date: planDay.date,
+                type: .easy,
+                status: .planned,
+                targetDistanceMeters: 5000,
+                matchedRunID: nil
+            )
+        ]
+        
+        let matcher = RunMatcher()
+        let resultInside = matcher.findMatch(
+            runStartDate: runDateInside,
+            runDistanceMeters: 5000,
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            planTimeZoneIdentifier: planTimeZone
+        )
+        
+        // Should match - last second inside window on DST day
+        switch resultInside {
+        case .matched, .partialMatch:
+            break  // Expected
+        default:
+            XCTFail("Last second inside window on DST fall back day should match")
+        }
+        
+        // First second outside: D+1 03:00:01 = 2024-11-04T09:00:01Z
+        let runDateOutside = isoInstant("2024-11-04T09:00:01Z")
+        let resultOutside = matcher.findMatch(
+            runStartDate: runDateOutside,
+            runDistanceMeters: 5000,
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            planTimeZoneIdentifier: planTimeZone
+        )
+        
+        // Should NOT directly match - first second outside window
+        // May return adjacent-day prompt or extraRun (within ±1 day), but NOT .matched/.partialMatch
+        switch resultOutside {
+        case .noMatch, .adjacentDayPrompt, .extraRun:
+            break  // Expected - window closed, may suggest adjacent day or mark as extra
+        case .matched, .partialMatch:
+            XCTFail("First second outside window on DST fall back day should NOT directly match")
+        }
+    }
 }

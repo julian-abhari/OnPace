@@ -531,3 +531,211 @@ final class MockMissDetector: MissDetecting {
         consecutiveCount >= 2
     }
 }
+
+// MARK: - HA-rest: MissDetector Absolute ISO-8601 Boundary Tests
+
+extension MissDetectorTests {
+    
+    /// Helper to create absolute ISO-8601 instants for boundary testing.
+    private func isoInstant(_ dateTime: String) -> Date {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.date(from: dateTime)!
+    }
+    
+    /// Test MissDetector cutoff: last second inside window (D+1 02:59:59) should NOT flag as miss yet.
+    func testMissDetector_WindowBoundary_LastSecondInsideNotMiss_Chicago() async {
+        let planTimeZone = "America/Chicago"  // UTC-6 in winter (March is still CST)
+        
+        // Plan for March 14, 2027 (day D)
+        let planDay = CalendarDay(year: 2027, month: 3, day: 14, timeZoneIdentifier: planTimeZone)
+        
+        // Clock at D+1 02:59:59 Chicago = last second INSIDE the window (not yet closed)
+        // March 15, 2027 02:59:59 Chicago = 2027-03-15T07:59:59Z (Chicago is UTC-6)
+        let clockTime = isoInstant("2027-03-15T07:59:59Z")
+        
+        let clock = MockClock(referenceDate: clockTime)
+        let detector = MissDetector(clock: clock, planTimeZoneIdentifier: planTimeZone)
+        
+        let plannedWorkouts = [
+            makeWorkout(date: planDay.date, status: .planned, matchedRunID: nil)
+        ]
+        
+        let results = await detector.detectMisses(
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            unknownHistory: false
+        )
+        
+        // Should NOT detect miss - window not yet closed (02:59:59 is before 03:00)
+        XCTAssertTrue(results.isEmpty, "Last second inside window should not flag miss yet")
+    }
+    
+    /// Test MissDetector cutoff: first second outside window (D+1 03:00:00) SHOULD flag as miss.
+    func testMissDetector_WindowBoundary_FirstSecondOutsideIsMiss_Chicago() async {
+        let planTimeZone = "America/Chicago"  // UTC-6 in winter (March is still CST)
+        
+        // Plan for March 14, 2027 (day D)
+        let planDay = CalendarDay(year: 2027, month: 3, day: 14, timeZoneIdentifier: planTimeZone)
+        
+        // Clock at D+1 03:00:01 Chicago = first second OUTSIDE the window (closed)
+        // March 15, 2027 03:00:01 Chicago = 2027-03-15T08:00:01Z (Chicago is UTC-6)
+        let clockTime = isoInstant("2027-03-15T08:00:01Z")
+        
+        let clock = MockClock(referenceDate: clockTime)
+        let detector = MissDetector(clock: clock, planTimeZoneIdentifier: planTimeZone)
+        
+        let plannedWorkouts = [
+            makeWorkout(date: planDay.date, status: .planned, matchedRunID: nil)
+        ]
+        
+        let results = await detector.detectMisses(
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            unknownHistory: false
+        )
+        
+        // SHOULD detect miss - window closed at 03:00
+        XCTAssertEqual(results.count, 1, "First second outside window should flag miss")
+    }
+    
+    /// Test MissDetector cutoff for Pacific/Auckland.
+    func testMissDetector_WindowBoundary_LastSecondInsideNotMiss_Auckland() async {
+        let planTimeZone = "Pacific/Auckland"  // UTC+13 in summer (March)
+        
+        // Plan for March 14, 2027 (day D) - Auckland in DST
+        let planDay = CalendarDay(year: 2027, month: 3, day: 14, timeZoneIdentifier: planTimeZone)
+        
+        // Clock at D+1 02:59:59 Auckland = last second INSIDE the window
+        // March 15, 2027 02:59:59 Auckland = 2027-03-14T13:59:59Z (Auckland UTC+13)
+        let clockTime = isoInstant("2027-03-14T13:59:59Z")
+        
+        let clock = MockClock(referenceDate: clockTime)
+        let detector = MissDetector(clock: clock, planTimeZoneIdentifier: planTimeZone)
+        
+        let plannedWorkouts = [
+            makeWorkout(date: planDay.date, status: .planned, matchedRunID: nil)
+        ]
+        
+        let results = await detector.detectMisses(
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            unknownHistory: false
+        )
+        
+        // Should NOT detect miss - window not yet closed
+        XCTAssertTrue(results.isEmpty, "Last second inside Auckland window should not flag miss")
+    }
+    
+    /// Test MissDetector cutoff for Pacific/Auckland: first second outside.
+    func testMissDetector_WindowBoundary_FirstSecondOutsideIsMiss_Auckland() async {
+        let planTimeZone = "Pacific/Auckland"  // UTC+13 in summer (March)
+        
+        // Plan for March 14, 2027 (day D)
+        let planDay = CalendarDay(year: 2027, month: 3, day: 14, timeZoneIdentifier: planTimeZone)
+        
+        // Clock at D+1 03:00:01 Auckland = first second OUTSIDE the window
+        // March 15, 2027 03:00:01 Auckland = 2027-03-14T14:00:01Z (Auckland UTC+13)
+        let clockTime = isoInstant("2027-03-14T14:00:01Z")
+        
+        let clock = MockClock(referenceDate: clockTime)
+        let detector = MissDetector(clock: clock, planTimeZoneIdentifier: planTimeZone)
+        
+        let plannedWorkouts = [
+            makeWorkout(date: planDay.date, status: .planned, matchedRunID: nil)
+        ]
+        
+        let results = await detector.detectMisses(
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            unknownHistory: false
+        )
+        
+        // SHOULD detect miss - window closed
+        XCTAssertEqual(results.count, 1, "First second outside Auckland window should flag miss")
+    }
+    
+    /// Test MissDetector DST spring forward boundary (March 10, 2024 in America/Chicago).
+    func testMissDetector_DSTSpringForward_WindowBoundary() async {
+        let planTimeZone = "America/Chicago"
+        
+        // Plan for March 10, 2024 (DST spring forward day)
+        let planDay = CalendarDay(year: 2024, month: 3, day: 10, timeZoneIdentifier: planTimeZone)
+        
+        // After spring forward, D+1 03:00 Chicago = 2024-03-11T08:00:00Z (UTC-5)
+        // Last second inside: D+1 02:59:59 = 2024-03-11T07:59:59Z
+        let clockTimeInside = isoInstant("2024-03-11T07:59:59Z")
+        
+        let clockInside = MockClock(referenceDate: clockTimeInside)
+        let detectorInside = MissDetector(clock: clockInside, planTimeZoneIdentifier: planTimeZone)
+        
+        let plannedWorkouts = [
+            makeWorkout(date: planDay.date, status: .planned, matchedRunID: nil)
+        ]
+        
+        let resultsInside = await detectorInside.detectMisses(
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            unknownHistory: false
+        )
+        
+        // Should NOT detect miss - last second inside window on DST day
+        XCTAssertTrue(resultsInside.isEmpty, "Last second inside DST spring forward window should not flag miss")
+        
+        // First second outside: D+1 03:00:01 = 2024-03-11T08:00:01Z
+        let clockTimeOutside = isoInstant("2024-03-11T08:00:01Z")
+        let clockOutside = MockClock(referenceDate: clockTimeOutside)
+        let detectorOutside = MissDetector(clock: clockOutside, planTimeZoneIdentifier: planTimeZone)
+        
+        let resultsOutside = await detectorOutside.detectMisses(
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            unknownHistory: false
+        )
+        
+        // SHOULD detect miss - first second outside window on DST day
+        XCTAssertEqual(resultsOutside.count, 1, "First second outside DST spring forward window should flag miss")
+    }
+    
+    /// Test MissDetector DST fall back boundary (November 3, 2024 in America/Chicago).
+    func testMissDetector_DSTFallBack_WindowBoundary() async {
+        let planTimeZone = "America/Chicago"
+        
+        // Plan for November 3, 2024 (DST fall back day)
+        let planDay = CalendarDay(year: 2024, month: 11, day: 3, timeZoneIdentifier: planTimeZone)
+        
+        // After fall back, D+1 03:00 Chicago = 2024-11-04T09:00:00Z (UTC-6)
+        // Last second inside: D+1 02:59:59 = 2024-11-04T08:59:59Z
+        let clockTimeInside = isoInstant("2024-11-04T08:59:59Z")
+        
+        let clockInside = MockClock(referenceDate: clockTimeInside)
+        let detectorInside = MissDetector(clock: clockInside, planTimeZoneIdentifier: planTimeZone)
+        
+        let plannedWorkouts = [
+            makeWorkout(date: planDay.date, status: .planned, matchedRunID: nil)
+        ]
+        
+        let resultsInside = await detectorInside.detectMisses(
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            unknownHistory: false
+        )
+        
+        // Should NOT detect miss - last second inside window on DST day
+        XCTAssertTrue(resultsInside.isEmpty, "Last second inside DST fall back window should not flag miss")
+        
+        // First second outside: D+1 03:00:01 = 2024-11-04T09:00:01Z
+        let clockTimeOutside = isoInstant("2024-11-04T09:00:01Z")
+        let clockOutside = MockClock(referenceDate: clockTimeOutside)
+        let detectorOutside = MissDetector(clock: clockOutside, planTimeZoneIdentifier: planTimeZone)
+        
+        let resultsOutside = await detectorOutside.detectMisses(
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            unknownHistory: false
+        )
+        
+        // SHOULD detect miss - first second outside window on DST day
+        XCTAssertEqual(resultsOutside.count, 1, "First second outside DST fall back window should flag miss")
+    }
+}
