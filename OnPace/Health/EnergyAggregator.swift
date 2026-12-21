@@ -86,14 +86,15 @@ actor EnergyAggregator: EnergyAggregating {
         
         // Iterate by calendar day using the clock's startOfDay
         var current = clock.startOfDay(for: range.lowerBound)
-        let endOfDay = clock.endOfDay(for: range.upperBound)
+        let endOfRange = clock.endOfDay(for: range.upperBound)
         
-        while current <= endOfDay {
+        while current <= endOfRange {
             let dayEnergy = await dailyEnergy(for: current, preferredSourceID: preferredSourceID)
             results.append(dayEnergy)
             
-            // Move to next calendar day using clock
-            current = clock.startOfDay(for: clock.endOfDay(for: current))
+            // Move to next calendar day by adding 1 day to current, then getting start of that day
+            let nextDay = Calendar.current.date(byAdding: .day, value: 1, to: current)!
+            current = clock.startOfDay(for: nextDay)
         }
         
         return results
