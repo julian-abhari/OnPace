@@ -83,6 +83,32 @@ final class OpenAICompatibleClient: LLMClient {
     private let apiKeyStorage: APIKeyStorage
     private let transport: LLMAuthenticatedTransport
     
+    // MARK: - URL Building Helper
+    
+    /// Build a URL from base URL and path, safely handling user input.
+    /// - Parameters:
+    ///   - baseURL: The base URL string (trimmed and validated)
+    ///   - path: The path to append
+    /// - Returns: A valid URL, or nil if the base URL is invalid
+    private func buildURL(baseURL: String, path: String) -> URL? {
+        // Trim whitespace and trailing slash from baseURL
+        let trimmedBase = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanedBase = trimmedBase.hasSuffix("/") ? String(trimmedBase.dropLast()) : trimmedBase
+        
+        // Use URLComponents for safe URL construction
+        guard let finalURL = URL(string: "\(cleanedBase)\(path)") else {
+            return nil
+        }
+        
+        // Validate that we have a proper URL with scheme and host
+        // URL(string:) can percent-encode invalid input, so we need additional validation
+        guard finalURL.scheme != nil, finalURL.host != nil else {
+            return nil
+        }
+        
+        return finalURL
+    }
+    
     // MARK: - Initialization
     
     init(
@@ -111,7 +137,14 @@ final class OpenAICompatibleClient: LLMClient {
         }
         
         // Step 1: Try GET /models
-        let modelsURL = URL(string: "\(baseURL)/models")!
+        guard let modelsURL = buildURL(baseURL: baseURL, path: "/models") else {
+            return ConnectionTestResult(
+                success: false,
+                latencyMs: nil,
+                errorMessage: "Invalid coach URL configuration",
+                detectedJSONMode: nil
+            )
+        }
         var request = URLRequest(url: modelsURL)
         request.httpMethod = "GET"
         
@@ -568,7 +601,9 @@ final class OpenAICompatibleClient: LLMClient {
     ) -> URLRequest? {
         guard let baseURL = config.baseURL else { return nil }
         
-        let url = URL(string: "\(baseURL)/chat/completions")!
+        guard let url = buildURL(baseURL: baseURL, path: "/chat/completions") else {
+            return nil  // Invalid URL configuration
+        }
         
         var requestBody: [String: Any] = [
             "model": modelName,

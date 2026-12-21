@@ -79,6 +79,75 @@ final class OpenAICompatibleClientTests: XCTestCase {
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
     }
     
+    func test_buildChatRequest_invalidURL_returnsNil() {
+        mockTransport = MockTransport()
+        
+        // URL with spaces and no scheme should fail gracefully
+        let invalidConfig = LLMConfig(baseURL: "invalid url with spaces", modelName: "test")
+        let client = OpenAICompatibleClient(
+            config: invalidConfig,
+            apiKeyStorage: apiKeyStorage,
+            transport: mockTransport
+        )
+        
+        let messages = [ChatMessage(role: .user, content: "Test")]
+        let request = client.buildChatRequest(
+            messages: messages,
+            modelName: "test-model",
+            stream: false,
+            jsonMode: .jsonSchema,
+            schema: ["type": "object"]
+        )
+        
+        XCTAssertNil(request, "Invalid URL should return nil")
+    }
+    
+    func test_buildChatRequest_trailingSlashTrimmed() {
+        mockTransport = MockTransport()
+        
+        // URL with trailing slash should work (slash is trimmed)
+        let configWithSlash = LLMConfig(baseURL: "https://example.ts.net/v1/", modelName: "test")
+        let client = OpenAICompatibleClient(
+            config: configWithSlash,
+            apiKeyStorage: apiKeyStorage,
+            transport: mockTransport
+        )
+        
+        let messages = [ChatMessage(role: .user, content: "Test")]
+        let request = client.buildChatRequest(
+            messages: messages,
+            modelName: "test-model",
+            stream: false,
+            jsonMode: .jsonSchema,
+            schema: ["type": "object"]
+        )
+        
+        XCTAssertNotNil(request, "URL with trailing slash should be valid")
+    }
+    
+    func test_buildChatRequest_whitespaceTrimmed() {
+        mockTransport = MockTransport()
+        
+        // URL with leading/trailing whitespace should work (whitespace is trimmed)
+        let configWithWhitespace = LLMConfig(baseURL: "  https://example.ts.net/v1  ", modelName: "test")
+        let client = OpenAICompatibleClient(
+            config: configWithWhitespace,
+            apiKeyStorage: apiKeyStorage,
+            transport: mockTransport
+        )
+        
+        let messages = [ChatMessage(role: .user, content: "Test")]
+        let request = client.buildChatRequest(
+            messages: messages,
+            modelName: "test-model",
+            stream: false,
+            jsonMode: .jsonSchema,
+            schema: ["type": "object"]
+        )
+        
+        XCTAssertNotNil(request, "URL with whitespace should be valid after trimming")
+    }
+    
     func test_buildChatRequest_includesModelAndMessages() {
         mockTransport = MockTransport()
         
