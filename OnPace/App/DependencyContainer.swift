@@ -55,14 +55,14 @@ final class DependencyContainer {
     }
     
     /// Configure live services (called once at app launch)
-    func configureLiveServices() {
+    func configureLiveServices(planTimeZoneIdentifier: String = "America/Chicago") {
         healthDataSource = RealHealthDataSource()
         llmClient = OpenAILikeLLMClient()
         watchExporter = RealWatchExporter()
         clock = SystemClock()
         energyAggregator = EnergyAggregator(healthDataSource: healthDataSource, clock: clock)
         runMatcher = RunMatcher()
-        missDetector = MissDetector(clock: clock)
+        missDetector = MissDetector(clock: clock, planTimeZoneIdentifier: planTimeZoneIdentifier)
     }
 }
 
@@ -621,7 +621,8 @@ protocol MissDetecting: Sendable {
     func detectMisses(
         plannedWorkouts: [PlannedWorkoutInfo],
         matchedRunIDs: Set<UUID>,
-        unknownHistory: Bool
+        unknownHistory: Bool,
+        planTimeZoneIdentifier: String
     ) async -> [MissDetectionEvent]
     
     func countConsecutiveMisses(missHistory: [MissEvent], upToDate: Date) async -> Int
@@ -635,7 +636,8 @@ final class MockMissDetector: MissDetecting, @unchecked Sendable {
     func detectMisses(
         plannedWorkouts: [PlannedWorkoutInfo],
         matchedRunIDs: Set<UUID>,
-        unknownHistory: Bool
+        unknownHistory: Bool,
+        planTimeZoneIdentifier: String
     ) async -> [MissDetectionEvent] {
         
         if unknownHistory {

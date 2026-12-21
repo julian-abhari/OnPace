@@ -39,10 +39,12 @@ actor MissDetector: MissDetecting {
     
     private let config: Config
     private let clock: Clock
+    private let planTimeZoneIdentifier: String
     
-    init(config: Config = Config(), clock: Clock) {
+    init(config: Config = Config(), clock: Clock, planTimeZoneIdentifier: String) {
         self.config = config
         self.clock = clock
+        self.planTimeZoneIdentifier = planTimeZoneIdentifier
     }
     
     /// Check for newly missed workouts.
@@ -50,11 +52,13 @@ actor MissDetector: MissDetecting {
     ///   - plannedWorkouts: List of planned workouts to check
     ///   - matchedRunIDs: Set of run IDs that have been matched to workouts
     ///   - unknownHistory: If true, Health history is unknown (don't auto-mark misses)
+    ///   - planTimeZoneIdentifier: The time zone identifier for the plan's calendar days
     /// - Returns: List of newly detected misses with their reasons
     func detectMisses(
         plannedWorkouts: [PlannedWorkoutInfo],
         matchedRunIDs: Set<UUID>,
-        unknownHistory: Bool = false
+        unknownHistory: Bool = false,
+        planTimeZoneIdentifier: String
     ) async -> [MissDetectionEvent] {
         
         var newMisses: [MissDetectionEvent] = []
@@ -183,14 +187,27 @@ actor MissDetector: MissDetecting {
     // MARK: - Private Helpers
     
     private func isWindowClosed(for workoutDate: Date) -> Bool {
-        let calendar = Calendar.current
+        // Window closes at (workout calendar day + 1 day) 03:00 in the plan's time zone
+        let workoutDay = CalendarDay(date: workoutDate, timeZoneIdentifier: planTimeZoneIdentifier)
+        let nextDay = workoutDay.nextDay
         
-        // Window closes at (workoutDate + 1 day) 03:00
-        var components = calendar.dateComponents([.year, .month, .day], from: workoutDate)
-        components.hour = config.missWindowHours  // 48 hours from start of day = next day 03:00
-        components.minute = 0
+        // Create window close date: next day at 03:00 in plan's time zone
+        let components = DateComponents(
+            year: nextDay.year,
+            month: nextDay.month,
+            day: nextDay.day,
+            hour: 3,
+            minute: 0
+        )
         
-        let windowCloseDate = calendar.date(from: components)!
+        let timeZone = TimeZone(identifier: planTimeZoneIdentifier) ?? .current
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        
+        guard let windowCloseDate = calendar.date(from: components) else {
+            // Fallback to simple calculation if date creation fails
+            return clock.now > workoutDate.addingTimeInterval(48 * 3600)
+        }
         
         return clock.now > windowCloseDate
     }

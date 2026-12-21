@@ -201,9 +201,11 @@ final class HealthServicesTests: XCTestCase {
         // Set clock to 3 days in the future (past the 48-hour window)
         clock.advance(by: 3 * 24 * 3600)
         
-        let detector = MissDetector(clock: clock)
+        let planTimeZone = "America/Chicago"
+        let detector = MissDetector(clock: clock, planTimeZoneIdentifier: planTimeZone)
         
-        let workoutDate = Calendar.current.startOfDay(for: Date()).addingTimeInterval(-2 * 24 * 3600)
+        let workoutDate = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone).date
+            .addingTimeInterval(-2 * 24 * 3600)
         let plannedWorkouts = [
             PlannedWorkoutInfo(
                 id: UUID(),
@@ -218,7 +220,8 @@ final class HealthServicesTests: XCTestCase {
         let results = await detector.detectMisses(
             plannedWorkouts: plannedWorkouts,
             matchedRunIDs: [],
-            unknownHistory: false
+            unknownHistory: false,
+            planTimeZoneIdentifier: planTimeZone
         )
         
         XCTAssertEqual(results.count, 1)
@@ -229,17 +232,19 @@ final class HealthServicesTests: XCTestCase {
         let clock = MockClock(referenceDate: Date())
         clock.advance(by: 3 * 24 * 3600)
         
-        let detector = MissDetector(clock: clock)
+        let planTimeZone = "America/Chicago"
         
         // Create a miss with sick reason
         let workoutID = UUID()
         let detectorMock = MockMissDetector()
         detectorMock.scriptMiss(workoutID: workoutID, reason: .sick)
         
+        let workoutDate = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone).date
+            .addingTimeInterval(-2 * 24 * 3600)
         let plannedWorkouts = [
             PlannedWorkoutInfo(
                 id: workoutID,
-                date: Calendar.current.startOfDay(for: Date()).addingTimeInterval(-2 * 24 * 3600),
+                date: workoutDate,
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
@@ -250,7 +255,8 @@ final class HealthServicesTests: XCTestCase {
         let results = await detectorMock.detectMisses(
             plannedWorkouts: plannedWorkouts,
             matchedRunIDs: [],
-            unknownHistory: false
+            unknownHistory: false,
+            planTimeZoneIdentifier: planTimeZone
         )
         
         XCTAssertEqual(results.count, 1)
@@ -261,9 +267,11 @@ final class HealthServicesTests: XCTestCase {
         let clock = MockClock(referenceDate: Date())
         clock.advance(by: 3 * 24 * 3600)
         
-        let detector = MissDetector(clock: clock)
+        let planTimeZone = "America/Chicago"
+        let detector = MissDetector(clock: clock, planTimeZoneIdentifier: planTimeZone)
         
-        let workoutDate = Calendar.current.startOfDay(for: Date()).addingTimeInterval(-2 * 24 * 3600)
+        let workoutDate = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone).date
+            .addingTimeInterval(-2 * 24 * 3600)
         let plannedWorkouts = [
             PlannedWorkoutInfo(
                 id: UUID(),
@@ -279,7 +287,8 @@ final class HealthServicesTests: XCTestCase {
         let results = await detector.detectMisses(
             plannedWorkouts: plannedWorkouts,
             matchedRunIDs: [],
-            unknownHistory: true
+            unknownHistory: true,
+            planTimeZoneIdentifier: planTimeZone
         )
         
         XCTAssertTrue(results.isEmpty)  // No auto-marks when history unknown
@@ -287,7 +296,8 @@ final class HealthServicesTests: XCTestCase {
     
     func testMissDetector_consecutiveMissThreshold() async {
         let clock = MockClock(referenceDate: Date())
-        let detector = MissDetector(clock: clock)
+        let planTimeZone = "America/Chicago"
+        let detector = MissDetector(clock: clock, planTimeZoneIdentifier: planTimeZone)
         
         // Test that 2 consecutive misses triggers adjustment
         let r2 = await detector.shouldTriggerAdjustment(consecutiveCount: 2)
@@ -496,7 +506,8 @@ final class HealthServicesTests: XCTestCase {
     
     func testMissDetector_consecutiveMissesResetsOnCompletedRun() async {
         let clock = MockClock(referenceDate: Date())
-        let detector = MissDetector(clock: clock)
+        let planTimeZone = "America/Chicago"
+        let detector = MissDetector(clock: clock, planTimeZoneIdentifier: planTimeZone)
         
         // Simulate 2 consecutive misses
         let missHistory = [
@@ -524,7 +535,8 @@ final class HealthServicesTests: XCTestCase {
     
     func testMissDetector_sickInjuredBreakConsecutiveStreak() async {
         let clock = MockClock(referenceDate: Date())
-        let detector = MissDetector(clock: clock)
+        let planTimeZone = "America/Chicago"
+        let detector = MissDetector(clock: clock, planTimeZoneIdentifier: planTimeZone)
         
         // Miss 1: busy (counts)
         // Miss 2: sick (doesn't count, breaks streak)
@@ -557,7 +569,8 @@ final class HealthServicesTests: XCTestCase {
     
     func testMissDetector_multipleConsecutiveBusyTriggersAdjustment() async {
         let clock = MockClock(referenceDate: Date())
-        let detector = MissDetector(clock: clock)
+        let planTimeZone = "America/Chicago"
+        let detector = MissDetector(clock: clock, planTimeZoneIdentifier: planTimeZone)
         
         let missHistory = [
             MissEvent(
@@ -578,5 +591,147 @@ final class HealthServicesTests: XCTestCase {
         XCTAssertEqual(count, 2)
         let trigger = await detector.shouldTriggerAdjustment(consecutiveCount: count)
         XCTAssertTrue(trigger)
+    }
+    
+    // MARK: - MissDetector Time Zone and DST Tests
+    
+    func testMissDetector_withAmericaChicagoTimeZone() async {
+        let planTimeZone = "America/Chicago"  // CST/CDT, UTC-6/-5
+        let clock = MockClock(referenceDate: Date())
+        clock.advance(by: 3 * 24 * 3600)  // Past the 48-hour window
+        
+        let detector = MissDetector(clock: clock, planTimeZoneIdentifier: planTimeZone)
+        
+        // Create workout date in Chicago time zone
+        let workoutDay = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone)
+        let workoutDate = workoutDay.date.addingTimeInterval(-2 * 24 * 3600)
+        
+        let plannedWorkouts = [
+            PlannedWorkoutInfo(
+                id: UUID(),
+                date: workoutDate,
+                type: .easy,
+                status: .planned,
+                targetDistanceMeters: 5000,
+                matchedRunID: nil
+            )
+        ]
+        
+        let results = await detector.detectMisses(
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            unknownHistory: false,
+            planTimeZoneIdentifier: planTimeZone
+        )
+        
+        XCTAssertEqual(results.count, 1)
+        XCTAssertEqual(results[0].reason, .busy)
+    }
+    
+    func testMissDetector_withPacificOucklandTimeZone() async {
+        let planTimeZone = "Pacific/Auckland"  // NZST/NZDT, UTC+12/+13
+        let clock = MockClock(referenceDate: Date())
+        clock.advance(by: 3 * 24 * 3600)  // Past the 48-hour window
+        
+        let detector = MissDetector(clock: clock, planTimeZoneIdentifier: planTimeZone)
+        
+        // Create workout date in Auckland time zone
+        let workoutDay = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone)
+        let workoutDate = workoutDay.date.addingTimeInterval(-2 * 24 * 3600)
+        
+        let plannedWorkouts = [
+            PlannedWorkoutInfo(
+                id: UUID(),
+                date: workoutDate,
+                type: .easy,
+                status: .planned,
+                targetDistanceMeters: 5000,
+                matchedRunID: nil
+            )
+        ]
+        
+        let results = await detector.detectMisses(
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            unknownHistory: false,
+            planTimeZoneIdentifier: planTimeZone
+        )
+        
+        XCTAssertEqual(results.count, 1)
+        XCTAssertEqual(results[0].reason, .busy)
+    }
+    
+    func testMissDetector_handlesDSTSpringForward() async {
+        // Test DST spring forward transition (March 10, 2024 in America/Chicago)
+        let planTimeZone = "America/Chicago"
+        
+        // Create a workout for March 9, 2024 (before DST)
+        let preDST = Calendar(identifier: .gregorian).date(from: DateComponents(
+            year: 2024, month: 3, day: 9, hour: 0, minute: 0
+        ))!
+        
+        let clock = MockClock(referenceDate: preDST.addingTimeInterval(48 * 3600 + 3600))  // Past window
+        
+        let detector = MissDetector(clock: clock, planTimeZoneIdentifier: planTimeZone)
+        
+        let workoutDate = CalendarDay(date: preDST, timeZoneIdentifier: planTimeZone).date
+        
+        let plannedWorkouts = [
+            PlannedWorkoutInfo(
+                id: UUID(),
+                date: workoutDate,
+                type: .easy,
+                status: .planned,
+                targetDistanceMeters: 5000,
+                matchedRunID: nil
+            )
+        ]
+        
+        let results = await detector.detectMisses(
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            unknownHistory: false,
+            planTimeZoneIdentifier: planTimeZone
+        )
+        
+        XCTAssertEqual(results.count, 1)
+        XCTAssertEqual(results[0].reason, .busy)
+    }
+    
+    func testMissDetector_handlesDSTFallBack() async {
+        // Test DST fall back transition (November 3, 2024 in America/Chicago)
+        let planTimeZone = "America/Chicago"
+        
+        // Create a workout for November 3, 2024 (after DST)
+        let postDST = Calendar(identifier: .gregorian).date(from: DateComponents(
+            year: 2024, month: 11, day: 3, hour: 0, minute: 0
+        ))!
+        
+        let clock = MockClock(referenceDate: postDST.addingTimeInterval(48 * 3600 + 3600))  // Past window
+        
+        let detector = MissDetector(clock: clock, planTimeZoneIdentifier: planTimeZone)
+        
+        let workoutDate = CalendarDay(date: postDST, timeZoneIdentifier: planTimeZone).date
+        
+        let plannedWorkouts = [
+            PlannedWorkoutInfo(
+                id: UUID(),
+                date: workoutDate,
+                type: .easy,
+                status: .planned,
+                targetDistanceMeters: 5000,
+                matchedRunID: nil
+            )
+        ]
+        
+        let results = await detector.detectMisses(
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            unknownHistory: false,
+            planTimeZoneIdentifier: planTimeZone
+        )
+        
+        XCTAssertEqual(results.count, 1)
+        XCTAssertEqual(results[0].reason, .busy)
     }
 }

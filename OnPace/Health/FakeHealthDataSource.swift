@@ -133,7 +133,14 @@ final class FakeHealthDataSource: HealthDataSource, @unchecked Sendable {
         return formatter.string(from: date)
     }
     
-    private func isSameDay(_ date1: Date, as date2: Date) -> Bool {
-        Calendar.current.isDate(date1, inSameDayAs: date2)
+    private func isSameDay(_ date1: Date, as date2: Date, in timeZoneIdentifier: String? = nil) -> Bool {
+        if let tzId = timeZoneIdentifier,
+           let timeZone = TimeZone(identifier: tzId) {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = timeZone
+            return calendar.isDate(date1, inSameDayAs: date2)
+        }
+        // Default to system calendar if no time zone specified
+        return Calendar.current.isDate(date1, inSameDayAs: date2)
     }
 }
