@@ -316,6 +316,48 @@ final class OpenAICompatibleClientTests: XCTestCase {
         XCTAssertEqual(client.connectionStatus, .notConfigured)
     }
     
+    func test_jsonModeDowngrade_onHTTP400_responseFormat() async throws {
+        // Test that HTTP 400 mentioning response_format triggers downgrade
+        // The mock returns 400 for json_schema, then succeeds with json_object
+        let validResponse = """
+        {
+            "choices": [{
+                "message": {
+                    "content": "{\\"schemaVersion\\":1,\\"headline\\":\\"Test\\",\\"rationale\\":\\"Because\\",\\"operations\\":[],\\"safetyFlags\\":[\\"none\\"]}"
+                }
+            }]
+        }
+        """
+        
+        // Enable JSON schema mode so the client actually uses response_format
+        let configWithJSON = LLMConfig(
+            baseURL: config.baseURL,
+            modelName: config.modelName,
+            useJSONSchemaMode: true
+        )
+        
+        mockTransport = MockTransport(responseBody: validResponse, responseFormat400: true)
+        
+        let client = OpenAICompatibleClient(
+            config: configWithJSON,
+            apiKeyStorage: apiKeyStorage,
+            transport: mockTransport
+        )
+        
+        let context = AdjustmentContext(snapshot: "{}")
+        
+        // Should succeed after downgrading from json_schema to json_object
+        let result = try await client.generateAdjustmentProposal(context: context)
+        
+        XCTAssertNotNil(result, "Should succeed after JSON mode downgrade")
+        
+        // Debug: print last request body
+        print("Last request body: \(mockTransport.lastRequestBody ?? "nil")")
+        
+        // Verify the second request was made with json_object mode
+        XCTAssertTrue(mockTransport.wasJSONObjectModeUsed, "Should have retried with json_object mode")
+    }
+    
     // MARK: - SSE Parsing Tests
     
     func test_sseParsing_singleChunk() {
@@ -673,22 +715,42 @@ final class MockTransport: LLMAuthenticatedTransport {
     var simulateDelay: TimeInterval = 0
     var simulateJSONSchemaFailure: Bool = false
     var modelsSuccess: Bool = true
+    var responseFormat400: Bool = false  // Return 400 when response_format.type == json_schema
+    var requestCount: Int = 0  // Track number of requests
+    var lastRequestBody: String?  // Store last request body for inspection
     
     init(
         statusCode: Int = 200,
         responseBody: String = "",
         simulateDelay: TimeInterval = 0,
         simulateJSONSchemaFailure: Bool = false,
-        modelsSuccess: Bool = true
+        modelsSuccess: Bool = true,
+        responseFormat400: Bool = false
     ) {
         self.statusCode = statusCode
         self.responseBody = responseBody
         self.simulateDelay = simulateDelay
         self.simulateJSONSchemaFailure = simulateJSONSchemaFailure
         self.modelsSuccess = modelsSuccess
+        self.responseFormat400 = responseFormat400
+    }
+    
+    var wasJSONObjectModeUsed: Bool {
+        // Check if the last request used json_object mode (response_format.type == "json_object")
+        guard let body = lastRequestBody else { return false }
+        // json_object mode has "response_format": {"type": "json_object"}
+        return body.contains("\"response_format\"") && body.contains("\"json_object\"") && !body.contains("json_schema")
     }
     
     func data(for request: URLRequest, timeoutSeconds: TimeInterval) async throws -> (Data, URLResponse) {
+        requestCount += 1
+        
+        // Store request body for inspection
+        if let body = request.httpBody,
+           let bodyString = String(data: body, encoding: .utf8) {
+            lastRequestBody = bodyString
+        }
+        
         if simulateDelay > 0 {
             try await Task.sleep(nanoseconds: UInt64(simulateDelay * 1_000_000_000))
         }
@@ -711,6 +773,24 @@ final class MockTransport: LLMAuthenticatedTransport {
             )!)
         }
         
+        // Check for response_format 400 simulation - return 400 when json_schema mode is used
+        if responseFormat400,
+           let body = request.httpBody,
+           let bodyString = String(data: body, encoding: .utf8),
+           bodyString.contains("response_format") && bodyString.contains("json_schema") {
+            // Return 400 with response_format error message
+            let errorResponse = """
+            {"error": {"message": "json_schema is not supported, use json_object instead", "type": "invalid_request_error"}}
+            """
+            return (errorResponse.data(using: .utf8)!, HTTPURLResponse(
+                url: request.url!,
+                statusCode: 400,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": "application/json"]
+            )!)
+        }
+        
+        // For json_object mode or prompt-only (after downgrade), return success
         let body = responseBody.isEmpty ? """
         {
             "choices": [{
