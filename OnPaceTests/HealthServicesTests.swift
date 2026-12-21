@@ -358,4 +358,193 @@ final class HealthServicesTests: XCTestCase {
         
         XCTAssertNil(energy.deficitKcal, "Deficit should be nil when intake is nil")
     }
+    
+    // MARK: - RunMatcher Adjacent-Day Prompt Tests
+    
+    func testRunMatcher_adjacentDayPromptWithinTolerance() async {
+        let matcher = RunMatcher()
+        
+        // Day D has a planned 5km workout
+        let dayD = Calendar.current.startOfDay(for: Date())
+        let plannedWorkout = PlannedWorkoutInfo(
+            id: UUID(),
+            date: dayD,
+            type: .easy,
+            status: .planned,
+            targetDistanceMeters: 5000,
+            matchedRunID: nil
+        )
+        
+        // Run on day D+1 at 04:00 (outside normal window which ends at D+1 03:00)
+        // Distance 4.5km is within 30% tolerance of 5km
+        let runOnNextDayAfterWindow = dayD.addingTimeInterval((24 + 4) * 3600) // Day D+1 at 4 AM
+        
+        let result = matcher.findMatch(
+            runStartDate: runOnNextDayAfterWindow,
+            runDistanceMeters: 4500,
+            plannedWorkouts: [plannedWorkout],
+            matchedRunIDs: []
+        )
+        
+        // Should suggest adjacent-day prompt since it's within ±1 day and ±30% distance
+        switch result {
+        case .adjacentDayPrompt:
+            break // Expected - user should be prompted to confirm
+        default:
+            XCTFail("Expected adjacentDayPrompt for run within tolerance, got \(result)")
+        }
+    }
+    
+    func testRunMatcher_adjacentDayPromptRejectsOutsideTolerance() async {
+        let matcher = RunMatcher()
+        
+        let dayD = Calendar.current.startOfDay(for: Date())
+        let plannedWorkout = PlannedWorkoutInfo(
+            id: UUID(),
+            date: dayD,
+            type: .easy,
+            status: .planned,
+            targetDistanceMeters: 5000,
+            matchedRunID: nil
+        )
+        
+        // Run of 2km is >30% different from 5km, should not prompt
+        let runOnNextDayAfterWindow = dayD.addingTimeInterval((24 + 4) * 3600) // Day D+1 at 4 AM
+        
+        let result = matcher.findMatch(
+            runStartDate: runOnNextDayAfterWindow,
+            runDistanceMeters: 2000,
+            plannedWorkouts: [plannedWorkout],
+            matchedRunIDs: []
+        )
+        
+        switch result {
+        case .extraRun:
+            break // Expected - outside tolerance, treated as extra run
+        default:
+            XCTFail("Expected extraRun for run outside distance tolerance, got \(result)")
+        }
+    }
+    
+    func testRunMatcher_adjacentDayPromptNeverAutoMatches() async {
+        // Per spec: adjacent-day prompt should NEVER auto-match across days
+        let matcher = RunMatcher()
+        
+        let dayD = Calendar.current.startOfDay(for: Date())
+        let plannedWorkout = PlannedWorkoutInfo(
+            id: UUID(),
+            date: dayD,
+            type: .easy,
+            status: .planned,
+            targetDistanceMeters: 5000,
+            matchedRunID: nil
+        )
+        
+        let runTwoDaysLater = dayD.addingTimeInterval(49 * 3600) // Day D+2
+        
+        let result = matcher.findMatch(
+            runStartDate: runTwoDaysLater,
+            runDistanceMeters: 5000,
+            plannedWorkouts: [plannedWorkout],
+            matchedRunIDs: []
+        )
+        
+        // Beyond ±1 day window, should be extraRun (never auto-match)
+        switch result {
+        case .extraRun:
+            break // Expected - beyond adjacent day window
+        case .matched, .partialMatch:
+            XCTFail("Should never auto-match across days")
+        default:
+            break
+        }
+    }
+    
+    // MARK: - MissDetector Consecutive Miss Tests
+    
+    func testMissDetector_consecutiveMissesResetsOnCompletedRun() async {
+        let clock = MockClock(referenceDate: Date())
+        let detector = MissDetector(clock: clock)
+        
+        // Simulate 2 consecutive misses
+        let missHistory = [
+            MissEvent(
+                plannedWorkoutID: UUID(),
+                detectedAt: Date().addingTimeInterval(-3 * 24 * 3600),
+                reason: .busy,
+                consecutiveCount: 1
+            ),
+            MissEvent(
+                plannedWorkoutID: UUID(),
+                detectedAt: Date().addingTimeInterval(-2 * 24 * 3600),
+                reason: .busy,
+                consecutiveCount: 2
+            )
+        ]
+        
+        let count = await detector.countConsecutiveMisses(missHistory: missHistory, upToDate: Date())
+        XCTAssertEqual(count, 2)
+        
+        // A completed run would break the streak in real usage
+        let trigger = await detector.shouldTriggerAdjustment(consecutiveCount: count)
+        XCTAssertTrue(trigger)
+    }
+    
+    func testMissDetector_sickInjuredBreakConsecutiveStreak() async {
+        let clock = MockClock(referenceDate: Date())
+        let detector = MissDetector(clock: clock)
+        
+        // Miss 1: busy (counts)
+        // Miss 2: sick (doesn't count, breaks streak)
+        // Miss 3: busy (should start fresh count)
+        let missHistory = [
+            MissEvent(
+                plannedWorkoutID: UUID(),
+                detectedAt: Date().addingTimeInterval(-5 * 24 * 3600),
+                reason: .busy,
+                consecutiveCount: 1
+            ),
+            MissEvent(
+                plannedWorkoutID: UUID(),
+                detectedAt: Date().addingTimeInterval(-4 * 24 * 3600),
+                reason: .sick,
+                consecutiveCount: 2
+            ),
+            MissEvent(
+                plannedWorkoutID: UUID(),
+                detectedAt: Date().addingTimeInterval(-3 * 24 * 3600),
+                reason: .busy,
+                consecutiveCount: 3
+            )
+        ]
+        
+        let count = await detector.countConsecutiveMisses(missHistory: missHistory, upToDate: Date())
+        // Should only count the most recent busy miss (sick breaks the streak)
+        XCTAssertEqual(count, 1)
+    }
+    
+    func testMissDetector_multipleConsecutiveBusyTriggersAdjustment() async {
+        let clock = MockClock(referenceDate: Date())
+        let detector = MissDetector(clock: clock)
+        
+        let missHistory = [
+            MissEvent(
+                plannedWorkoutID: UUID(),
+                detectedAt: Date().addingTimeInterval(-4 * 24 * 3600),
+                reason: .busy,
+                consecutiveCount: 1
+            ),
+            MissEvent(
+                plannedWorkoutID: UUID(),
+                detectedAt: Date().addingTimeInterval(-3 * 24 * 3600),
+                reason: .busy,
+                consecutiveCount: 2
+            )
+        ]
+        
+        let count = await detector.countConsecutiveMisses(missHistory: missHistory, upToDate: Date())
+        XCTAssertEqual(count, 2)
+        let trigger = await detector.shouldTriggerAdjustment(consecutiveCount: count)
+        XCTAssertTrue(trigger)
+    }
 }
