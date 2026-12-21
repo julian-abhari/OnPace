@@ -108,4 +108,152 @@ final class TemplateEngineTests: XCTestCase {
         
         XCTAssertEqual(taperIndices, [11, 12], "Taper weeks should be at indices 11 and 12")
     }
+    
+    // MARK: - Week Anatomy Tests
+    
+    func test_generateHalfMarathonPlan_creates14Weeks() {
+        let params = PlanParameters(
+            baselineWeeklyKm: 20_000,
+            daysPerWeek: 4,
+            experience: .returning,
+            easyPaceSecPerKm: 391,
+            startDate: Date(),
+            weightGoalActive: false,
+            returningAfterGapDays: false
+        )
+        
+        let engine = TemplateEngine()
+        let plan = engine.generateHalfMarathonPlan(parameters: params)
+        
+        XCTAssertEqual(plan.weeks.count, 14, "Plan should have exactly 14 weeks")
+    }
+    
+    func test_generateHalfMarathonPlan_weeksHaveCorrectPhases() {
+        let params = PlanParameters(
+            baselineWeeklyKm: 20_000,
+            daysPerWeek: 4,
+            experience: .returning,
+            easyPaceSecPerKm: 391,
+            startDate: Date(),
+            weightGoalActive: false,
+            returningAfterGapDays: false
+        )
+        
+        let engine = TemplateEngine()
+        let plan = engine.generateHalfMarathonPlan(parameters: params)
+        
+        for (index, week) in plan.weeks.enumerated() {
+            XCTAssertEqual(week.phase, TemplateEngine.halfMarathonPhasePattern[index],
+                          "Week \(index) phase mismatch")
+        }
+    }
+    
+    func test_generateHalfMarathonPlan_4DaysPerWeek_hasCorrectWorkoutCount() {
+        let params = PlanParameters(
+            baselineWeeklyKm: 20_000,
+            daysPerWeek: 4,
+            experience: .returning,
+            easyPaceSecPerKm: 391,
+            startDate: Date(),
+            weightGoalActive: false,
+            returningAfterGapDays: false
+        )
+        
+        let engine = TemplateEngine()
+        let plan = engine.generateHalfMarathonPlan(parameters: params)
+        
+        // Each week should have 4 workouts for 4 days/week
+        for (index, week) in plan.weeks.enumerated() {
+            let runCount = week.workouts.filter { $0.type.isRunningDay }.count
+            XCTAssertEqual(runCount, 4, "Week \(index) should have 4 run days")
+        }
+    }
+    
+    func test_generateHalfMarathonPlan_3DaysPerWeek_hasCorrectWorkoutCount() {
+        let params = PlanParameters(
+            baselineWeeklyKm: 18_000,
+            daysPerWeek: 3,
+            experience: .returning,
+            easyPaceSecPerKm: 391,
+            startDate: Date(),
+            weightGoalActive: false,
+            returningAfterGapDays: false
+        )
+        
+        let engine = TemplateEngine()
+        let plan = engine.generateHalfMarathonPlan(parameters: params)
+        
+        // Each week should have 3 workouts for 3 days/week
+        for (index, week) in plan.weeks.enumerated() {
+            let runCount = week.workouts.filter { $0.type.isRunningDay }.count
+            XCTAssertEqual(runCount, 3, "Week \(index) should have 3 run days")
+        }
+    }
+    
+    func test_generateHalfMarathonPlan_5DaysPerWeek_hasCorrectWorkoutCount() {
+        let params = PlanParameters(
+            baselineWeeklyKm: 25_000,
+            daysPerWeek: 5,
+            experience: .returning,
+            easyPaceSecPerKm: 391,
+            startDate: Date(),
+            weightGoalActive: false,
+            returningAfterGapDays: false
+        )
+        
+        let engine = TemplateEngine()
+        let plan = engine.generateHalfMarathonPlan(parameters: params)
+        
+        // Each week should have 5 workouts for 5 days/week
+        for (index, week) in plan.weeks.enumerated() {
+            let runCount = week.workouts.filter { $0.type.isRunningDay }.count
+            XCTAssertEqual(runCount, 5, "Week \(index) should have 5 run days")
+        }
+    }
+    
+    func test_generateHalfMarathonPlan_recoveryWeeks_haveNoHardSessions() {
+        let params = PlanParameters(
+            baselineWeeklyKm: 20_000,
+            daysPerWeek: 4,
+            experience: .returning,
+            easyPaceSecPerKm: 391,
+            startDate: Date(),
+            weightGoalActive: false,
+            returningAfterGapDays: false
+        )
+        
+        let engine = TemplateEngine()
+        let plan = engine.generateHalfMarathonPlan(parameters: params)
+        
+        // Check recovery weeks (indices 3 and 7) have no hard sessions
+        let recoveryWeeks = [3, 7]
+        for weekIndex in recoveryWeeks {
+            let week = plan.weeks[weekIndex]
+            let hardSessions = week.hardSessions
+            XCTAssertTrue(hardSessions.isEmpty, "Recovery week \(weekIndex) should have no hard sessions")
+        }
+    }
+    
+    func test_generateHalfMarathonPlan_baseWeeks_haveAppropriateStructure() {
+        let params = PlanParameters(
+            baselineWeeklyKm: 20_000,
+            daysPerWeek: 4,
+            experience: .returning,
+            easyPaceSecPerKm: 391,
+            startDate: Date(),
+            weightGoalActive: false,
+            returningAfterGapDays: false
+        )
+        
+        let engine = TemplateEngine()
+        let plan = engine.generateHalfMarathonPlan(parameters: params)
+        
+        // Base weeks (0, 1, 2) should have easy runs and a long run
+        let baseWeekIndices = [0, 1, 2]
+        for weekIndex in baseWeekIndices {
+            let week = plan.weeks[weekIndex]
+            XCTAssertTrue(week.phase == .base)
+            XCTAssertNotNil(week.longRun, "Base week \(weekIndex) should have a long run")
+        }
+    }
 }
