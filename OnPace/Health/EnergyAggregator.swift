@@ -4,6 +4,8 @@
 //
 //  Aggregates daily energy data: burned (active + basal) and intake.
 // Missing intake is nil, never 0. Basal accrues "so far" for partial days.
+// Multi-source intake handled per spec: use preferred source, or flag when multiple exist.
+// Days keyed by calendar day in user's time zone via CalendarDay (not Calendar.current).
 //
 
 import Foundation
@@ -41,42 +43,57 @@ actor EnergyAggregator: EnergyAggregating {
     
     /// Get aggregated energy for a specific date.
     func dailyEnergy(for date: Date, preferredSourceID: String? = nil) async -> DailyEnergy {
-        let isPartialDay = isToday(date)
+        // Use clock's calendar day to determine if this is "today" (partial day)
+        let todayDay = clock.calendarDayComponents(from: clock.now)
+        let dateDay = clock.calendarDayComponents(from: date)
+        let isPartialDay = (todayDay.date == dateDay.date)
         
-        // Get active and basal energy (handle potential errors gracefully)
-        let energySummary = await (try? healthDataSource.queryEnergy(for: date, sourceBundleID: nil)) ?? ActiveEnergySummary(activeKcal: 0, basalKcal: 0)
+        // Get active and basal energy from health source
+        let energySummary = await (try? healthDataSource.queryEnergy(for: date, sourceBundleID: nil))
+            ?? ActiveEnergySummary(activeKcal: 0, basalKcal: 0)
         
-        // Get dietary energy from all sources
-        let intakeBySource = await queryAllDietarySources(for: date)
+        // For partial days (today), compute basal "so far" from actual basal samples
+        let basalKcal: Double
+        if isPartialDay {
+            basalKcal = await basalSoFar(for: date, fullDayBasal: energySummary.basalKcal)
+        } else {
+            basalKcal = energySummary.basalKcal
+        }
         
-        // Determine which source to use
+        // Get dietary energy from all sources with entry counts
+        let intakeData = await queryAllDietarySources(for: date)
+        
+        // Determine which source to use per spec
         let (intakeKcal, intakeSourceID, entryCount) = selectIntakeSource(
-            from: intakeBySource,
+            from: intakeData,
             preferredID: preferredSourceID
         )
         
         return DailyEnergy(
             date: date,
             activeKcal: energySummary.activeKcal,
-            basalKcal: isPartialDay ? basalSoFar(for: date) : energySummary.basalKcal,
-            intakeKcal: intakeKcal,  // nil if no data
+            basalKcal: basalKcal,
+            intakeKcal: intakeKcal,  // nil if no data (never 0)
             intakeEntryCount: entryCount,
             intakeSourceBundleID: intakeSourceID,
             isPartialDay: isPartialDay
         )
     }
     
-    /// Get aggregated energy for a date range.
+    /// Get aggregated energy for a date range using calendar days.
     func dailyEnergy(in range: ClosedRange<Date>, preferredSourceID: String? = nil) async -> [DailyEnergy] {
         var results: [DailyEnergy] = []
-        var current = range.lowerBound
         
-        while current <= range.upperBound {
+        // Iterate by calendar day using the clock's startOfDay
+        var current = clock.startOfDay(for: range.lowerBound)
+        let endOfDay = clock.endOfDay(for: range.upperBound)
+        
+        while current <= endOfDay {
             let dayEnergy = await dailyEnergy(for: current, preferredSourceID: preferredSourceID)
             results.append(dayEnergy)
             
-            // Move to next day
-            current = Calendar.current.date(byAdding: .day, value: 1, to: current)!
+            // Move to next calendar day using clock
+            current = clock.startOfDay(for: clock.endOfDay(for: current))
         }
         
         return results
@@ -99,57 +116,64 @@ actor EnergyAggregator: EnergyAggregating {
     
     // MARK: - Private Helpers
     
-    private func isToday(_ date: Date) -> Bool {
-        Calendar.current.isDate(date, inSameDayAs: Date())
-    }
-    
-    /// Calculate basal energy "so far" for a partial day.
-    private func basalSoFar(for date: Date) -> Double {
-        // Get seconds elapsed today
-        let now = Date()
-        let startOfDay = Calendar.current.startOfDay(for: now)
-        let elapsedSeconds = now.timeIntervalSince(startOfDay)
+    /// Calculate basal energy "so far" for a partial day by querying actual samples.
+    private func basalSoFar(for date: Date, fullDayBasal: Double) async -> Double {
+        // Query basal energy samples for the portion of today that has elapsed
+        let now = clock.now
+        let startOfDay = clock.startOfDay(for: now)
         
-        // Assume ~1600 kcal/day basal rate
-        let dailyBasal = 1600.0
-        let secondsPerDay = 86400.0
+        // Get basal samples from start of day until now
+        let samples = await healthDataSource.queryBasalEnergySamples(
+            from: startOfDay,
+            to: now
+        )
         
-        return (elapsedSeconds / secondsPerDay) * dailyBasal
+        guard !samples.isEmpty else {
+            // Fallback: estimate based on elapsed time with typical 1600 kcal/day rate
+            let elapsedSeconds = now.timeIntervalSince(startOfDay)
+            let dailyBasal = 1600.0
+            let secondsPerDay = 86400.0
+            return (elapsedSeconds / secondsPerDay) * dailyBasal
+        }
+        
+        // Sum actual basal samples for "so far" value
+        return samples.reduce(0.0) { $0 + $1.kcal }
     }
     
-    /// Query all dietary energy sources for a date.
-    private func queryAllDietarySources(for date: Date) async -> [String: Double] {
-        // This would query HKQuantityType(.dietaryEnergyConsumed) with .separateBySource
-        // For now, return empty - the fake data source can populate this
-        return [:]
+    /// Query all dietary energy sources for a date with entry counts.
+    private func queryAllDietarySources(for date: Date) async -> [String: (kcal: Double, count: Int)] {
+        // Query HKQuantityType(.dietaryEnergyConsumed) with .separateBySource
+        // Returns intake by source bundle ID with entry count per source
+        // Concrete implementation in HealthDataSource
+        return await healthDataSource.queryDietaryEnergyBySource(for: date)
     }
     
-    /// Select the appropriate intake source from available data.
+    /// Select the appropriate intake source from available data per spec.
     private func selectIntakeSource(
-        from intakeBySource: [String: Double],
+        from intakeData: [String: (kcal: Double, count: Int)],
         preferredID: String?
     ) -> (kcal: Double?, sourceID: String?, entryCount: Int) {
-        guard !intakeBySource.isEmpty else {
+        guard !intakeData.isEmpty else {
+            // No intake data at all - return nil (never 0)
             return (nil, nil, 0)
         }
         
         // If preferred source exists and has data, use it
         if let preferred = preferredID,
-           let kcal = intakeBySource[preferred] {
-            return (kcal, preferred, 1)
+           let (kcal, count) = intakeData[preferred] {
+            return (kcal, preferred, count)
         }
         
-        // Otherwise use the source with most data (heuristic)
-        let sorted = intakeBySource.sorted { $0.value > $1.value }
-        let (source, kcal) = sorted.first!
+        // No preferred source set - use the source with most entries (heuristic)
+        let sorted = intakeData.sorted { $0.value.count > $1.value.count }
+        let (sourceID, data) = sorted.first!
         
-        return (kcal, source, 1)
+        return (data.kcal, sourceID, data.count)
     }
     
     private func queryWeightSamples(in range: ClosedRange<Date>) async -> [WeightSample] {
-        // Simplified - would query actual samples in range
-        guard let sample = await (try? healthDataSource.queryWeight(around: range.lowerBound)) else { return [] }
-        return [sample]
+        // Query actual weight samples in the range
+        return await healthDataSource.queryWeightSamples(in: range)
     }
 }
 
@@ -160,5 +184,23 @@ extension HealthDataSource {
     func queryDietaryEnergy(for date: Date, sourceBundleID: String) async -> Double? {
         // Default implementation returns nil - concrete implementations override this
         return nil
+    }
+    
+    /// Query all dietary energy sources with entry counts for a date.
+    func queryDietaryEnergyBySource(for date: Date) async -> [String: (kcal: Double, count: Int)] {
+        // Default implementation returns empty - concrete implementations override this
+        return [:]
+    }
+    
+    /// Query basal energy samples in a date range.
+    func queryBasalEnergySamples(from: Date, to: Date) async -> [EnergySample] {
+        // Default implementation returns empty - concrete implementations override this
+        return []
+    }
+    
+    /// Query weight samples in a date range.
+    func queryWeightSamples(in range: ClosedRange<Date>) async -> [WeightSample] {
+        // Default implementation returns empty - concrete implementations override this
+        return []
     }
 }

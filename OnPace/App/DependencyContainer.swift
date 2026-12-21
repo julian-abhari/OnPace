@@ -86,6 +86,22 @@ protocol HealthDataSource: Sendable {
     func queryWeight(
         around date: Date
     ) async throws -> WeightSample?
+    
+    /// Query dietary energy by source with entry counts (for multi-source handling).
+    func queryDietaryEnergyBySource(
+        for date: Date
+    ) async -> [String: (kcal: Double, count: Int)]
+    
+    /// Query basal energy samples in a range (for "so far" calculation).
+    func queryBasalEnergySamples(
+        from: Date,
+        to: Date
+    ) async -> [EnergySample]
+    
+    /// Query weight samples in a range (for 7-day average).
+    func queryWeightSamples(
+        in range: ClosedRange<Date>
+    ) async -> [WeightSample]
 }
 
 enum HealthAuthState: Sendable {
@@ -141,6 +157,21 @@ final class RealHealthDataSource: HealthDataSource {
         // Implementation in M3
         return nil
     }
+    
+    func queryDietaryEnergyBySource(for date: Date) async -> [String: (kcal: Double, count: Int)] {
+        // Implementation in M3 - query HKQuantityType(.dietaryEnergyConsumed) with .separateBySource
+        return [:]
+    }
+    
+    func queryBasalEnergySamples(from: Date, to: Date) async -> [EnergySample] {
+        // Implementation in M3 - query HKQuantityType(.basalEnergyBurned) samples
+        return []
+    }
+    
+    func queryWeightSamples(in range: ClosedRange<Date>) async -> [WeightSample] {
+        // Implementation in M3 - query HKQuantityType(.bodyMass) samples in range
+        return []
+    }
 }
 
 // Mock implementation for testing
@@ -149,6 +180,8 @@ final class MockHealthDataSource: HealthDataSource, @unchecked Sendable {
     
     private(set) var workouts: [WorkoutSummary] = []
     private(set) var weightSamples: [WeightSample] = []
+    private(set) var dietaryEnergyBySource: [Date: [String: (kcal: Double, count: Int)]] = [:]
+    private(set) var basalEnergySamples: [EnergySample] = []
     
     func requestAuthorization() async -> Bool {
         authorizationStatus = .authorizedOrUnknown
@@ -168,15 +201,42 @@ final class MockHealthDataSource: HealthDataSource, @unchecked Sendable {
         weightSamples.last
     }
     
+    func queryDietaryEnergyBySource(for date: Date) async -> [String: (kcal: Double, count: Int)] {
+        dietaryEnergyBySource[date] ?? [:]
+    }
+    
+    func queryBasalEnergySamples(from: Date, to: Date) async -> [EnergySample] {
+        basalEnergySamples.filter { $0.date >= from && $0.date <= to }
+    }
+    
+    func queryWeightSamples(in range: ClosedRange<Date>) async -> [WeightSample] {
+        weightSamples.filter { $0.date >= range.lowerBound && $0.date <= range.upperBound }
+    }
+    
     /// Add a workout for testing
     func addWorkout(_ summary: WorkoutSummary) {
         workouts.append(summary)
+    }
+    
+    /// Script dietary energy for a date (for testing multi-source handling).
+    func scriptDietaryEnergy(for date: Date, sourceID: String, kcal: Double, count: Int) {
+        if dietaryEnergyBySource[date] == nil {
+            dietaryEnergyBySource[date] = [:]
+        }
+        dietaryEnergyBySource[date]?[sourceID] = (kcal, count)
+    }
+    
+    /// Script basal energy samples for testing "so far" calculation.
+    func scriptBasalSamples(_ samples: [EnergySample]) {
+        basalEnergySamples = samples
     }
     
     /// Clear all mocked data
     func clear() {
         workouts.removeAll()
         weightSamples.removeAll()
+        dietaryEnergyBySource.removeAll()
+        basalEnergySamples.removeAll()
     }
 }
 

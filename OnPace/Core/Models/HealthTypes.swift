@@ -16,3 +16,9 @@ struct PlannedWorkoutInfo: Sendable {
     let targetDistanceMeters: Double
     let matchedRunID: UUID?
 }
+
+/// A sample of energy data (active or basal).
+struct EnergySample: Sendable {
+    let date: Date
+    let kcal: Double
+}
