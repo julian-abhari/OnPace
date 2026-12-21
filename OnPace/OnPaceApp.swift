@@ -2,7 +2,7 @@
 //  OnPaceApp.swift
 //  OnPace
 //
-//  Created by Julian Abhari on 12/20/26.
+//  Next Mile - Keep Moving Forward
 //
 
 import SwiftUI
@@ -12,9 +12,13 @@ import SwiftData
 struct OnPaceApp: App {
     var sharedModelContainer: ModelContainer = {
         let schema = Schema([
-            Item.self,
+            // SwiftData models will be registered here by later milestones
         ])
-        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
+        let modelConfiguration = ModelConfiguration(
+            schema: schema,
+            isStoredInMemoryOnly: false,
+            name: "OnPaceSchema"
+        )
 
         do {
             return try ModelContainer(for: schema, configurations: [modelConfiguration])
@@ -25,8 +29,29 @@ struct OnPaceApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            AppRouter()
+                .modelContainer(sharedModelContainer)
         }
-        .modelContainer(sharedModelContainer)
     }
+}
+
+// MARK: - Versioned Schema
+
+/// Schema version for SwiftData migrations. Increment when models change.
+enum OnPaceSchemaVersion: Int, Codable {
+    case v1 = 1
+    
+    var description: String {
+        switch self {
+        case .v1: "Initial schema (Phase 1)"
+        }
+    }
+}
+
+// MARK: - Migration Plan Skeleton
+
+/// Placeholder for future schema migrations.
+struct SchemaMigrationPlan: ModelMigrationPlan {
+    // Migrations will be added as models evolve.
+    // See: https://developer.apple.com/documentation/swiftdata/modelmigrationplan
 }
