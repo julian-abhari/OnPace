@@ -169,9 +169,10 @@ final class MockHealthDataSource: HealthDataSource, @unchecked Sendable {
     }
 }
 
-// MARK: - LLMClient Protocol & Implementations
+// MARK: - LLMClient Protocol (defined in Coach module)
 
-/// Protocol for LLM communication. Enables offline testing without network.
+/// Protocol for LLM communication. Defined in Coach/LLMClient.swift.
+/// This file provides mock implementations for testing.
 protocol LLMClient: Sendable {
     var connectionStatus: CoachConnectionStatus { get }
     
@@ -194,49 +195,24 @@ protocol LLMClient: Sendable {
     ) async throws -> ChatResponse
 }
 
-enum CoachConnectionStatus: Sendable, Equatable {
-    case notConfigured
-    case connected(latencyMs: Int)
-    case offline(reason: String)
-    case error(message: String)
+// MARK: - Chat Types (shared across app and coach)
+
+/// Message role in a chat conversation.
+public enum ChatMessageRole: String, Codable, Sendable {
+    case system = "system"
+    case user = "user"
+    case assistant = "assistant"
 }
 
-struct ConnectionTestResult: Sendable {
-    let success: Bool
-    let latencyMs: Int?
-    let errorMessage: String?
-}
-
-struct ChatMessage: Sendable {
-    let role: MessageRole
-    let content: String
+/// A chat message for coach communication.
+public struct ChatMessage: Sendable {
+    public let role: ChatMessageRole
+    public let content: String
     
-    enum MessageRole: Sendable {
-        case system
-        case user
-        case assistant
+    public init(role: ChatMessageRole, content: String) {
+        self.role = role
+        self.content = content
     }
-}
-
-struct AdjustmentContext: Sendable {
-    // Context for plan adjustment requests (detailed in M6/M7)
-}
-
-struct AdjustmentProposal: Codable, Sendable {
-    // Structured proposal (detailed in M6)
-}
-
-struct WorkoutGenerationContext: Sendable {
-    // Context for workout generation (detailed in M7)
-}
-
-struct GeneratedWorkout: Codable, Sendable {
-    // Structured workout output (detailed in M7)
-}
-
-struct ChatResponse: Sendable {
-    let text: String
-    let structuredPayload: Data?
 }
 
 // Mock implementation for testing

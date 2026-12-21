@@ -334,16 +334,20 @@ struct WorkoutRef: Codable {
     let status: String  // "planned", "completed", "missed"
 }
 
-/// Adjustment signals (aggregates only).
+// MARK: - DTO Mappings (for LLM communication)
+
+/// Adjustment signals DTO for coach requests.
+/// Maps to Core/Models/AdjustmentSignals but uses simplified string statuses.
 struct AdjustmentSignalsDTO: Codable {
-    let weight: WeightSignal?
-    let pace: PaceSignal?
-    let adherence: AdherenceSignal
-    let energy: EnergySignal?
-    let load: LoadSignal
+    let weight: WeightSignalDTO?
+    let pace: PaceSignalDTO?
+    let adherence: AdherenceSignalDTO
+    let energy: EnergySignalDTO?
+    let load: LoadSignalDTO
 }
 
-struct WeightSignal: Codable {
+/// Weight signal DTO (simplified for LLM).
+struct WeightSignalDTO: Codable {
     let currentKg: Double
     let avg7dKg: Double
     let goalKg: Double
@@ -352,32 +356,36 @@ struct WeightSignal: Codable {
     let status: String  // "on_track", "slightly_behind", "behind"
 }
 
-struct PaceSignal: Codable {
+/// Pace signal DTO (simplified for LLM).
+struct PaceSignalDTO: Codable {
     let equivalentEffortPaceSecPerKm: Double
     let goalPaceSecPerKm: Double
     let deltaPercent: Double
     let status: String  // "on_track", "improving", "needs_work"
 }
 
-struct AdherenceSignal: Codable {
-    let last4Weeks: AdherenceSummary
+/// Adherence signal DTO (simplified for LLM).
+struct AdherenceSignalDTO: Codable {
+    let last4Weeks: AdherenceSummaryDTO
     let consecutiveMisses: Int
 }
 
-struct AdherenceSummary: Codable {
+struct AdherenceSummaryDTO: Codable {
     let planned: Int
     let completed: Int
 }
 
-struct EnergySignal: Codable {
+/// Energy signal DTO (simplified for LLM).
+struct EnergySignalDTO: Codable {
     let avgBurned7dKcal: Double
     let avgIntake7dKcal: Double?  // nil = no data
     let loggedDays7d: Int
     let deficitEstimate: Double?
 }
 
-struct LoadSignal: Codable {
-    let weeklyKm: [Double]  // Last 3 weeks
+/// Load signal DTO (simplified for LLM).
+struct LoadSignalDTO: Codable {
+    let weeklyKm: [Double]  // Last 3 weeks in km
     let hardSessionsThisWeek: Int
 }
 
@@ -400,16 +408,7 @@ struct RunSummary: Codable {
 
 // MARK: - Chat Message (for PromptBuilder)
 
-struct ChatMessage {
-    let role: MessageRole
-    let content: String
-    
-    enum MessageRole: String {
-        case system = "system"
-        case user = "user"
-        case assistant = "assistant"
-    }
-}
+/// ChatMessage is defined in DependencyContainer.swift and used here.
 
 // MARK: - Privacy Note
 

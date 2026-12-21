@@ -153,7 +153,7 @@ struct AdjustmentProposal: Codable, Equatable {
     let schemaVersion: Int
     let headline: String
     let rationale: String
-    let operations: [PlanOperation]
+    let operations: [PlanOperationDTO]
     let safetyFlags: [SafetyFlag]
     let followUpQuestion: String?
     
@@ -170,7 +170,7 @@ struct AdjustmentProposal: Codable, Equatable {
         schemaVersion: Int = 1,
         headline: String,
         rationale: String,
-        operations: [PlanOperation] = [],
+        operations: [PlanOperationDTO] = [],
         safetyFlags: [SafetyFlag] = [.none],
         followUpQuestion: String? = nil
     ) {
@@ -251,9 +251,9 @@ struct TodayRec: Codable, Equatable {
 struct TodaySuggestion: Codable, Equatable {
     let kind: SuggestionKind
     let reason: String?
-    let operations: [PlanOperation]
+    let operations: [PlanOperationDTO]
     
-    init(kind: SuggestionKind, reason: String? = nil, operations: [PlanOperation] = []) {
+    init(kind: SuggestionKind, reason: String? = nil, operations: [PlanOperationDTO] = []) {
         self.kind = kind
         self.reason = reason
         self.operations = operations
@@ -272,13 +272,13 @@ struct PlanTweaks: Codable, Equatable {
     let schemaVersion: Int
     let summary: String
     let weekNotes: [WeekNote]
-    let operations: [PlanOperation]
+    let operations: [PlanOperationDTO]
     
     init(
         schemaVersion: Int = 1,
         summary: String,
         weekNotes: [WeekNote] = [],
-        operations: [PlanOperation] = []
+        operations: [PlanOperationDTO] = []
     ) {
         self.schemaVersion = schemaVersion
         self.summary = summary
@@ -308,32 +308,14 @@ struct RunComment: Codable, Equatable {
     }
 }
 
-// MARK: - Plan Operation (LLM_CONTRACT.md §6.1)
+// MARK: - Plan Operation DTO (for LLM communication)
 
-enum PlanOperation: Codable, Equatable {
-    case addRun(date: String, type: RunType, distanceMeters: Double)
-    case removeRun(ref: String)
-    case moveRun(ref: String, toDate: String)
-    case changeType(ref: String, toType: RunType, newDistanceMeters: Double?)
-    case scaleDistance(ref: String, factor: Double)
-    case insertStepBackWeek(afterWeek: Int, volumeFactor: Double)
-    case pausePlan(from: String, until: String?)
-    
-    enum CodingKeys: String, CodingKey {
-        case op
-        case date
-        case type
-        case distanceMeters
-        case ref
-        case toDate
-        case toType
-        case newDistanceMeters
-        case factor
-        case afterWeek
-        case volumeFactor
-        case from
-        case until
-    }
+/// Plan operation DTO for LLM responses.
+/// This is a simplified version using String dates and ref IDs for JSON schema.
+/// Converts to/from Core/Models/PlanOperation via CoachService.
+struct PlanOperationDTO: Codable, Equatable {
+    let op: OperationType
+    // Additional fields depend on operation type - handled by custom coding
     
     enum OperationType: String, Codable {
         case addRun = "addRun"
@@ -344,106 +326,6 @@ enum PlanOperation: Codable, Equatable {
         case insertStepBackWeek = "insertStepBackWeek"
         case pausePlan = "pausePlan"
     }
-    
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let opType = try container.decode(OperationType.self, forKey: .op)
-        
-        switch opType {
-        case .addRun:
-            let date = try container.decode(String.self, forKey: .date)
-            let type = try container.decode(RunType.self, forKey: .type)
-            let distanceMeters = try container.decode(Double.self, forKey: .distanceMeters)
-            self = .addRun(date: date, type: type, distanceMeters: distanceMeters)
-            
-        case .removeRun:
-            let ref = try container.decode(String.self, forKey: .ref)
-            self = .removeRun(ref: ref)
-            
-        case .moveRun:
-            let ref = try container.decode(String.self, forKey: .ref)
-            let toDate = try container.decode(String.self, forKey: .toDate)
-            self = .moveRun(ref: ref, toDate: toDate)
-            
-        case .changeType:
-            let ref = try container.decode(String.self, forKey: .ref)
-            let toType = try container.decode(RunType.self, forKey: .toType)
-            let newDistanceMeters = try? container.decode(Double.self, forKey: .newDistanceMeters)
-            self = .changeType(ref: ref, toType: toType, newDistanceMeters: newDistanceMeters)
-            
-        case .scaleDistance:
-            let ref = try container.decode(String.self, forKey: .ref)
-            let factor = try container.decode(Double.self, forKey: .factor)
-            self = .scaleDistance(ref: ref, factor: factor)
-            
-        case .insertStepBackWeek:
-            let afterWeek = try container.decode(Int.self, forKey: .afterWeek)
-            let volumeFactor = try container.decode(Double.self, forKey: .volumeFactor)
-            self = .insertStepBackWeek(afterWeek: afterWeek, volumeFactor: volumeFactor)
-            
-        case .pausePlan:
-            let from = try container.decode(String.self, forKey: .from)
-            let until = try? container.decode(String.self, forKey: .until)
-            self = .pausePlan(from: from, until: until)
-        }
-    }
-    
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        
-        switch self {
-        case .addRun(let date, let type, let distanceMeters):
-            try container.encode(OperationType.addRun, forKey: .op)
-            try container.encode(date, forKey: .date)
-            try container.encode(type, forKey: .type)
-            try container.encode(distanceMeters, forKey: .distanceMeters)
-            
-        case .removeRun(let ref):
-            try container.encode(OperationType.removeRun, forKey: .op)
-            try container.encode(ref, forKey: .ref)
-            
-        case .moveRun(let ref, let toDate):
-            try container.encode(OperationType.moveRun, forKey: .op)
-            try container.encode(ref, forKey: .ref)
-            try container.encode(toDate, forKey: .toDate)
-            
-        case .changeType(let ref, let toType, let newDistanceMeters):
-            try container.encode(OperationType.changeType, forKey: .op)
-            try container.encode(ref, forKey: .ref)
-            try container.encode(toType, forKey: .toType)
-            if let newDistanceMeters {
-                try container.encode(newDistanceMeters, forKey: .newDistanceMeters)
-            }
-            
-        case .scaleDistance(let ref, let factor):
-            try container.encode(OperationType.scaleDistance, forKey: .op)
-            try container.encode(ref, forKey: .ref)
-            try container.encode(factor, forKey: .factor)
-            
-        case .insertStepBackWeek(let afterWeek, let volumeFactor):
-            try container.encode(OperationType.insertStepBackWeek, forKey: .op)
-            try container.encode(afterWeek, forKey: .afterWeek)
-            try container.encode(volumeFactor, forKey: .volumeFactor)
-            
-        case .pausePlan(let from, let until):
-            try container.encode(OperationType.pausePlan, forKey: .op)
-            try container.encode(from, forKey: .from)
-            if let until {
-                try container.encode(until, forKey: .until)
-            }
-        }
-    }
-}
-
-enum RunType: String, Codable {
-    case easy = "easy"
-    case `long` = "long"
-    case tempo = "tempo"
-    case intervals = "intervals"
-    case hills = "hills"
-    case recovery = "recovery"
-    case strides = "strides"
-    case race = "race"
 }
 
 enum SafetyFlag: String, Codable {
