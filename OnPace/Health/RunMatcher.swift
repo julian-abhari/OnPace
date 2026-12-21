@@ -71,9 +71,6 @@ struct RunMatcher: Sendable {
             return .noMatch(reason: "Below minimum distance")
         }
         
-        // Get the calendar day of the run
-        let runDay = CalendarDay(date: runStartDate, timeZoneIdentifier: TimeZone.current.identifier)
-        
         // Find planned workouts for this day (within the matching window)
         let candidates = plannedWorkouts.filter { workout in
             // Skip rest days, completed, skipped, moved workouts
@@ -111,21 +108,14 @@ struct RunMatcher: Sendable {
     ) -> [(runID: UUID, result: MatchResult)] {
         
         var results: [(UUID, MatchResult)] = []
-        var remainingMatchedIDs = matchedRunIDs
         
         for run in runs {
             let result = findMatch(
                 runStartDate: runStartDate,
                 runDistanceMeters: run.distanceMeters,
                 plannedWorkouts: plannedWorkouts,
-                matchedRunIDs: remainingMatchedIDs
+                matchedRunIDs: matchedRunIDs
             )
-            
-            // If matched, add to the set to prevent double-matching
-            if case .matched(let workoutID, _) = result {
-                // We don't track which run matched to which workout here
-                // That's handled by the caller
-            }
             
             results.append((run.id, result))
         }
@@ -139,7 +129,7 @@ struct RunMatcher: Sendable {
         // Window: workout day 00:00 → (workout day + 1) 03:00
         let windowStart = workoutDay.date  // Start of day at midnight
         
-        var calendar = Calendar.current
+        let calendar = Calendar.current
         let nextDay = workoutDay.nextDay
         var components = DateComponents(year: nextDay.year, month: nextDay.month, day: nextDay.day, hour: config.matchingWindowEndHour)
         components.timeZone = TimeZone.current
@@ -203,13 +193,4 @@ struct RunMatcher: Sendable {
     private func dayDifference(_ day1: CalendarDay, _ day2: CalendarDay) -> Int {
         Calendar.current.dateComponents([.day], from: day1.date, to: day2.date).day ?? 0
     }
-}
-
-/// Information about a planned workout needed for matching.
-struct PlannedWorkoutInfo: Sendable {
-    let id: UUID
-    let date: Date
-    let type: RunType
-    let targetDistanceMeters: Double
-    let matchedRunID: UUID?
 }

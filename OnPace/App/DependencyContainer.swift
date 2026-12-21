@@ -329,14 +329,6 @@ protocol WatchExporting: Sendable {
     func removeScheduledWorkouts(for planID: UUID) async throws -> Void
 }
 
-enum WatchExportResult: Sendable, Equatable {
-    case scheduled(workoutPlanID: UUID)
-    case previewShown
-    case notAuthorized
-    case validationFailed(String)
-    case failed(String)  // Error description instead of Error type
-}
-
 // Real implementation (requires Apple Watch pairing)
 final class RealWatchExporter: WatchExporting {
     func scheduleWorkout(_ spec: WorkoutSpec) async throws -> WatchExportResult {
@@ -592,7 +584,7 @@ final class MockMissDetector: MissDetecting, @unchecked Sendable {
         
         for workout in plannedWorkouts {
             if let reason = scriptedMisses[workout.id] {
-                let isCounting = ! [.sick, .injured].contains(reason)
+                let isCounting = ![.sick, .injured].contains(reason)
                 events.append(MissDetectionEvent(
                     workoutID: workout.id,
                     date: workout.date,

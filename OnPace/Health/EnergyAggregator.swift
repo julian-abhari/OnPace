@@ -43,8 +43,8 @@ actor EnergyAggregator {
     func dailyEnergy(for date: Date, preferredSourceID: String? = nil) async -> DailyEnergy {
         let isPartialDay = isToday(date)
         
-        // Get active and basal energy
-        let energySummary = await healthDataSource.queryEnergy(for: date, sourceBundleID: nil)
+        // Get active and basal energy (handle potential errors gracefully)
+        let energySummary = await (try? healthDataSource.queryEnergy(for: date, sourceBundleID: nil)) ?? ActiveEnergySummary(activeKcal: 0, basalKcal: 0)
         
         // Get dietary energy from all sources
         let intakeBySource = await queryAllDietarySources(for: date)
@@ -93,7 +93,7 @@ actor EnergyAggregator {
     
     /// Get latest weight sample.
     func latestWeight(around date: Date) async -> Double? {
-        guard let sample = await healthDataSource.queryWeight(around: date) else { return nil }
+        guard let sample = await (try? healthDataSource.queryWeight(around: date)) else { return nil }
         return sample.kg
     }
     
@@ -148,7 +148,8 @@ actor EnergyAggregator {
     
     private func queryWeightSamples(in range: ClosedRange<Date>) async -> [WeightSample] {
         // Simplified - would query actual samples in range
-        return await healthDataSource.queryWeight(around: range.lowerBound).map { [$0] } ?? []
+        guard let sample = await (try? healthDataSource.queryWeight(around: range.lowerBound)) else { return [] }
+        return [sample]
     }
 }
 

@@ -64,8 +64,6 @@ actor MissDetector {
             return []  // Caller should prompt user manually
         }
         
-        let now = clock.now
-        
         for workout in plannedWorkouts {
             // Skip workouts that aren't eligible for miss detection
             guard workout.status == .planned else { continue }
@@ -218,13 +216,4 @@ struct MissDetectionEvent: Sendable {
     var triggersAdjustment: Bool {
         isCounting  // Only counting misses can trigger adjustments
     }
-}
-
-/// Simplified planned workout info for miss detection.
-struct PlannedWorkoutInfo: Sendable {
-    let id: UUID
-    let date: Date
-    let type: RunType
-    let status: WorkoutStatus
-    let matchedRunID: UUID?
 }

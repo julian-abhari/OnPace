@@ -37,8 +37,6 @@ final class FakeHealthDataSource: HealthDataSource, @unchecked Sendable {
     }
     
     func queryEnergy(for date: Date, sourceBundleID: String?) async throws -> ActiveEnergySummary {
-        let dayKey = dateKey(for: date)
-        
         // Get active energy from workouts on this day
         let todayWorkouts = workouts.filter { isSameDay($0.startDate, as: date) }
         let activeFromWorkouts = todayWorkouts.reduce(0.0) { $0 + ($1.activeEnergyKcal ?? 0) }
@@ -68,7 +66,11 @@ final class FakeHealthDataSource: HealthDataSource, @unchecked Sendable {
         if dietaryEnergyByDateAndSource[dayKey] == nil {
             dietaryEnergyByDateAndSource[dayKey] = [:]
         }
-        dietaryEnergyByDateAndSource[dayKey]?[sourceBundleID] = (dietaryEnergyByDateAndSource[dayKey]?[sourceBundleID] ?? 0) + kcal
+        
+        // Fix overlapping access: use a local variable
+        var sourceKcal = dietaryEnergyByDateAndSource[dayKey]?[sourceBundleID] ?? 0
+        sourceKcal += kcal
+        dietaryEnergyByDateAndSource[dayKey]?[sourceBundleID] = sourceKcal
     }
     
     /// Get total dietary energy for a date from all sources.
@@ -97,7 +99,8 @@ final class FakeHealthDataSource: HealthDataSource, @unchecked Sendable {
             .compactMap { dateKey, kg -> BodyMassSample? in
                 guard let date = ISO8601DateFormatter().date(from: dateKey) else { return nil }
                 guard range.contains(date) else { return nil }
-                return BodyMassSample(id: UUID(), date: date, kg: kg, sourceBundleID: "com.apple.Health", hkUUID: UUID())
+                // Use the existing BodyMassSample model from Core/Models
+                return BodyMassSample(hkUUID: UUID(), date: date, kg: kg, sourceBundleID: "com.apple.Health")
             }
     }
     
@@ -133,14 +136,4 @@ final class FakeHealthDataSource: HealthDataSource, @unchecked Sendable {
     private func isSameDay(_ date1: Date, as date2: Date) -> Bool {
         Calendar.current.isDate(date1, inSameDayAs: date2)
     }
-}
-
-// MARK: - BodyMassSample Model (for testing)
-
-struct BodyMassSample: Identifiable {
-    let id: UUID
-    let date: Date
-    let kg: Double
-    let sourceBundleID: String
-    let hkUUID: UUID
 }

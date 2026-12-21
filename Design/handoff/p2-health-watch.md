@@ -1,3 +1,18 @@
+# ORCHESTRATOR UPDATE #2 (replacement #2 starts here) — authoritative state
+Replacement #1 also hit 60% context without committing; WIP committed as-is. State: close to compiling. Orchestrator removed a duplicate `ReconciliationResult` in Watch/WatchExportService.swift. Remaining known errors: App/DependencyContainer.swift:63-65 `cannot assign EnergyAggregator to any EnergyAggregating`, `RunMatcher to any RunMatching`, `MissDetector to any MissDetecting` (the concrete types do not conform to the protocols the container declares — add conformance or fix the protocol requirements; keep the protocols minimal). New file Core/Models/HealthTypes.swift was added by the previous agent — keep only if no duplicate of a type in Core/Models (grep first).
+HONEST GAPS: `Watch/WatchExportService.swift` is currently a simulator NO-OP STUB (comments "Simulator: no-op"), not real WorkoutKit scheduling; `WorkoutKitMapper` must really build `CustomWorkout` under `#if canImport(WorkoutKit)` (the SDK has it for simulator builds; runtime scheduling only works on device) — implement real code paths (schedule via WorkoutScheduler, authorization state, preview-sheet fallback, remove, reconcile) and keep a protocol-level mock for tests. Still NOT written: real `HealthDataSource` over HKHealthStore (read-only) and `HealthSyncService` (backfill + anchored incremental sync, ModelActor).
+WORK IN THIS ORDER, committing after each step and ticking it here:
+- [ ] 1 compile green + all tests green (touch only what the errors require) -> COMMIT
+- [ ] 2 review/fix EnergyAggregator vs spec (nil intake never 0; basal 'so far'); tests with real assertions -> COMMIT
+- [ ] 3 review/fix RunMatcher (window to 03:00, extra runs, adjacent-day prompt never auto-match) + tests -> COMMIT
+- [ ] 4 review/fix MissDetector (consecutive misses, sick/injured exclusions, unknown-history path) per TRAINING_TEMPLATES.md section 10 + tests -> COMMIT
+- [ ] 5 real WorkoutKitMapper + structure tests -> COMMIT
+- [ ] 6 real WatchExportService (WorkoutKit) behind WatchExporting + mock tests -> COMMIT
+- [ ] 7 real HealthDataSource (HKHealthStore, read-only) -> COMMIT
+- [ ] 8 HealthSyncService + tests with FakeHealthDataSource -> COMMIT
+- [ ] 9 STATUS.md section + Needs-device-verification list (HEALTHKIT_WORKOUTKIT.md section 9) -> COMMIT
+If you pass ~60% context, commit, update this list and stop: a fresh agent continues. Do not read whole large files unless necessary; use grep/sed ranges.
+
 # Handoff: Phase 2-B (M3 + M5)
 
 **Branch:** `p2-health-watch`
