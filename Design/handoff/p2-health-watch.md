@@ -13,6 +13,33 @@ All 15 EnergyAggregatorTests pass. Code correctly implements:
 
 -> H1a ticked, stop. Next: H1b (RunMatcher)
 
+# ORCHESTRATOR UPDATE #7 — H1b DONE (RunMatcher fixed)
+
+State: Fixed RunMatcher per spec requirements:
+- Replaced `PlannedWorkoutInfo` side type with `PlannedWorkoutView`
+- Added tested converter from real SwiftData `PlannedWorkout` model
+- Fixed matching window to use plan's time zone via `CalendarDay` (not `Calendar.current`)
+- Fixed already-matched check to use `workout.matchedRunID` (was always false)
+- Added tie-break rules: closest distance wins, then earliest date
+- Removed unused `Config.preferClosestDistance` property  
+- Added `RunInfo` converter from real `CompletedRun` model
+- Updated protocol signature to include `planTimeZoneIdentifier`
+
+Created dedicated `OnPaceTests/RunMatcherTests.swift` with 18 tests including:
+- America/Chicago and Pacific/Auckland time zone tests
+- DST spring forward (March 10, 2024) and fall back (Nov 3, 2024) tests
+- Late-night run across DST boundary test
+- Adjacent-day prompt tests with proper time zone handling (NEVER auto-match)
+- Model converter tests for `PlannedWorkoutView` and `RunInfo`
+
+All 18 RunMatcherTests pass. Tests verify spec behavior:
+- Matching window = day D 00:00 through D+1 03:00 local (plan time zone)
+- Extra runs handled correctly
+- Adjacent-day prompt only for ±1 day and ±30% distance, never auto-match
+- Already-matched runs are skipped
+
+-> H1b ticked, stop. Next: H1c (MissDetector)
+
 # ORCHESTRATOR UPDATE #4 — H1 split into one-file slices (H1 agent hit 60% context just reading)
 Slices now: H1a EnergyAggregator, H1b RunMatcher, H1c MissDetector (each: review ONE file vs spec, fix, real tests, commit, tick, stop). Then H2 (WorkoutKitMapper + WatchExportService real), H3 (HealthDataSource + HealthSyncService), H4 (STATUS.md).
 DESIGN CONCERNS to check in each slice (found by orchestrator): (1) tests use `Calendar.current` — wrong; plan dates are calendar days in the PLAN's time zone: use the `CalendarDay`/`Clock` public API with an explicit time zone and include America/Chicago + Pacific/Auckland + DST cases. (2) Services take ad-hoc side types (e.g. `PlannedWorkoutInfo`) — acceptable only if there is a clean, tested converter from the real SwiftData models (PlannedWorkout, CompletedRun, MissEvent, EnergyDay in Core/Models); otherwise operate on the real models. Do not leave two parallel representations. (3) No placeholder logic.
@@ -32,7 +59,7 @@ HONEST GAPS: `Watch/WatchExportService.swift` is currently a simulator NO-OP STU
 WORK IN THIS ORDER, committing after each step and ticking it here:
 - [x] 1 compile green + all tests green (touch only what the errors require) -> COMMIT
 - [x] 2 review/fix EnergyAggregator vs spec (nil intake never 0; basal 'so far'); tests with real assertions -> COMMIT (H1a DONE)
-- [ ] 3 review/fix RunMatcher (window to 03:00, extra runs, adjacent-day prompt never auto-match) + tests -> COMMIT
+- [x] 3 review/fix RunMatcher (window to 03:00, extra runs, adjacent-day prompt never auto-match) + tests -> COMMIT (H1b DONE)
 - [ ] 4 review/fix MissDetector (consecutive misses, sick/injured exclusions, unknown-history path) per TRAINING_TEMPLATES.md section 10 + tests -> COMMIT
 - [ ] 5 real WorkoutKitMapper + structure tests -> COMMIT
 - [ ] 6 real WatchExportService (WorkoutKit) behind WatchExporting + mock tests -> COMMIT
