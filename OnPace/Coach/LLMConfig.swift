@@ -61,6 +61,95 @@ final class LLMConfig {
     }
 }
 
+// MARK: - LLMConfigSnapshot
+
+/// Codable snapshot of LLM config for persistence.
+/// NOTE: Does NOT include the API key - that is stored separately in Keychain.
+struct LLMConfigSnapshot: Codable, Equatable {
+    var baseURL: String?
+    var modelName: String?
+    var contextWindowTokens: Int
+    var maxOutputTokens: Int
+    var temperature: Double
+    var useJSONSchemaMode: Bool
+    var stripThinking: Bool
+    var streamChat: Bool
+    var extraBodyJSON: String?
+    
+    /// Memberwise initializer for testing
+    init(
+        baseURL: String? = nil,
+        modelName: String? = nil,
+        contextWindowTokens: Int = 131072,
+        maxOutputTokens: Int = 4096,
+        temperature: Double = 0.4,
+        useJSONSchemaMode: Bool = true,
+        stripThinking: Bool = true,
+        streamChat: Bool = true,
+        extraBodyJSON: String? = nil
+    ) {
+        self.baseURL = baseURL
+        self.modelName = modelName
+        self.contextWindowTokens = contextWindowTokens
+        self.maxOutputTokens = maxOutputTokens
+        self.temperature = temperature
+        self.useJSONSchemaMode = useJSONSchemaMode
+        self.stripThinking = stripThinking
+        self.streamChat = streamChat
+        self.extraBodyJSON = extraBodyJSON
+    }
+    
+    init(from config: LLMConfig) {
+        self.baseURL = config.baseURL
+        self.modelName = config.modelName
+        self.contextWindowTokens = config.contextWindowTokens
+        self.maxOutputTokens = config.maxOutputTokens
+        self.temperature = config.temperature
+        self.useJSONSchemaMode = config.useJSONSchemaMode
+        self.stripThinking = config.stripThinking
+        self.streamChat = config.streamChat
+        self.extraBodyJSON = config.extraBodyJSON
+    }
+    
+    func toConfig() -> LLMConfig {
+        LLMConfig(
+            baseURL: baseURL,
+            modelName: modelName,
+            contextWindowTokens: contextWindowTokens,
+            maxOutputTokens: maxOutputTokens,
+            temperature: temperature,
+            useJSONSchemaMode: useJSONSchemaMode,
+            stripThinking: stripThinking,
+            streamChat: streamChat,
+            extraBodyJSON: extraBodyJSON
+        )
+    }
+    
+    /// UserDefaults key for persisting the config snapshot.
+    static let userDefaultsKey = "LLMConfigSnapshot"
+    
+    /// Save to UserDefaults.
+    func save(to userDefaults: UserDefaults = .standard) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
+        let data = try encoder.encode(self)
+        
+        // Store as JSON string to make it readable in UserDefaults
+        userDefaults.set(String(data: data, encoding: .utf8), forKey: Self.userDefaultsKey)
+    }
+    
+    /// Load from UserDefaults. Returns nil if not found or invalid.
+    static func load(from userDefaults: UserDefaults = .standard) -> LLMConfigSnapshot? {
+        guard let jsonString = userDefaults.string(forKey: Self.userDefaultsKey),
+              let jsonData = jsonString.data(using: .utf8) else {
+            return nil
+        }
+        
+        let decoder = JSONDecoder()
+        return try? decoder.decode(LLMConfigSnapshot.self, from: jsonData)
+    }
+}
+
 // MARK: - Keychain Storage
 
 /// Protocol for API key storage (enables testing with in-memory store)

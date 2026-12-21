@@ -69,7 +69,16 @@ final class DependencyContainer {
     /// Configure live services (called once at app launch)
     func configureLiveServices() {
         healthDataSource = UnimplementedHealthDataSource()
-        llmClient = OpenAICompatibleClient()
+        
+        // Load persisted LLM config snapshot from UserDefaults
+        let llmConfig: LLMConfig
+        if let snapshot = LLMConfigSnapshot.load() {
+            llmConfig = snapshot.toConfig()
+        } else {
+            llmConfig = LLMConfig()  // Default empty config
+        }
+        
+        llmClient = OpenAICompatibleClient(config: llmConfig)
         watchExporter = RealWatchExporter()
         clock = SystemClock()
     }
