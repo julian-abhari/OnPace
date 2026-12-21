@@ -569,8 +569,9 @@ protocol RunMatching: Sendable {
     func findMatch(
         runStartDate: Date,
         runDistanceMeters: Double,
-        plannedWorkouts: [PlannedWorkoutInfo],
-        matchedRunIDs: Set<UUID>
+        plannedWorkouts: [PlannedWorkoutView],
+        matchedRunIDs: Set<UUID>,
+        planTimeZoneIdentifier: String
     ) -> MatchResult
 }
 
@@ -581,12 +582,13 @@ final class MockRunMatcher: RunMatching, @unchecked Sendable {
     func findMatch(
         runStartDate: Date,
         runDistanceMeters: Double,
-        plannedWorkouts: [PlannedWorkoutInfo],
-        matchedRunIDs: Set<UUID>
+        plannedWorkouts: [PlannedWorkoutView],
+        matchedRunIDs: Set<UUID>,
+        planTimeZoneIdentifier: String
     ) -> MatchResult {
-        // Check for scripted match first
+        // Check for scripted match first (using UTC day comparison)
         if let scripted = scriptedMatches.first(where: {
-            Calendar.current.isDate($0.runDate, inSameDayAs: runStartDate) &&
+            Calendar(identifier: .gregorian).isDate($0.runDate, inSameDayAs: runStartDate) &&
             abs($0.distance - runDistanceMeters) < 10
         }) {
             return scripted.result

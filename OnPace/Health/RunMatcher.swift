@@ -17,6 +17,16 @@ enum MatchResult: Sendable {
     case extraRun  // Run on a day with no plan, or already matched run
 }
 
+/// A planned workout view for matching (extracted from real PlannedWorkout model).
+struct PlannedWorkoutView: Sendable {
+    let id: UUID
+    let date: Date
+    let type: RunType
+    let status: WorkoutStatus
+    let targetDistanceMeters: Double
+    let matchedRunID: UUID?
+}
+
 /// Matches completed runs to planned workouts based on calendar day and distance.
 struct RunMatcher: RunMatching {
     
@@ -34,15 +44,11 @@ struct RunMatcher: RunMatching {
         /// Adjacent day distance tolerance percent
         let adjacentDayDistanceTolerancePercent: Double
         
-        /// Prefer closest distance when multiple candidates
-        let preferClosestDistance: Bool
-        
         init() {
             self.matchingWindowEndHour = 3
             self.minEligibleDistanceMeters = 800
             self.adjacentDayPromptDays = 1
             self.adjacentDayDistanceTolerancePercent = 0.30
-            self.preferClosestDistance = true
         }
     }
     
@@ -56,14 +62,16 @@ struct RunMatcher: RunMatching {
     /// - Parameters:
     ///   - runStartDate: When the actual run started
     ///   - runDistanceMeters: Distance of the actual run
-    ///   - plannedWorkouts: Available planned workouts to match against
+    ///   - plannedWorkouts: Available planned workouts to match against (use PlannedWorkoutView)
     ///   - matchedRunIDs: IDs of runs already matched (to avoid double-matching)
+    ///   - planTimeZoneIdentifier: The plan's time zone for matching window calculation
     /// - Returns: Match result indicating success, partial match, or reason for no match
     func findMatch(
         runStartDate: Date,
         runDistanceMeters: Double,
-        plannedWorkouts: [PlannedWorkoutInfo],
-        matchedRunIDs: Set<UUID>
+        plannedWorkouts: [PlannedWorkoutView],
+        matchedRunIDs: Set<UUID>,
+        planTimeZoneIdentifier: String
     ) -> MatchResult {
         
         // Check if run is eligible (minimum distance)
@@ -75,19 +83,19 @@ struct RunMatcher: RunMatching {
         let candidates = plannedWorkouts.filter { workout in
             // Skip rest days, completed, skipped, moved workouts
             guard workout.type != .rest else { return false }
-            guard !isAlreadyMatched(workout.id, matchedRunIDs: matchedRunIDs) else { return false }
+            guard !isAlreadyMatched(workout) else { return false }
             
-            // Check if workout date is within matching window
-            let workoutDay = CalendarDay(date: workout.date, timeZoneIdentifier: TimeZone.current.identifier)
-            return isWithinMatchingWindow(runStartDate, for: workoutDay)
+            // Check if workout date is within matching window (using plan's time zone)
+            let workoutDay = CalendarDay(date: workout.date, timeZoneIdentifier: planTimeZoneIdentifier)
+            return isWithinMatchingWindow(runStartDate, for: workoutDay, planTimeZoneIdentifier: planTimeZoneIdentifier)
         }
         
         // If no candidates on the exact day, check for adjacent-day prompt
         if candidates.isEmpty {
-            return findAdjacentDayPrompt(runStartDate, runDistanceMeters, plannedWorkouts: plannedWorkouts, matchedRunIDs: matchedRunIDs)
+            return findAdjacentDayPrompt(runStartDate, runDistanceMeters, plannedWorkouts: plannedWorkouts, matchedRunIDs: matchedRunIDs, planTimeZoneIdentifier: planTimeZoneIdentifier)
         }
         
-        // Pick the best match from candidates
+        // Pick the best match from candidates (tie-break: closest distance, then earliest)
         let bestMatch = selectBestMatch(runDistanceMeters, candidates: candidates)
         
         let completionRatio = min(runDistanceMeters / bestMatch.targetDistanceMeters, 1.0)
@@ -103,8 +111,9 @@ struct RunMatcher: RunMatching {
     func matchRunsForDay(
         runStartDate: Date,
         runs: [(id: UUID, distanceMeters: Double)],
-        plannedWorkouts: [PlannedWorkoutInfo],
-        matchedRunIDs: Set<UUID>
+        plannedWorkouts: [PlannedWorkoutView],
+        matchedRunIDs: Set<UUID>,
+        planTimeZoneIdentifier: String
     ) -> [(runID: UUID, result: MatchResult)] {
         
         var results: [(UUID, MatchResult)] = []
@@ -114,7 +123,8 @@ struct RunMatcher: RunMatching {
                 runStartDate: runStartDate,
                 runDistanceMeters: run.distanceMeters,
                 plannedWorkouts: plannedWorkouts,
-                matchedRunIDs: matchedRunIDs
+                matchedRunIDs: matchedRunIDs,
+                planTimeZoneIdentifier: planTimeZoneIdentifier
             )
             
             results.append((run.id, result))
@@ -125,57 +135,70 @@ struct RunMatcher: RunMatching {
     
     // MARK: - Private Helpers
     
-    private func isWithinMatchingWindow(_ runDate: Date, for workoutDay: CalendarDay) -> Bool {
-        // Window: workout day 00:00 → (workout day + 1) 03:00
-        let windowStart = workoutDay.date  // Start of day at midnight
+    private func isWithinMatchingWindow(_ runDate: Date, for workoutDay: CalendarDay, planTimeZoneIdentifier: String) -> Bool {
+        // Window: workout day 00:00 → (workout day + 1) 03:00 in plan's time zone
+        let windowStart = workoutDay.date  // Start of day at midnight in plan TZ
         
-        let calendar = Calendar.current
-        let nextDay = workoutDay.nextDay
-        var components = DateComponents(year: nextDay.year, month: nextDay.month, day: nextDay.day, hour: config.matchingWindowEndHour)
-        components.timeZone = TimeZone.current
+        // Calculate window end: next day at 03:00 in plan's time zone
+        let timeZone = TimeZone(identifier: planTimeZoneIdentifier) ?? .current
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        
+        let nextDayComponents = workoutDay.nextDay
+        var components = DateComponents(
+            calendar: calendar,
+            year: nextDayComponents.year,
+            month: nextDayComponents.month,
+            day: nextDayComponents.day,
+            hour: config.matchingWindowEndHour
+        )
         let windowEnd = calendar.date(from: components)!
         
         return runDate >= windowStart && runDate < windowEnd
     }
     
-    private func isAlreadyMatched(_ workoutID: UUID, matchedRunIDs: Set<UUID>) -> Bool {
-        // In a real implementation, we'd check if this workout already has a matchedRunID
-        // For now, we use the passed-in set as a proxy
-        return false
+    private func isAlreadyMatched(_ workout: PlannedWorkoutView) -> Bool {
+        // Check if this workout already has a matched run (from the PlannedWorkout model)
+        return workout.matchedRunID != nil
     }
     
-    private func selectBestMatch(_ runDistance: Double, candidates: [PlannedWorkoutInfo]) -> PlannedWorkoutInfo {
-        if config.preferClosestDistance {
-            // Pick the one with distance closest to the run
-            return candidates.min { abs($0.targetDistanceMeters - runDistance) < abs($1.targetDistanceMeters - runDistance) }!
-        } else {
-            // Default: pick the first one
-            return candidates.first!
-        }
+    private func selectBestMatch(_ runDistance: Double, candidates: [PlannedWorkoutView]) -> PlannedWorkoutView {
+        // Tie-break rules per spec:
+        // 1. Pick the one with distance closest to the run
+        // 2. If tied, pick the earliest (first chronologically)
+        return candidates.min { a, b in
+            let diffA = abs(a.targetDistanceMeters - runDistance)
+            let diffB = abs(b.targetDistanceMeters - runDistance)
+            if diffA != diffB {
+                return diffA < diffB  // Closer distance wins
+            }
+            return a.date < b.date  // Earlier date wins tie-break
+        }!
     }
     
     private func findAdjacentDayPrompt(
         _ runStartDate: Date,
         _ runDistanceMeters: Double,
-        plannedWorkouts: [PlannedWorkoutInfo],
-        matchedRunIDs: Set<UUID>
+        plannedWorkouts: [PlannedWorkoutView],
+        matchedRunIDs: Set<UUID>,
+        planTimeZoneIdentifier: String
     ) -> MatchResult {
         
-        let runDay = CalendarDay(date: runStartDate, timeZoneIdentifier: TimeZone.current.identifier)
+        let runDay = CalendarDay(date: runStartDate, timeZoneIdentifier: planTimeZoneIdentifier)
         
-        // Look for unmatched planned workouts within ±1 day
+        // Look for unmatched planned workouts within ±1 day (using plan's time zone)
         let adjacentCandidates = plannedWorkouts.filter { workout in
             guard workout.type != .rest else { return false }
-            guard !isAlreadyMatched(workout.id, matchedRunIDs: matchedRunIDs) else { return false }
+            guard !isAlreadyMatched(workout) else { return false }
             
-            let workoutDay = CalendarDay(date: workout.date, timeZoneIdentifier: TimeZone.current.identifier)
+            let workoutDay = CalendarDay(date: workout.date, timeZoneIdentifier: planTimeZoneIdentifier)
             
-            // Check if within ±1 day
-            let dayDiff = abs(dayDifference(runDay, workoutDay))
+            // Check if within ±1 day (using plan's time zone)
+            let dayDiff = abs(dayDifference(runDay, workoutDay, planTimeZoneIdentifier: planTimeZoneIdentifier))
             guard dayDiff <= config.adjacentDayPromptDays else { return false }
             
-            // Check if within distance tolerance
-            let distanceDiffPercent = abs(runDistanceMeters - workout.targetDistanceMeters) / workout.targetDistanceMeters
+            // Check if within distance tolerance (NEVER auto-match, just prompt)
+            let distanceDiffPercent = abs(runDistanceMeters - workout.targetDistanceMeters) / max(workout.targetDistanceMeters, 1)
             return distanceDiffPercent <= config.adjacentDayDistanceTolerancePercent
         }
         
@@ -184,13 +207,44 @@ struct RunMatcher: RunMatching {
         }
         
         return .adjacentDayPrompt(
-            runID: UUID(),  // In real impl, this would be the actual run ID
+            runID: suggested.id,  // Use the actual workout ID for prompting
             suggestedDate: suggested.date,
             distanceTolerance: config.adjacentDayDistanceTolerancePercent * 100
         )
     }
     
-    private func dayDifference(_ day1: CalendarDay, _ day2: CalendarDay) -> Int {
-        Calendar.current.dateComponents([.day], from: day1.date, to: day2.date).day ?? 0
+    private func dayDifference(_ day1: CalendarDay, _ day2: CalendarDay, planTimeZoneIdentifier: String) -> Int {
+        // Use UTC-based comparison for consistent day difference calculation
+        let calendar = Calendar(identifier: .gregorian)
+        return calendar.dateComponents([.day], from: day1.date, to: day2.date).day ?? 0
+    }
+}
+
+// MARK: - Converter from real PlannedWorkout model
+
+extension PlannedWorkoutView {
+    /// Create a PlannedWorkoutView from the real SwiftData PlannedWorkout model.
+    init(from model: PlannedWorkout) {
+        self.id = model.id
+        self.date = model.date
+        self.type = model.type
+        self.status = model.status
+        self.targetDistanceMeters = model.targetDistanceMeters
+        self.matchedRunID = model.matchedRunID
+    }
+}
+
+// MARK: - Converter from real CompletedRun model
+
+/// Extract run info from a CompletedRun for matching.
+struct RunInfo: Sendable {
+    let id: UUID
+    let startDate: Date
+    let distanceMeters: Double
+    
+    init(from model: CompletedRun) {
+        self.id = model.id
+        self.startDate = model.startDate
+        self.distanceMeters = model.distanceMeters
     }
 }

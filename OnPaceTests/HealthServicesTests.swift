@@ -13,12 +13,13 @@ final class HealthServicesTests: XCTestCase {
     
     // MARK: - RunMatcher Tests
     
-    func testRunMatcher_matchesRunToPlannedWorkout() async {
+    func testRunMatcher_matchesRunToPlannedWorkout() {
         let matcher = RunMatcher()
+        let planTimeZone = "America/Chicago"
         
-        let runDate = Calendar.current.startOfDay(for: Date())
+        let runDate = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone).date
         let plannedWorkouts = [
-            PlannedWorkoutInfo(
+            PlannedWorkoutView(
                 id: UUID(),
                 date: runDate,
                 type: .easy,
@@ -32,7 +33,8 @@ final class HealthServicesTests: XCTestCase {
             runStartDate: runDate.addingTimeInterval(3600),  // 1 hour into the day
             runDistanceMeters: 5200,
             plannedWorkouts: plannedWorkouts,
-            matchedRunIDs: []
+            matchedRunIDs: [],
+            planTimeZoneIdentifier: planTimeZone
         )
         
         switch result {
@@ -44,15 +46,16 @@ final class HealthServicesTests: XCTestCase {
         }
     }
     
-    func testRunMatcher_handlesLateNightRuns() async {
+    func testRunMatcher_handlesLateNightRuns() {
         let matcher = RunMatcher()
+        let planTimeZone = "America/Chicago"
         
         // Run at 2:00 AM on day D+1 should match to day D's workout
-        let dayD = Calendar.current.startOfDay(for: Date())
+        let dayD = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone).date
         let lateNightRun = dayD.addingTimeInterval(25 * 3600)  // 1 AM next day
         
         let plannedWorkouts = [
-            PlannedWorkoutInfo(
+            PlannedWorkoutView(
                 id: UUID(),
                 date: dayD,
                 type: .easy,
@@ -66,7 +69,8 @@ final class HealthServicesTests: XCTestCase {
             runStartDate: lateNightRun,
             runDistanceMeters: 4800,
             plannedWorkouts: plannedWorkouts,
-            matchedRunIDs: []
+            matchedRunIDs: [],
+            planTimeZoneIdentifier: planTimeZone
         )
         
         // Should match because it's within the 03:00 window
@@ -78,12 +82,13 @@ final class HealthServicesTests: XCTestCase {
         }
     }
     
-    func testRunMatcher_rejectsRunsBeforeMinimumDistance() async {
+    func testRunMatcher_rejectsRunsBeforeMinimumDistance() {
         let matcher = RunMatcher()
+        let planTimeZone = "America/Chicago"
         
-        let runDate = Calendar.current.startOfDay(for: Date())
+        let runDate = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone).date
         let plannedWorkouts = [
-            PlannedWorkoutInfo(
+            PlannedWorkoutView(
                 id: UUID(),
                 date: runDate,
                 type: .easy,
@@ -97,7 +102,8 @@ final class HealthServicesTests: XCTestCase {
             runStartDate: runDate,
             runDistanceMeters: 500,  // Below 800m minimum
             plannedWorkouts: plannedWorkouts,
-            matchedRunIDs: []
+            matchedRunIDs: [],
+            planTimeZoneIdentifier: planTimeZone
         )
         
         switch result {
@@ -108,17 +114,16 @@ final class HealthServicesTests: XCTestCase {
         }
     }
     
-    func testRunMatcher_handlesExtraRuns() async {
+    func testRunMatcher_handlesExtraRuns() {
         let matcher = RunMatcher()
         
-        let runDate = Calendar.current.startOfDay(for: Date())
         // No planned workouts for this day
-        
         let result = matcher.findMatch(
-            runStartDate: runDate,
+            runStartDate: Date(),
             runDistanceMeters: 5000,
             plannedWorkouts: [],
-            matchedRunIDs: []
+            matchedRunIDs: [],
+            planTimeZoneIdentifier: "America/Chicago"
         )
         
         switch result {
@@ -129,13 +134,14 @@ final class HealthServicesTests: XCTestCase {
         }
     }
     
-    func testRunMatcher_prefersClosestDistance() async {
+    func testRunMatcher_prefersClosestDistance() {
         let matcher = RunMatcher()
+        let planTimeZone = "America/Chicago"
         
-        let runDate = Calendar.current.startOfDay(for: Date())
+        let runDate = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone).date
         let plannedWorkouts = [
-            PlannedWorkoutInfo(id: UUID(), date: runDate, type: .easy, status: .planned, targetDistanceMeters: 3000, matchedRunID: nil),
-            PlannedWorkoutInfo(id: UUID(), date: runDate, type: .long, status: .planned, targetDistanceMeters: 10000, matchedRunID: nil)
+            PlannedWorkoutView(id: UUID(), date: runDate, type: .easy, status: .planned, targetDistanceMeters: 3000, matchedRunID: nil),
+            PlannedWorkoutView(id: UUID(), date: runDate, type: .long, status: .planned, targetDistanceMeters: 10000, matchedRunID: nil)
         ]
         
         // Run of 5km should match to 3km (closer) rather than 10km
@@ -143,7 +149,8 @@ final class HealthServicesTests: XCTestCase {
             runStartDate: runDate,
             runDistanceMeters: 5000,
             plannedWorkouts: plannedWorkouts,
-            matchedRunIDs: []
+            matchedRunIDs: [],
+            planTimeZoneIdentifier: planTimeZone
         )
         
         switch result {
@@ -154,12 +161,13 @@ final class HealthServicesTests: XCTestCase {
         }
     }
     
-    func testRunMatcher_partialMatchForShortRuns() async {
+    func testRunMatcher_partialMatchForShortRuns() {
         let matcher = RunMatcher()
+        let planTimeZone = "America/Chicago"
         
-        let runDate = Calendar.current.startOfDay(for: Date())
+        let runDate = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone).date
         let plannedWorkouts = [
-            PlannedWorkoutInfo(
+            PlannedWorkoutView(
                 id: UUID(),
                 date: runDate,
                 type: .easy,
@@ -174,7 +182,8 @@ final class HealthServicesTests: XCTestCase {
             runStartDate: runDate,
             runDistanceMeters: 4000,
             plannedWorkouts: plannedWorkouts,
-            matchedRunIDs: []
+            matchedRunIDs: [],
+            planTimeZoneIdentifier: planTimeZone
         )
         
         switch result {
@@ -361,29 +370,38 @@ final class HealthServicesTests: XCTestCase {
     
     // MARK: - RunMatcher Adjacent-Day Prompt Tests
     
-    func testRunMatcher_adjacentDayPromptWithinTolerance() async {
+    func testRunMatcher_adjacentDayPromptWithinTolerance() {
         let matcher = RunMatcher()
+        let planTimeZone = "America/Chicago"
+        
+        // Get today's date components in Chicago time zone
+        var chicagoCalendar = Calendar(identifier: .gregorian)
+        chicagoCalendar.timeZone = TimeZone(identifier: planTimeZone)!
+        let todayComponents = chicagoCalendar.dateComponents([.year, .month, .day], from: Date())
         
         // Day D has a planned 5km workout
-        let dayD = Calendar.current.startOfDay(for: Date())
-        let plannedWorkout = PlannedWorkoutInfo(
+        let dayD = CalendarDay(year: todayComponents.year!, month: todayComponents.month!, day: todayComponents.day!, timeZoneIdentifier: planTimeZone)
+        
+        // Run on day D+1 at 04:00 (outside normal window which ends at D+1 03:00)
+        let nextDay = CalendarDay(year: todayComponents.year!, month: todayComponents.month!, day: todayComponents.day! + 1, timeZoneIdentifier: planTimeZone)
+        let runOnNextDayAfterWindow = nextDay.date.addingTimeInterval(4 * 3600) // Day D+1 at 4 AM
+        
+        let plannedWorkout = PlannedWorkoutView(
             id: UUID(),
-            date: dayD,
+            date: dayD.date,
             type: .easy,
             status: .planned,
             targetDistanceMeters: 5000,
             matchedRunID: nil
         )
         
-        // Run on day D+1 at 04:00 (outside normal window which ends at D+1 03:00)
         // Distance 4.5km is within 30% tolerance of 5km
-        let runOnNextDayAfterWindow = dayD.addingTimeInterval((24 + 4) * 3600) // Day D+1 at 4 AM
-        
         let result = matcher.findMatch(
             runStartDate: runOnNextDayAfterWindow,
             runDistanceMeters: 4500,
             plannedWorkouts: [plannedWorkout],
-            matchedRunIDs: []
+            matchedRunIDs: [],
+            planTimeZoneIdentifier: planTimeZone
         )
         
         // Should suggest adjacent-day prompt since it's within ±1 day and ±30% distance
@@ -395,27 +413,36 @@ final class HealthServicesTests: XCTestCase {
         }
     }
     
-    func testRunMatcher_adjacentDayPromptRejectsOutsideTolerance() async {
+    func testRunMatcher_adjacentDayPromptRejectsOutsideTolerance() {
         let matcher = RunMatcher()
+        let planTimeZone = "America/Chicago"
         
-        let dayD = Calendar.current.startOfDay(for: Date())
-        let plannedWorkout = PlannedWorkoutInfo(
+        // Get today's date components in Chicago time zone
+        var chicagoCalendar = Calendar(identifier: .gregorian)
+        chicagoCalendar.timeZone = TimeZone(identifier: planTimeZone)!
+        let todayComponents = chicagoCalendar.dateComponents([.year, .month, .day], from: Date())
+        
+        let dayD = CalendarDay(year: todayComponents.year!, month: todayComponents.month!, day: todayComponents.day!, timeZoneIdentifier: planTimeZone)
+        
+        // Run of 2km is >30% different from 5km, should not prompt
+        let nextDay = CalendarDay(year: todayComponents.year!, month: todayComponents.month!, day: todayComponents.day! + 1, timeZoneIdentifier: planTimeZone)
+        let runOnNextDayAfterWindow = nextDay.date.addingTimeInterval(4 * 3600) // Day D+1 at 4 AM
+        
+        let plannedWorkout = PlannedWorkoutView(
             id: UUID(),
-            date: dayD,
+            date: dayD.date,
             type: .easy,
             status: .planned,
             targetDistanceMeters: 5000,
             matchedRunID: nil
         )
         
-        // Run of 2km is >30% different from 5km, should not prompt
-        let runOnNextDayAfterWindow = dayD.addingTimeInterval((24 + 4) * 3600) // Day D+1 at 4 AM
-        
         let result = matcher.findMatch(
             runStartDate: runOnNextDayAfterWindow,
             runDistanceMeters: 2000,
             plannedWorkouts: [plannedWorkout],
-            matchedRunIDs: []
+            matchedRunIDs: [],
+            planTimeZoneIdentifier: planTimeZone
         )
         
         switch result {
@@ -426,12 +453,18 @@ final class HealthServicesTests: XCTestCase {
         }
     }
     
-    func testRunMatcher_adjacentDayPromptNeverAutoMatches() async {
+    func testRunMatcher_adjacentDayPromptNeverAutoMatches() {
         // Per spec: adjacent-day prompt should NEVER auto-match across days
         let matcher = RunMatcher()
+        let planTimeZone = "America/Chicago"
         
-        let dayD = Calendar.current.startOfDay(for: Date())
-        let plannedWorkout = PlannedWorkoutInfo(
+        let dayD = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone).date
+        
+        // Run on day D+2 (beyond ±1 day window)
+        let calendar = Calendar(identifier: .gregorian)
+        let twoDaysLater = calendar.date(byAdding: .day, value: 2, to: dayD)!
+        
+        let plannedWorkout = PlannedWorkoutView(
             id: UUID(),
             date: dayD,
             type: .easy,
@@ -440,13 +473,12 @@ final class HealthServicesTests: XCTestCase {
             matchedRunID: nil
         )
         
-        let runTwoDaysLater = dayD.addingTimeInterval(49 * 3600) // Day D+2
-        
         let result = matcher.findMatch(
-            runStartDate: runTwoDaysLater,
+            runStartDate: twoDaysLater,
             runDistanceMeters: 5000,
             plannedWorkouts: [plannedWorkout],
-            matchedRunIDs: []
+            matchedRunIDs: [],
+            planTimeZoneIdentifier: planTimeZone
         )
         
         // Beyond ±1 day window, should be extraRun (never auto-match)
