@@ -48,8 +48,8 @@ final class DependencyContainer {
     
     /// Configure live services (called once at app launch)
     func configureLiveServices() {
-        healthDataSource = RealHealthDataSource()
-        llmClient = OpenAILikeLLMClient()
+        healthDataSource = UnimplementedHealthDataSource()
+        llmClient = UnimplementedLLMClient()
         watchExporter = RealWatchExporter()
         clock = SystemClock()
     }
@@ -107,27 +107,27 @@ struct WeightSample: Sendable {
     let kg: Double
 }
 
-// Real implementation (requires HealthKit)
-final class RealHealthDataSource: HealthDataSource {
+// Unimplemented stub - placeholder for future HealthKit implementation
+final class UnimplementedHealthDataSource: HealthDataSource, @unchecked Sendable {
     var authorizationStatus: HealthAuthState = .notDetermined
     
     func requestAuthorization() async -> Bool {
-        // Implementation in M3
+        // TODO: Implement HealthKit authorization in M3
         return false
     }
     
     func queryWorkouts(after: Date, limit: Int) async throws -> [WorkoutSummary] {
-        // Implementation in M3
+        // TODO: Implement HealthKit workout query in M3
         return []
     }
     
     func queryEnergy(for date: Date, sourceBundleID: String?) async throws -> ActiveEnergySummary {
-        // Implementation in M3
+        // TODO: Implement HealthKit energy query in M3
         return ActiveEnergySummary(activeKcal: 0, basalKcal: 0)
     }
     
     func queryWeight(around date: Date) async throws -> WeightSample? {
-        // Implementation in M3
+        // TODO: Implement HealthKit weight query in M3
         return nil
     }
 }
@@ -267,25 +267,27 @@ final class MockLLMClient: LLMClient, @unchecked Sendable {
     }
 }
 
-// Real implementation (requires network)
-final class OpenAILikeLLMClient: LLMClient {
+// Unimplemented stub - placeholder for future LLM client implementation
+final class UnimplementedLLMClient: LLMClient, @unchecked Sendable {
     var connectionStatus: CoachConnectionStatus = .notConfigured
     
     func testConnection() async -> ConnectionTestResult {
-        // Implementation in M7
+        // TODO: Implement network connectivity check in M7
         return ConnectionTestResult(success: false, latencyMs: nil, errorMessage: "Not configured")
     }
     
     func chat(messages: [ChatMessage]) async throws -> String {
-        // Implementation in M7
+        // TODO: Implement LLM chat in M7
         throw LLMError.notConfigured
     }
     
     func generateAdjustmentProposal(context: AdjustmentContext) async throws -> AdjustmentProposal {
+        // TODO: Implement plan adjustment generation in M7
         throw LLMError.notConfigured
     }
     
     func generateWorkout(context: WorkoutGenerationContext) async throws -> GeneratedWorkout {
+        // TODO: Implement workout generation in M7
         throw LLMError.notConfigured
     }
     
@@ -293,6 +295,7 @@ final class OpenAILikeLLMClient: LLMClient {
         messages: [ChatMessage],
         onChunk: @Sendable (String) -> Void
     ) async throws -> ChatResponse {
+        // TODO: Implement streaming chat in M7
         throw LLMError.notConfigured
     }
 }
