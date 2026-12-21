@@ -16,8 +16,10 @@ enum MissDetectionResult: Sendable {
     case notCounting  // Sick/injured - doesn't count toward consecutive
 }
 
-/// Tracks consecutive missed workouts and detects new misses.
-actor MissDetector: MissDetecting {
+/// Tracks consecutive misses by examining the ordered list of planned workouts.
+/// Per spec §10: walk backward from latest, skip paused/skipped/sick/injured,
+/// STOP at any completed run, count trailing .missed.
+struct MissDetector: MissDetecting {
     
     /// Configuration for miss detection.
     struct Config {
@@ -49,16 +51,14 @@ actor MissDetector: MissDetecting {
     
     /// Check for newly missed workouts.
     /// - Parameters:
-    ///   - plannedWorkouts: List of planned workouts to check
+    ///   - plannedWorkouts: List of planned workouts (real model) to check
     ///   - matchedRunIDs: Set of run IDs that have been matched to workouts
     ///   - unknownHistory: If true, Health history is unknown (don't auto-mark misses)
-    ///   - planTimeZoneIdentifier: The time zone identifier for the plan's calendar days
     /// - Returns: List of newly detected misses with their reasons
     func detectMisses(
-        plannedWorkouts: [PlannedWorkoutInfo],
+        plannedWorkouts: [PlannedWorkout],
         matchedRunIDs: Set<UUID>,
-        unknownHistory: Bool = false,
-        planTimeZoneIdentifier: String
+        unknownHistory: Bool = false
     ) async -> [MissDetectionEvent] {
         
         var newMisses: [MissDetectionEvent] = []
@@ -82,29 +82,15 @@ actor MissDetector: MissDetecting {
                 
                 if !isMatched {
                     // This is a miss - determine reason
-                    let result = await detectMissReason(workout: workout)
+                    let reason = detectMissReason(workout: workout)
                     
-                    switch result {
-                    case .newlyMissed(let reason):
-                        let isCounting = !config.nonCountingReasons.contains(reason)
-                        newMisses.append(MissDetectionEvent(
-                            workoutID: workout.id,
-                            date: workout.date,
-                            reason: reason,
-                            isCounting: isCounting
-                        ))
-                    case .alreadyMissed:
-                        continue  // Already handled
-                    case .notCounting:
-                        newMisses.append(MissDetectionEvent(
-                            workoutID: workout.id,
-                            date: workout.date,
-                            reason: .sick,  // or .injured
-                            isCounting: false
-                        ))
-                    case .stillPlanned:
-                        continue  // Window not closed
-                    }
+                    let isCounting = !config.nonCountingReasons.contains(reason)
+                    newMisses.append(MissDetectionEvent(
+                        workoutID: workout.id,
+                        date: workout.date,
+                        reason: reason,
+                        isCounting: isCounting
+                    ))
                 }
             }
         }
@@ -113,45 +99,54 @@ actor MissDetector: MissDetecting {
     }
     
     /// Count consecutive misses up to and including the given date.
+    /// Per spec §10: walk backward from latest, skip paused/skipped/sick/injured,
+    /// STOP at any completed run (any ratio), count trailing .missed.
     /// - Parameters:
-    ///   - missHistory: Historical miss events
+    ///   - plannedWorkouts: Ordered list of planned workouts (chronological by date)
     ///   - upToDate: Check consecutive misses up to this date
     /// - Returns: Number of consecutive counting misses (excludes sick/injured)
     func countConsecutiveMisses(
-        missHistory: [MissEvent],
+        plannedWorkouts: [PlannedWorkout],
         upToDate: Date
-    ) async -> Int {
+    ) -> Int {
         
-        // Sort misses by date descending
-        let sortedMisses = missHistory
-            .filter { $0.detectedAt <= upToDate }
-            .sorted { $0.detectedAt > $1.detectedAt }
+        // Filter to workouts on or before the given date, excluding rest days
+        let relevantWorkouts = plannedWorkouts
+            .filter { $0.date <= upToDate && $0.type != .rest }
         
+        // Walk backward from the latest
         var consecutiveCount = 0
         
-        for miss in sortedMisses {
-            // Sick/injured don't count toward consecutive
-            if config.nonCountingReasons.contains(miss.reason) {
-                break  // Stop counting - this breaks the streak
+        for workout in relevantWorkouts.reversed() {
+            // STOP at any completed run - return what we've counted so far
+            if workout.status == .completed {
+                return consecutiveCount  // Completed run stops the count
             }
             
-            // Check if resolution resets the count
-            if let resolution = miss.resolution {
-                switch resolution {
-                case .moved, .markedDone:
-                    // These resolutions don't break the streak for counting purposes
-                    // A moved workout is still a miss, just handled
-                    break
-                case .letGo:
-                    // Letting go breaks the streak - user acknowledged and moved on
-                    break  // Still count it, but next miss would start fresh
-                case .paused:
-                    // Plan paused - doesn't count
-                    break
+            // Skip paused/skipped - they don't count and don't break the streak
+            if workout.status == .paused || workout.status == .skipped {
+                continue
+            }
+            
+            // Check for sick/injured reason (doesn't count, but also doesn't break streak)
+            if workout.status == .missed {
+                // Check if this was marked as sick/injured
+                let isNonCounting = config.nonCountingReasons.contains(where: { reason in
+                    workout.missReason == reason
+                })
+                
+                if isNonCounting {
+                    continue  // Skip but don't break the streak
                 }
+                
+                // This is a counting miss
+                consecutiveCount += 1
             }
             
-            consecutiveCount += 1
+            // For moved/markedDone: they count as misses (user handled them)
+            if workout.status == .moved {
+                consecutiveCount += 1
+            }
         }
         
         return consecutiveCount
@@ -160,28 +155,6 @@ actor MissDetector: MissDetecting {
     /// Check if a miss should trigger an adjustment proposal.
     func shouldTriggerAdjustment(consecutiveCount: Int) -> Bool {
         consecutiveCount >= config.consecutiveMissThreshold
-    }
-    
-    /// Get the appropriate miss reason based on context.
-    func suggestMissReason(
-        daysSinceLastRun: Int,
-        planStatus: PlanStatus
-    ) -> MissReason {
-        
-        // If plan is paused, it's not really a miss
-        if planStatus == .paused {
-            return .sick  // Treated as non-counting
-        }
-        
-        // Long gap might indicate injury/illness
-        if daysSinceLastRun > 14 {
-            return .injured
-        } else if daysSinceLastRun > 7 {
-            return .sick
-        }
-        
-        // Default to busy for shorter gaps
-        return .busy
     }
     
     // MARK: - Private Helpers
@@ -212,14 +185,15 @@ actor MissDetector: MissDetecting {
         return clock.now > windowCloseDate
     }
     
-    private func detectMissReason(workout: PlannedWorkoutInfo) async -> MissDetectionResult {
-        // In a real implementation, we'd analyze context to determine reason
-        // For now, default to "busy" for counting misses
+    private func detectMissReason(workout: PlannedWorkout) -> MissReason {
+        // If the workout was explicitly marked with a reason, use it
+        if let reason = workout.missReason {
+            return reason
+        }
         
-        // Check if this workout was marked as sick/injured (would come from context)
-        // For simplicity, we return a default "busy" reason
-        
-        return .newlyMissed(reason: .busy)
+        // Default to "busy" for auto-detected misses
+        // The user can later change this if needed
+        return .busy
     }
 }
 

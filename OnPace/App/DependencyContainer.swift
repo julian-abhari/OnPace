@@ -596,15 +596,17 @@ final class MockRunMatcher: RunMatching, @unchecked Sendable {
 }
 
 /// Protocol for miss detection (M3).
+/// Per spec B4: operates on real PlannedWorkout model, not side types.
 protocol MissDetecting: Sendable {
     func detectMisses(
-        plannedWorkouts: [PlannedWorkoutInfo],
+        plannedWorkouts: [PlannedWorkout],
         matchedRunIDs: Set<UUID>,
-        unknownHistory: Bool,
-        planTimeZoneIdentifier: String
+        unknownHistory: Bool
     ) async -> [MissDetectionEvent]
     
-    func countConsecutiveMisses(missHistory: [MissEvent], upToDate: Date) async -> Int
+    /// Count consecutive misses per spec §10: walk backward from latest, skip paused/skipped/sick/injured,
+    /// STOP at any completed run, count trailing .missed.
+    func countConsecutiveMisses(plannedWorkouts: [PlannedWorkout], upToDate: Date) -> Int
 }
 
 /// Mock implementation for testing.
@@ -613,10 +615,9 @@ final class MockMissDetector: MissDetecting, @unchecked Sendable {
     private var consecutiveCountOverride: Int?
     
     func detectMisses(
-        plannedWorkouts: [PlannedWorkoutInfo],
+        plannedWorkouts: [PlannedWorkout],
         matchedRunIDs: Set<UUID>,
-        unknownHistory: Bool,
-        planTimeZoneIdentifier: String
+        unknownHistory: Bool
     ) async -> [MissDetectionEvent] {
         
         if unknownHistory {
@@ -640,8 +641,45 @@ final class MockMissDetector: MissDetecting, @unchecked Sendable {
         return events
     }
     
-    func countConsecutiveMisses(missHistory: [MissEvent], upToDate: Date) async -> Int {
-        consecutiveCountOverride ?? missHistory.count
+    /// Count consecutive misses per spec §10: walk backward, skip paused/skipped/sick/injured,
+    /// STOP at completed, count trailing missed.
+    func countConsecutiveMisses(plannedWorkouts: [PlannedWorkout], upToDate: Date) -> Int {
+        if let override = consecutiveCountOverride {
+            return override
+        }
+        
+        // Filter to workouts on or before upToDate, excluding rest days
+        let relevantWorkouts = plannedWorkouts.filter { $0.date <= upToDate && $0.type != .rest }
+        
+        var consecutiveCount = 0
+        
+        for workout in relevantWorkouts.reversed() {
+            // STOP at any completed run
+            if workout.status == .completed {
+                return 0
+            }
+            
+            // Skip paused/skipped
+            if workout.status == .paused || workout.status == .skipped {
+                continue
+            }
+            
+            // Check for sick/injured reason
+            if workout.status == .missed {
+                let isNonCounting = [.sick, .injured].contains(workout.missReason ?? .busy)
+                if isNonCounting {
+                    continue  // Skip but don't break streak
+                }
+                consecutiveCount += 1
+            }
+            
+            // Moved counts as a miss
+            if workout.status == .moved {
+                consecutiveCount += 1
+            }
+        }
+        
+        return consecutiveCount
     }
     
     /// Script a miss for a specific workout.
