@@ -171,6 +171,22 @@ final class PlannedWorkout {
     }
 }
 
+// MARK: - Converter to PlannedWorkoutInfo
+
+extension PlannedWorkout {
+    /// Create a PlannedWorkoutInfo from the SwiftData model.
+    func toPlannedWorkoutInfo() -> PlannedWorkoutInfo {
+        .init(
+            id: self.id,
+            date: self.date,
+            type: self.type,
+            status: self.status,
+            targetDistanceMeters: self.targetDistanceMeters,
+            matchedRunID: self.matchedRunID
+        )
+    }
+}
+
 // MARK: - Run Type
 
 enum RunType: String, Codable, Equatable {
