@@ -32,6 +32,7 @@ final class RunMatcherTests: XCTestCase {
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
                 matchedRunID: nil
             )
         ]
@@ -74,6 +75,7 @@ final class RunMatcherTests: XCTestCase {
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
                 matchedRunID: nil
             )
         ]
@@ -109,6 +111,7 @@ final class RunMatcherTests: XCTestCase {
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
                 matchedRunID: nil
             )
         ]
@@ -123,7 +126,7 @@ final class RunMatcherTests: XCTestCase {
         
         switch result {
         case .noMatch(reason: let reason):
-            XCTAssertTrue(reason.contains("minimum"))
+            XCTAssertEqual(reason, .belowMinimumDistance)
         default:
             XCTFail("Expected noMatch for sub-minimum distance")
         }
@@ -156,8 +159,8 @@ final class RunMatcherTests: XCTestCase {
         let planDate = testDate(2024, 3, 15, timeZone: planTimeZone)
         
         let plannedWorkouts = [
-            PlannedWorkoutView(id: UUID(), date: planDate, type: .easy, status: .planned, targetDistanceMeters: 3000, matchedRunID: nil),
-            PlannedWorkoutView(id: UUID(), date: planDate, type: .long, status: .planned, targetDistanceMeters: 10000, matchedRunID: nil)
+            PlannedWorkoutView(id: UUID(), date: planDate, type: .easy, status: .planned, targetDistanceMeters: 3000, targetDurationSeconds: nil, matchedRunID: nil),
+            PlannedWorkoutView(id: UUID(), date: planDate, type: .long, status: .planned, targetDistanceMeters: 10000, targetDurationSeconds: nil, matchedRunID: nil)
         ]
         
         // Run of 5km should match to 3km (closer) rather than 10km
@@ -190,6 +193,7 @@ final class RunMatcherTests: XCTestCase {
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 10000,
+                targetDurationSeconds: nil,
                 matchedRunID: nil
             )
         ]
@@ -227,6 +231,7 @@ final class RunMatcherTests: XCTestCase {
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
                 matchedRunID: UUID()  // Already has a match
             ),
             PlannedWorkoutView(
@@ -235,6 +240,7 @@ final class RunMatcherTests: XCTestCase {
                 type: .tempo,
                 status: .planned,
                 targetDistanceMeters: 3000,
+                targetDurationSeconds: nil,
                 matchedRunID: nil
             )
         ]
@@ -267,8 +273,10 @@ final class RunMatcherTests: XCTestCase {
         let day2 = testDate(2024, 3, 16, timeZone: planTimeZone)
         
         let plannedWorkouts = [
-            PlannedWorkoutView(id: UUID(), date: day2, type: .easy, status: .planned, targetDistanceMeters: 5000, matchedRunID: nil),
-            PlannedWorkoutView(id: UUID(), date: day1, type: .tempo, status: .planned, targetDistanceMeters: 5000, matchedRunID: nil)
+            PlannedWorkoutView(id: UUID(), date: day2, type: .easy, status: .planned, targetDistanceMeters: 5000,
+                targetDurationSeconds: nil, matchedRunID: nil),
+            PlannedWorkoutView(id: UUID(), date: day1, type: .tempo, status: .planned, targetDistanceMeters: 5000,
+                targetDurationSeconds: nil, matchedRunID: nil)
         ]
         
         // Run of exactly 5km - both are equally close, should pick earliest (day1)
@@ -308,6 +316,7 @@ final class RunMatcherTests: XCTestCase {
             type: .easy,
             status: .planned,
             targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
             matchedRunID: nil
         )
         
@@ -322,8 +331,10 @@ final class RunMatcherTests: XCTestCase {
         
         // Should suggest adjacent-day prompt since it's within ±1 day and ±30% distance
         switch result {
-        case .adjacentDayPrompt:
-            break // Expected - user should be prompted to confirm
+        case .adjacentDayPrompt(let runID, let plannedWorkoutID, _, let tolerancePercent):
+            XCTAssertNotNil(runID)
+            XCTAssertEqual(plannedWorkoutID, plannedWorkout.id)
+            XCTAssertEqual(tolerancePercent, 30, accuracy: 0.001)
         default:
             XCTFail("Expected adjacentDayPrompt for run within tolerance, got \(result)")
         }
@@ -346,6 +357,7 @@ final class RunMatcherTests: XCTestCase {
             type: .easy,
             status: .planned,
             targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
             matchedRunID: nil
         )
         
@@ -383,6 +395,7 @@ final class RunMatcherTests: XCTestCase {
             type: .easy,
             status: .planned,
             targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
             matchedRunID: nil
         )
         
@@ -398,9 +411,9 @@ final class RunMatcherTests: XCTestCase {
         switch result {
         case .extraRun:
             break // Expected - beyond adjacent day window
-        case .matched, .partialMatch:
-            XCTFail("Should never auto-match across days")
-        default:
+        case .matched, .partialMatch, .adjacentDayPrompt:
+            XCTFail("Should never auto-match across days, got \(result)")
+        case .noMatch:
             break
         }
     }
@@ -424,6 +437,7 @@ final class RunMatcherTests: XCTestCase {
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
                 matchedRunID: nil
             )
         ]
@@ -461,6 +475,7 @@ final class RunMatcherTests: XCTestCase {
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
                 matchedRunID: nil
             )
         ]
@@ -483,6 +498,103 @@ final class RunMatcherTests: XCTestCase {
     
     // MARK: - DST Tests
     
+
+    // MARK: - Spec rule coverage (M2)
+
+    func testRunMatcher_extraRunWhenRunAlreadyMatched() {
+        // Spec 5.2.2: candidates must not be already-matched runs.
+        let matcher = RunMatcher()
+        let tz = "America/Chicago"
+        let planDate = testDate(2024, 3, 15, timeZone: tz)
+        let runID = UUID()
+        let planned = PlannedWorkoutView(id: UUID(), date: planDate, type: .easy, status: .planned, targetDistanceMeters: 5000,
+                targetDurationSeconds: nil, matchedRunID: nil)
+
+        let result = matcher.findMatch(
+            runID: runID,
+            runStartDate: planDate.addingTimeInterval(3600),
+            runDistanceMeters: 5000,
+            plannedWorkouts: [planned],
+            matchedRunIDs: [runID], // this run already matched elsewhere
+            planTimeZoneIdentifier: tz
+        )
+
+        guard case .extraRun = result else {
+            return XCTFail("Already-matched run must be treated as extra run, got \(result)")
+        }
+    }
+
+    func testRunMatcher_doesNotMatchCompletedOrSkippedWorkouts() {
+        // Spec 5.2: only .planned/.missed/.moved are candidates.
+        let matcher = RunMatcher()
+        let tz = "America/Chicago"
+        let planDate = testDate(2024, 3, 15, timeZone: tz)
+        let completed = PlannedWorkoutView(id: UUID(), date: planDate, type: .easy, status: .completed, targetDistanceMeters: 5000,
+                targetDurationSeconds: nil, matchedRunID: nil)
+        let skipped = PlannedWorkoutView(id: UUID(), date: planDate, type: .easy, status: .skipped, targetDistanceMeters: 5000,
+                targetDurationSeconds: nil, matchedRunID: nil)
+
+        let result = matcher.findMatch(
+            runStartDate: planDate.addingTimeInterval(3600),
+            runDistanceMeters: 5000,
+            plannedWorkouts: [completed, skipped],
+            matchedRunIDs: [],
+            planTimeZoneIdentifier: tz
+        )
+
+        guard case .extraRun = result else {
+            return XCTFail("Completed/skipped workouts must not be match candidates, got \(result)")
+        }
+    }
+
+    func testRunMatcher_adjacentDayPromptOnlyWhenNoPlannedRunOnRunDay() {
+        // Spec 5.2.5: adjacent prompt only when the run occurs on a day with no planned run.
+        let matcher = RunMatcher()
+        let tz = "America/Chicago"
+        let dayD = testDate(2024, 3, 15, timeZone: tz)
+        let nextDayRun = testDate(2024, 3, 16, timeZone: tz).addingTimeInterval(4 * 3600)
+        let plannedD = PlannedWorkoutView(id: UUID(), date: dayD, type: .easy, status: .planned, targetDistanceMeters: 5000,
+                targetDurationSeconds: nil, matchedRunID: nil)
+        let plannedDPlus1 = PlannedWorkoutView(id: UUID(), date: testDate(2024, 3, 16, timeZone: tz), type: .easy, status: .planned, targetDistanceMeters: 8000, targetDurationSeconds: nil, matchedRunID: nil)
+
+        let result = matcher.findMatch(
+            runStartDate: nextDayRun,
+            runDistanceMeters: 5000, // would be within 30% of day D, but day D+1 has a planned run
+            plannedWorkouts: [plannedD, plannedDPlus1],
+            matchedRunIDs: [],
+            planTimeZoneIdentifier: tz
+        )
+
+        // Day D+1 has a planned run (but it's outside/after our window? run is 04:00 so inside window for D+1 plan).
+        // It should match D+1 plan, not prompt for D.
+        guard case .matched(let workoutID, _) = result else {
+            return XCTFail("Should match same-day plan, not adjacent prompt, got \(result)")
+        }
+        XCTAssertEqual(workoutID, plannedDPlus1.id)
+    }
+
+    func testRunMatcher_matchRunsForDay_doesNotDoubleMatchWorkout() {
+        // Spec 5.2.3: pick closest; others remain unmatched/extra. One workout cannot be claimed twice.
+        let matcher = RunMatcher()
+        let tz = "America/Chicago"
+        let planDate = testDate(2024, 3, 15, timeZone: tz)
+        let workout = PlannedWorkoutView(id: UUID(), date: planDate, type: .easy, status: .planned, targetDistanceMeters: 5000,
+                targetDurationSeconds: nil, matchedRunID: nil)
+        let run1 = RunInfo(id: UUID(), startDate: planDate.addingTimeInterval(3600), distanceMeters: 5000)
+        let run2 = RunInfo(id: UUID(), startDate: planDate.addingTimeInterval(7200), distanceMeters: 5100)
+
+        let results = matcher.matchRunsForDay(runs: [run1, run2], plannedWorkouts: [workout], matchedRunIDs: [], planTimeZoneIdentifier: tz)
+
+        XCTAssertEqual(results.count, 2)
+        guard case .matched(let firstWorkout, _) = results[0].result else {
+            return XCTFail("First run should match, got \(results[0].result)")
+        }
+        XCTAssertEqual(firstWorkout, workout.id)
+        guard case .extraRun = results[1].result else {
+            return XCTFail("Second run must be extra (workout already claimed), got \(results[1].result)")
+        }
+    }
+
     func testRunMatcher_handlesDSTSpringForward() {
         // Test DST spring forward transition (e.g., March 10, 2024 in America/Chicago)
         let matcher = RunMatcher()
@@ -506,6 +618,7 @@ final class RunMatcherTests: XCTestCase {
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
                 matchedRunID: nil
             )
         ]
@@ -549,6 +662,7 @@ final class RunMatcherTests: XCTestCase {
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
                 matchedRunID: nil
             )
         ]
@@ -593,6 +707,7 @@ final class RunMatcherTests: XCTestCase {
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
                 matchedRunID: nil
             )
         ]
@@ -689,6 +804,7 @@ final class RunMatcherTests: XCTestCase {
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
                 matchedRunID: nil
             )
         ]
@@ -729,6 +845,7 @@ final class RunMatcherTests: XCTestCase {
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
                 matchedRunID: nil
             )
         ]
@@ -770,6 +887,7 @@ final class RunMatcherTests: XCTestCase {
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
                 matchedRunID: nil
             )
         ]
@@ -810,6 +928,7 @@ final class RunMatcherTests: XCTestCase {
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
                 matchedRunID: nil
             )
         ]
@@ -852,6 +971,7 @@ final class RunMatcherTests: XCTestCase {
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
                 matchedRunID: nil
             )
         ]
@@ -912,6 +1032,7 @@ final class RunMatcherTests: XCTestCase {
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
                 matchedRunID: nil
             )
         ]
