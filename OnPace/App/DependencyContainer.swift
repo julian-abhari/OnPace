@@ -372,10 +372,10 @@ final class MockWatchExporter: WatchExporting, @unchecked Sendable {
 protocol Clock: Sendable {
     var now: Date { get }
     
-    func startOfDay(for date: Date) -> Date
-    func endOfDay(for date: Date) -> Date
+    func startOfDay(for date: Date, in timeZoneIdentifier: String) -> Date
+    func endOfDay(for date: Date, in timeZoneIdentifier: String) -> Date
     
-    func calendarDayComponents(from date: Date) -> CalendarDay
+    func calendarDayComponents(from date: Date, in timeZoneIdentifier: String) -> CalendarDay
 }
 
 // CalendarDay is defined in Core/Utilities/CalendarDay.swift
@@ -384,30 +384,16 @@ final class SystemClock: Clock, @unchecked Sendable {
     
     var now: Date { Date() }
     
-    func startOfDay(for date: Date) -> Date {
-        Calendar.current.startOfDay(for: date)
+    func startOfDay(for date: Date, in timeZoneIdentifier: String) -> Date {
+        date.startOfDay(in: timeZoneIdentifier)
     }
     
-    func endOfDay(for date: Date) -> Date {
-        // End of day is just before midnight (23:59:59.999...)
-        // We return start of next day minus a tiny amount (1 microsecond) so that:
-        // - The date is still on the next calendar day (just barely before midnight)
-        // - startOfDay(for: endOfDay) returns the next day's start
-        // - The difference (endOfDay - startOfNextDay) is negative
-        let calendar = Calendar.current
-        let startOfToday = startOfDay(for: date)
-        let startOfNextDay = calendar.date(byAdding: .day, value: 1, to: startOfToday)!
-        // Subtract 1 microsecond to stay on the next day but before midnight
-        return startOfNextDay.addingTimeInterval(-0.000001)
+    func endOfDay(for date: Date, in timeZoneIdentifier: String) -> Date {
+        date.endOfDay(in: timeZoneIdentifier)
     }
     
-    func calendarDayComponents(from date: Date) -> CalendarDay {
-        let timeZoneIdentifier = TimeZone.current.identifier
-        
-        return CalendarDay(
-            date: startOfDay(for: date),
-            timeZoneIdentifier: timeZoneIdentifier
-        )
+    func calendarDayComponents(from date: Date, in timeZoneIdentifier: String) -> CalendarDay {
+        CalendarDay(date: date, timeZoneIdentifier: timeZoneIdentifier)
     }
 }
 
@@ -417,30 +403,20 @@ final class MockClock: Clock, @unchecked Sendable {
     
     init(referenceDate: Date = Date()) {
         self.currentDate = referenceDate
-        self.calendar = Calendar.current
     }
-    
-    private let calendar: Calendar
     
     var now: Date { currentDate }
     
-    func startOfDay(for date: Date) -> Date {
-        calendar.startOfDay(for: date)
+    func startOfDay(for date: Date, in timeZoneIdentifier: String) -> Date {
+        date.startOfDay(in: timeZoneIdentifier)
     }
     
-    func endOfDay(for date: Date) -> Date {
-        // End of day is the last moment before midnight (23:59:59.999)
-        let startOfNextDay = calendar.date(byAdding: .day, value: 1, to: startOfDay(for: date))!
-        return startOfNextDay.addingTimeInterval(-0.001)
+    func endOfDay(for date: Date, in timeZoneIdentifier: String) -> Date {
+        date.endOfDay(in: timeZoneIdentifier)
     }
     
-    func calendarDayComponents(from date: Date) -> CalendarDay {
-        let timeZoneIdentifier = calendar.timeZone.identifier
-        
-        return CalendarDay(
-            date: startOfDay(for: date),
-            timeZoneIdentifier: timeZoneIdentifier
-        )
+    func calendarDayComponents(from date: Date, in timeZoneIdentifier: String) -> CalendarDay {
+        CalendarDay(date: date, timeZoneIdentifier: timeZoneIdentifier)
     }
     
     /// Advance the mock clock by specified intervals
