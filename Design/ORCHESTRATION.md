@@ -8,8 +8,9 @@ This file only covers *how the work is split and how agents must behave*.
 - Test targets: `OnPaceTests` (unit), `OnPaceUITests` (smoke).
 - Bundle ID stays `julian-abhari.OnPace` (neutral, not company-branded).
 - Min iOS 17.0. Swift language mode 5 with strict concurrency checking enabled (`SWIFT_STRICT_CONCURRENCY = complete`) where practical.
-- Build/test command (simulator, no signing needed):
-  `xcodebuild -project OnPace.xcodeproj -scheme OnPace -destination 'platform=iOS Simulator,name=iPhone 17' test`
+- Build/test command. Parallel agents MUST NOT share a simulator (concurrent runs fail with "Busy"). Each agent is assigned its own simulator UDID in its brief (devices NM-A..NM-D exist on this machine; list with `xcrun simctl list devices | grep NM-`):
+  `xcodebuild -project OnPace.xcodeproj -scheme OnPace -destination 'platform=iOS Simulator,id=<YOUR-UDID>' -only-testing:OnPaceTests test`
+  (UI tests: run `-only-testing:OnPaceUITests` separately, rarely.) Filter output: `| grep -E "error:|warning:|Executed|TEST|BUILD"`.
 - The Xcode project uses synchronized folder groups: new files under `OnPace/` and `OnPaceTests/` are picked up automatically; do NOT hand-edit `project.pbxproj` except when explicitly told to (M0).
 
 ## Rules for every agent
