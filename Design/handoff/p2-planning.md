@@ -1,3 +1,6 @@
+# ORCHESTRATOR UPDATE — S3b stuck loop (previous agent spent 2h on G2/G9 without committing)
+WIP committed: TemplateEngine generates a 14-week half plan but 21 engine tests show ~197 failed assertions, mainly validator violations G5, G2, G3, G13. See the brief /private/tmp/claude-501/s/008887128622/scratchpad/slice-s3b3.txt for the method: fix one guardrail class at a time, commit per class, never loosen a guardrail to pass.
+
 # ORCHESTRATOR UPDATE — S3b in progress (agent hit 60% context)
 Step 1 (phase pattern) committed and green. The last WIP commit contains steps 2+ (week anatomy etc. in TemplateEngine.swift / TemplateEngineTests.swift) and the TEST RUN CRASHES: `Swift/ContiguousArrayBuffer.swift:692: Fatal error: Index out of range` (a test process dies, so the xcodebuild summary is lost). Find it first: run `-only-testing:OnPaceTests/TemplateEngineTests` and bisect per test (`-only-testing:OnPaceTests/TemplateEngineTests/<name>`); fix the real indexing bug in the engine (not by guarding the test). Then continue S3b steps 2-5 from the S3b brief (week anatomy -> quality sessions -> volume progression incl. step-back/peak/taper -> assemble PlanSnapshot passing PlanValidator). Commit after each green step.
 
