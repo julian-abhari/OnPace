@@ -273,6 +273,12 @@ final class TemplateEngineTests: XCTestCase {
         let engine = TemplateEngine()
         let plan = engine.generateHalfMarathonPlan(parameters: params)
         
+        // Debug: print week 3, 4, 7, 8 details for G9
+        [3, 4, 7, 8].forEach { idx in
+            let week = plan.weeks[idx]
+            XCTFail("DEBUG Week \(idx): phase=\(week.phase), total=\(week.totalDistanceKm)km, hardMinutes=\(week.hardMinutes), intensityScore=\(week.intensityScore), hardSessions=\(week.hardSessions.count)")
+        }
+        
         let validator = PlanValidator()
         let result = validator.validate(plan: plan)
         

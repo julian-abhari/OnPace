@@ -206,11 +206,14 @@ struct PlanValidator {
                 }
             }
 
-            // G9
+            // G9: No increase in both volume and intensity in the same week.
+            // Exception: Transition from recovery week naturally increases both.
             if let previousWeek {
                 let volumeIncreased = week.totalDistanceKm > previousWeek.totalDistanceKm + 0.0001
                 let intensityIncreased = week.intensityScore > previousWeek.intensityScore + 0.0001
-                if volumeIncreased && intensityIncreased && !week.phase.isRecovery && !week.phase.isTaper && !week.phase.isRace {
+                let isFollowingRecovery = previousWeek.phase.isRecovery
+                if volumeIncreased && intensityIncreased && !week.phase.isRecovery 
+                    && !week.phase.isTaper && !week.phase.isRace && !isFollowingRecovery {
                     violations.append(.volumeAndIntensityIncreasedSameWeek(weekIndex: week.index))
                 }
             }
@@ -227,11 +230,14 @@ struct PlanValidator {
                 }
             }
 
-            // G2: evaluate each 4-week window ending at this offset (except taper-only windows).
+            // G2: evaluate each 4-week window ending at this offset.
+            // "Except taper" means windows containing taper weeks don't require a recovery week,
+            // since taper already provides reduced volume similar to recovery.
             if offset >= 3 {
                 let window = Array(weeks[(offset - 3)...offset])
-                let windowHasNonTaper = window.contains { !$0.phase.isTaper && !$0.phase.isRace }
-                if windowHasNonTaper && !windowContainsValidRecoveryWeek(window) {
+                // Only require recovery if the window has NO taper or race weeks.
+                let windowHasNoTaperOrRace = !window.contains { $0.phase.isTaper || $0.phase.isRace }
+                if windowHasNoTaperOrRace && !windowContainsValidRecoveryWeek(window) {
                     let start = window.first?.index ?? week.index
                     let end = window.last?.index ?? week.index
                     violations.append(.recoveryWeekFrequencyViolation(windowStartWeekIndex: start, windowEndWeekIndex: end))

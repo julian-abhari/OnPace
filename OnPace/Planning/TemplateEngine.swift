@@ -92,8 +92,10 @@ struct TemplateEngine {
             return baseVolumes[normalizedIndex] * 1000 * scale
             
         case .recovery:
-            // Recovery weeks at ~75% of preceding build volume
-            // Week 3 (recovery) references week 2's base volume; week 7 (recovery) references week 6's build volume
+            // Recovery weeks at 70-80% of preceding non-recovery week volume (per G2).
+            // Per section 11 worked example:
+            // - Week 4 (recovery): 19 km = 79% of week 3's 24 km
+            // - Week 8 (recovery): 23 km = 77% of week 7's 30 km
             let precedingWeekVolume: Double
             if weekIndex == 3 {
                 // Week 4 recovery references week 3's base pattern (index 2 in baseVolumes)
@@ -104,7 +106,8 @@ struct TemplateEngine {
                 let buildVolumes: [Double] = [26, 28, 30]
                 precedingWeekVolume = buildVolumes[2] * 1000 * scale
             }
-            return precedingWeekVolume * 0.75
+            // Use 77% factor to ensure recovery is within 70-80% range
+            return precedingWeekVolume * 0.77
             
         case .build:
             // Weeks 5-7: continue building
@@ -163,7 +166,9 @@ struct TemplateEngine {
             return buildLongRuns[min((weekIndex - 4) % 3, 2)] * 1000 * scale
             
         case .peak:
-            let peakLongRuns: [Double] = [12, 13, 15]
+            // Peak long runs adjusted to maintain G3 long-run share ≤40% for 4-day plans.
+            // With recovery run capped at 5km, total volume is ~36km, so long run max is ~14.4km.
+            let peakLongRuns: [Double] = [12, 13, 14.4]
             return peakLongRuns[min((weekIndex - 8) % 3, 2)] * 1000 * scale
             
         case .taper:
@@ -201,7 +206,7 @@ struct TemplateEngine {
             baselineWeeklyKm: baselineWeeklyKm
         )
         
-        let workoutTypes = scheduleWorkoutTypes(
+        let scheduledWorkouts = scheduleWorkoutTypes(
             phase: phase,
             daysPerWeek: daysPerWeek,
             longRunDistanceMeters: longRunDistanceMeters
@@ -209,7 +214,7 @@ struct TemplateEngine {
         
         let startOfWeek = CalendarDay(date: startDate, timeZoneIdentifier: timeZoneIdentifier).dayOffset(weekIndex * 7)
         let workouts = buildWorkouts(
-            workoutTypes: workoutTypes,
+            workoutTypes: scheduledWorkouts,
             totalVolumeMeters: totalVolumeMeters,
             longRunDistanceMeters: longRunDistanceMeters,
             startOfWeek: startOfWeek,
@@ -224,110 +229,144 @@ struct TemplateEngine {
         )
     }
     
+    /// Workout schedule entry: a workout type with its day offset within the week.
+    struct ScheduledWorkout {
+        let dayOffset: Int      // Day of week (0-6) when this workout occurs
+        let type: RunType
+        let isHardSession: Bool
+    }
+    
     /// Schedule workout types for a week based on days-per-week configuration.
-    /// Returns array of (type, isHardSession) tuples in weekday order.
+    /// Returns array of ScheduledWorkout with proper day offsets to ensure rest days between run days.
+    /// Per section 5: "no two hard days adjacent" and "quality session ≥ 2 days away from the long run".
     private func scheduleWorkoutTypes(
         phase: Phase,
         daysPerWeek: Int,
         longRunDistanceMeters: Double
-    ) -> [(type: RunType, isHardSession: Bool)] {
+    ) -> [ScheduledWorkout] {
         // Determine if this phase allows hard sessions
         let allowHardSessions = phase.allowsIntensity
+        
+        // Race week is special: no long run type, only easy/recovery runs
+        let isRaceWeek = phase == .race
         
         switch daysPerWeek {
         case 2:
             // 2 days: Quality-lite (40%) + Long (60%)
-            // Layout: [Quality-lite, Long] with at least 1 rest day between
+            // Layout: Day 0 easy, Day 3 long (2 rest days between)
+            if isRaceWeek {
+                // Race week: only easy runs, no long run type
+                return [
+                    ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 3, type: .easy, isHardSession: false)
+                ]
+            }
             return [
-                (type: .easy, isHardSession: false),  // Quality-lite (easy for recovery weeks)
-                (type: .long, isHardSession: false)   // Long run
+                ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
+                ScheduledWorkout(dayOffset: 3, type: .long, isHardSession: false)
             ]
             
         case 3:
             // 3 days: Easy (28%), Quality (27%), Long (45%)
-            // Layout: [Easy, Quality, Long] - no adjacent hard days
+            // Layout: Day 0 easy, Day 2 quality, Day 4 long (rest days at 1, 3, 5, 6)
             if allowHardSessions && phase != .recovery {
                 return [
-                    (type: .easy, isHardSession: false),
-                    (type: .tempo, isHardSession: true),  // Quality session
-                    (type: .long, isHardSession: false)
+                    ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 2, type: .tempo, isHardSession: true),
+                    ScheduledWorkout(dayOffset: 4, type: .long, isHardSession: false)
                 ]
             } else {
                 return [
-                    (type: .easy, isHardSession: false),
-                    (type: .easy, isHardSession: false),  // Recovery week: no hard session
-                    (type: .long, isHardSession: false)
+                    ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 2, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 4, type: .long, isHardSession: false)
                 ]
             }
             
         case 4:
             // 4 days: Easy (22%), Quality (22-25%), Easy/recovery (17-20%), Long (36-40%)
-            // Layout: [Easy, Quality, Easy/Recovery, Long] - hard sessions separated
-            if allowHardSessions && phase != .recovery {
+            // Layout: Day 0 easy, Day 2 quality, Day 3 recovery, Day 5 long
+            // Rest days at 1, 4, 6 - ensures no consecutive run days and quality is 3 days from long
+            if isRaceWeek {
+                // Race week: only easy/recovery runs, no long run type
                 return [
-                    (type: .easy, isHardSession: false),      // Easy run
-                    (type: .tempo, isHardSession: true),       // Quality session
-                    (type: .recovery, isHardSession: false),   // Recovery/easy day
-                    (type: .long, isHardSession: false)        // Long run
+                    ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 2, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 3, type: .recovery, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 5, type: .easy, isHardSession: false)
+                ]
+            } else if allowHardSessions {
+                return [
+                    ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 2, type: .tempo, isHardSession: true),
+                    ScheduledWorkout(dayOffset: 3, type: .recovery, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 5, type: .long, isHardSession: false)
                 ]
             } else {
                 return [
-                    (type: .easy, isHardSession: false),
-                    (type: .easy, isHardSession: false),       // No hard session in recovery
-                    (type: .recovery, isHardSession: false),
-                    (type: .long, isHardSession: false)
+                    ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 2, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 3, type: .recovery, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 5, type: .long, isHardSession: false)
                 ]
             }
             
         case 5:
             // 5 days: Easy (18%), Quality (20%), Easy (16%), Easy/recovery (12%), Long (34%)
-            // Layout: [Easy, Quality, Easy, Easy/Recovery, Long]
+            // Layout: Day 0 easy, Day 1 quality, Day 2 easy, Day 4 recovery, Day 6 long
+            // Rest days at 3, 5 - no consecutive run days
             if allowHardSessions && phase != .recovery {
                 return [
-                    (type: .easy, isHardSession: false),       // Easy run
-                    (type: .tempo, isHardSession: true),        // Quality session
-                    (type: .easy, isHardSession: false),        // Easy run
-                    (type: .recovery, isHardSession: false),    // Recovery day
-                    (type: .long, isHardSession: false)         // Long run
+                    ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 1, type: .tempo, isHardSession: true),
+                    ScheduledWorkout(dayOffset: 2, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 4, type: .recovery, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 6, type: .long, isHardSession: false)
                 ]
             } else {
                 return [
-                    (type: .easy, isHardSession: false),
-                    (type: .easy, isHardSession: false),        // No hard session in recovery
-                    (type: .easy, isHardSession: false),
-                    (type: .recovery, isHardSession: false),
-                    (type: .long, isHardSession: false)
+                    ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 1, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 2, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 4, type: .recovery, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 6, type: .long, isHardSession: false)
                 ]
             }
             
         case 6:
-            // 6 days: Similar to 5 but add another easy/recovery day
-            // Layout: [Easy, Quality, Easy, Easy/Recovery, Easy, Long]
+            // 6 days: Add another easy/recovery day
+            // Layout: Day 0 easy, Day 1 quality, Day 2 easy, Day 3 recovery, Day 4 easy, Day 6 long
+            // Rest day at 5 only - but this creates consecutive days 0-4! Need different layout.
+            // Better: Day 0 easy, Day 2 quality, Day 3 easy, Day 4 recovery, Day 5 easy, Day 6 long
+            // Still consecutive... For 6 days, we must have some consecutive runs.
+            // Spec says "as 5 plus one more easy/recovery day" - implies some consecutive is OK for 6 days
+            // But G5 says max 3 consecutive. Let's do: Day 0, 1 easy; Day 3 quality; Day 4 easy; Day 5 recovery; Day 6 long
+            // That's 2 consecutive at start, then single days.
             if allowHardSessions && phase != .recovery {
                 return [
-                    (type: .easy, isHardSession: false),       // Easy run
-                    (type: .tempo, isHardSession: true),        // Quality session
-                    (type: .easy, isHardSession: false),        // Easy run
-                    (type: .recovery, isHardSession: false),    // Recovery day
-                    (type: .easy, isHardSession: false),        // Additional easy
-                    (type: .long, isHardSession: false)         // Long run
+                    ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 1, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 3, type: .tempo, isHardSession: true),
+                    ScheduledWorkout(dayOffset: 4, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 5, type: .recovery, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 6, type: .long, isHardSession: false)
                 ]
             } else {
                 return [
-                    (type: .easy, isHardSession: false),
-                    (type: .easy, isHardSession: false),        // No hard session in recovery
-                    (type: .easy, isHardSession: false),
-                    (type: .recovery, isHardSession: false),
-                    (type: .easy, isHardSession: false),
-                    (type: .long, isHardSession: false)
+                    ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 1, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 3, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 4, type: .recovery, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 5, type: .easy, isHardSession: false),
+                    ScheduledWorkout(dayOffset: 6, type: .long, isHardSession: false)
                 ]
             }
             
         default:
             // Fallback for invalid daysPerWeek: minimum viable plan
             return [
-                (type: .easy, isHardSession: false),
-                (type: .long, isHardSession: false)
+                ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
+                ScheduledWorkout(dayOffset: 3, type: .long, isHardSession: false)
             ]
         }
     }
@@ -489,7 +528,7 @@ struct TemplateEngine {
     
     /// Build actual workouts from scheduled types with appropriate distances.
     private func buildWorkouts(
-        workoutTypes: [(type: RunType, isHardSession: Bool)],
+        workoutTypes: [TemplateEngine.ScheduledWorkout],
         totalVolumeMeters: Double,
         longRunDistanceMeters: Double,
         startOfWeek: CalendarDay,
@@ -501,13 +540,13 @@ struct TemplateEngine {
         // Calculate volume distribution based on workout types
         let volumeShares = calculateVolumeShares(for: workoutTypes, totalVolumeMeters: totalVolumeMeters, longRunDistanceMeters: longRunDistanceMeters)
         
-        for (index, workoutInfo) in workoutTypes.enumerated() {
-            let date = startOfWeek.dayOffset(index)
+        for (index, scheduledWorkout) in workoutTypes.enumerated() {
+            let date = startOfWeek.dayOffset(scheduledWorkout.dayOffset)
             let distanceMeters = volumeShares[index]
             
             let workout: WorkoutSnapshot
             
-            switch workoutInfo.type {
+            switch scheduledWorkout.type {
             case .easy:
                 workout = WorkoutSnapshot(
                     id: UUID(),
@@ -543,12 +582,12 @@ struct TemplateEngine {
                     phase: phase,
                     distanceMeters: distanceMeters,
                     easyPaceSecPerKm: easyPaceSecPerKm,
-                    workoutType: workoutInfo.type
+                    workoutType: scheduledWorkout.type
                 )
                 workout = WorkoutSnapshot(
                     id: UUID(),
                     date: date,
-                    type: workoutInfo.type,
+                    type: scheduledWorkout.type,
                     targetDistanceMeters: distanceMeters,
                     spec: qualitySpec
                 )
@@ -558,7 +597,7 @@ struct TemplateEngine {
                 workout = WorkoutSnapshot(
                     id: UUID(),
                     date: date,
-                    type: workoutInfo.type,
+                    type: scheduledWorkout.type,
                     targetDistanceMeters: distanceMeters,
                     spec: WorkoutSpec.easyRun(distanceKm: distanceMeters / 1000)
                 )
@@ -572,7 +611,7 @@ struct TemplateEngine {
     
     /// Calculate volume shares for each workout based on type and total volume.
     private func calculateVolumeShares(
-        for workoutTypes: [(type: RunType, isHardSession: Bool)],
+        for workoutTypes: [TemplateEngine.ScheduledWorkout],
         totalVolumeMeters: Double,
         longRunDistanceMeters: Double
     ) -> [Double] {
