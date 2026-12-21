@@ -93,14 +93,18 @@ struct TemplateEngine {
             
         case .recovery:
             // Recovery weeks at ~75% of preceding build volume
-            let previousBuildWeek = weekIndex - 1
-            let prevVolume = calculateWeeklyVolume(
-                weekIndex: previousBuildWeek,
-                phase: .build,
-                daysPerWeek: daysPerWeek,
-                baselineWeeklyKm: baselineWeeklyKm
-            )
-            return prevVolume * 0.75
+            // Week 3 (recovery) references week 2's base volume; week 7 (recovery) references week 6's build volume
+            let precedingWeekVolume: Double
+            if weekIndex == 3 {
+                // Week 4 recovery references week 3's base pattern (index 2 in baseVolumes)
+                let baseVolumes: [Double] = [20, 22, 24]
+                precedingWeekVolume = baseVolumes[2] * 1000 * scale
+            } else {
+                // Week 8 recovery references week 7's build pattern (index 2 in buildVolumes)
+                let buildVolumes: [Double] = [26, 28, 30]
+                precedingWeekVolume = buildVolumes[2] * 1000 * scale
+            }
+            return precedingWeekVolume * 0.75
             
         case .build:
             // Weeks 5-7: continue building
