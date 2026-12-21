@@ -1,8 +1,16 @@
+# ORCHESTRATOR UPDATE #3 — step 1 DONE (orchestrator verified: build green, 131 tests pass, committed).
+Remaining work is SLICED, one fresh agent per slice (agents burn context on big rewrites): 
+- slice H1 = steps 2,3,4 (EnergyAggregator, RunMatcher, MissDetector review+tests)
+- slice H2 = steps 5,6 (real WorkoutKitMapper + real WatchExportService; today WatchExportService is a simulator NO-OP STUB and must become real WorkoutKit code under #if canImport(WorkoutKit), with a protocol-level mock for tests)
+- slice H3 = steps 7,8 (real HealthDataSource over HKHealthStore read-only + HealthSyncService with ModelActor, tested with FakeHealthDataSource)
+- slice H4 = step 9 (STATUS.md + device checklist)
+Rules: no placeholder logic ("Simulator: no-op", constants returning empty); grep Core/Models before defining a type; tests assert spec behaviour (DST/time zones: use CalendarDay public API with the plan's time zone); never weaken a test; commit per file; tick steps below; ~60% context => commit, update, stop. Use grep/sed ranges, not whole-file reads.
+
 # ORCHESTRATOR UPDATE #2 (replacement #2 starts here) — authoritative state
 Replacement #1 also hit 60% context without committing; WIP committed as-is. State: close to compiling. Orchestrator removed a duplicate `ReconciliationResult` in Watch/WatchExportService.swift. Remaining known errors: App/DependencyContainer.swift:63-65 `cannot assign EnergyAggregator to any EnergyAggregating`, `RunMatcher to any RunMatching`, `MissDetector to any MissDetecting` (the concrete types do not conform to the protocols the container declares — add conformance or fix the protocol requirements; keep the protocols minimal). New file Core/Models/HealthTypes.swift was added by the previous agent — keep only if no duplicate of a type in Core/Models (grep first).
 HONEST GAPS: `Watch/WatchExportService.swift` is currently a simulator NO-OP STUB (comments "Simulator: no-op"), not real WorkoutKit scheduling; `WorkoutKitMapper` must really build `CustomWorkout` under `#if canImport(WorkoutKit)` (the SDK has it for simulator builds; runtime scheduling only works on device) — implement real code paths (schedule via WorkoutScheduler, authorization state, preview-sheet fallback, remove, reconcile) and keep a protocol-level mock for tests. Still NOT written: real `HealthDataSource` over HKHealthStore (read-only) and `HealthSyncService` (backfill + anchored incremental sync, ModelActor).
 WORK IN THIS ORDER, committing after each step and ticking it here:
-- [ ] 1 compile green + all tests green (touch only what the errors require) -> COMMIT
+- [x] 1 compile green + all tests green (touch only what the errors require) -> COMMIT
 - [ ] 2 review/fix EnergyAggregator vs spec (nil intake never 0; basal 'so far'); tests with real assertions -> COMMIT
 - [ ] 3 review/fix RunMatcher (window to 03:00, extra runs, adjacent-day prompt never auto-match) + tests -> COMMIT
 - [ ] 4 review/fix MissDetector (consecutive misses, sick/injured exclusions, unknown-history path) per TRAINING_TEMPLATES.md section 10 + tests -> COMMIT

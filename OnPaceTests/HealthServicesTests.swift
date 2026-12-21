@@ -281,13 +281,16 @@ final class HealthServicesTests: XCTestCase {
         let detector = MissDetector(clock: clock)
         
         // Test that 2 consecutive misses triggers adjustment
-        XCTAssertTrue(await detector.shouldTriggerAdjustment(consecutiveCount: 2))
+        let r2 = await detector.shouldTriggerAdjustment(consecutiveCount: 2)
+        XCTAssertTrue(r2)
         
         // Test that 1 miss does not trigger
-        XCTAssertFalse(await detector.shouldTriggerAdjustment(consecutiveCount: 1))
+        let r1 = await detector.shouldTriggerAdjustment(consecutiveCount: 1)
+        XCTAssertFalse(r1)
         
         // Test that 0 misses does not trigger
-        XCTAssertFalse(await detector.shouldTriggerAdjustment(consecutiveCount: 0))
+        let r0 = await detector.shouldTriggerAdjustment(consecutiveCount: 0)
+        XCTAssertFalse(r0)
     }
     
     // MARK: - EnergyAggregator Tests
