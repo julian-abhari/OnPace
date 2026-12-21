@@ -14,6 +14,10 @@
 import Foundation
 import Observation
 
+#if canImport(os)
+import os
+#endif
+
 // MARK: - Transport Protocol
 
 /// Injectable transport for network calls, enables URLProtocol testing.
@@ -72,16 +76,59 @@ enum SSEChunk: Sendable {
 
 // MARK: - OpenAICompatibleClient
 
-final class OpenAICompatibleClient: LLMClient {
+final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
     
     // MARK: - Properties
     
-    var connectionStatus: CoachConnectionStatus = .notConfigured
+    private(set) var connectionStatus: CoachConnectionStatus = .notConfigured
     private var currentJSONMode: JSONMode = .jsonSchema
     
     private let config: LLMConfig
     private let apiKeyStorage: APIKeyStorage
     private let transport: LLMAuthenticatedTransport
+    
+    // Thread-safety lock for mutable state
+    #if canImport(os)
+    private var lock: os_unfair_lock = .init()
+    #endif
+    
+    // MARK: - Protected Accessors
+    
+    /// Thread-safe getter for connectionStatus.
+    func getConnectionStatus() -> CoachConnectionStatus {
+        #if canImport(os)
+        os_unfair_lock_lock(&lock)
+        defer { os_unfair_lock_unlock(&lock) }
+        #endif
+        return connectionStatus
+    }
+    
+    /// Thread-safe getter for currentJSONMode.
+    func getCurrentJSONMode() -> JSONMode {
+        #if canImport(os)
+        os_unfair_lock_lock(&lock)
+        defer { os_unfair_lock_unlock(&lock) }
+        #endif
+        return currentJSONMode
+    }
+    
+    /// Thread-safe setter for connectionStatus.
+    func protectedSetConnectionStatus(_ status: CoachConnectionStatus) {
+        #if canImport(os)
+        os_unfair_lock_lock(&lock)
+        defer { os_unfair_lock_unlock(&lock) }
+        #endif
+        connectionStatus = status
+    }
+    
+    /// Thread-safe setter for currentJSONMode.
+    func protectedSetCurrentJSONMode(_ mode: JSONMode) {
+        #if canImport(os)
+        os_unfair_lock_lock(&lock)
+        defer { os_unfair_lock_unlock(&lock) }
+        #endif
+        currentJSONMode = mode
+    }
     
     // MARK: - URL Building Helper
     
@@ -165,7 +212,7 @@ final class OpenAICompatibleClient: LLMClient {
             }
             
             guard (200...299).contains(httpResponse.statusCode) else {
-                connectionStatus = .offline(reason: "HTTP \(httpResponse.statusCode)")
+                protectedSetConnectionStatus(.offline(reason: "HTTP \(httpResponse.statusCode)"))
                 return ConnectionTestResult(
                     success: false,
                     latencyMs: nil,
@@ -176,10 +223,10 @@ final class OpenAICompatibleClient: LLMClient {
             
             // Step 2: Test JSON mode with minimal chat completion
             let detectedMode = await testJSONMode(modelName)
-            currentJSONMode = detectedMode
+            protectedSetCurrentJSONMode(detectedMode)
             
             let latencyMs = Int(Date().timeIntervalSince(startTime) * 1000)
-            connectionStatus = .connected(latencyMs: latencyMs)
+            protectedSetConnectionStatus(.connected(latencyMs: latencyMs))
             
             return ConnectionTestResult(
                 success: true,
@@ -190,7 +237,7 @@ final class OpenAICompatibleClient: LLMClient {
             
         } catch {
             let errorMessage = error.localizedDescription
-            connectionStatus = .offline(reason: errorMessage)
+            protectedSetConnectionStatus(.offline(reason: errorMessage))
             return ConnectionTestResult(
                 success: false,
                 latencyMs: nil,
@@ -399,23 +446,23 @@ final class OpenAICompatibleClient: LLMClient {
             switch error {
             case .jsonSchemaNotSupported:
                 if mode == .jsonSchema {
-                    currentJSONMode = .jsonObject  // Cache the working mode
+                    protectedSetCurrentJSONMode(.jsonObject)  // Cache the working mode
                     return try await callStructuredTaskWithMode(context: context, taskName: taskName, responseType: responseType, mode: .jsonObject)
                 }
                 throw error
             case .jsonObjectNotSupported:
                 if mode == .jsonObject {
-                    currentJSONMode = .promptOnly  // Cache the working mode
+                    protectedSetCurrentJSONMode(.promptOnly)  // Cache the working mode
                     return try await callStructuredTaskWithMode(context: context, taskName: taskName, responseType: responseType, mode: .promptOnly)
                 }
                 throw error
             case .badRequest where isResponseFormatError(error):
                 // HTTP 400 mentioning response_format - downgrade and retry once
                 if mode == .jsonSchema {
-                    currentJSONMode = .jsonObject
+                    protectedSetCurrentJSONMode(.jsonObject)
                     return try await callStructuredTaskWithMode(context: context, taskName: taskName, responseType: responseType, mode: .jsonObject)
                 } else if mode == .jsonObject {
-                    currentJSONMode = .promptOnly
+                    protectedSetCurrentJSONMode(.promptOnly)
                     return try await callStructuredTaskWithMode(context: context, taskName: taskName, responseType: responseType, mode: .promptOnly)
                 }
                 throw error
