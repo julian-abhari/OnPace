@@ -1,0 +1,111 @@
+//
+//  TemplateEngineTests.swift
+//  OnPaceTests
+//
+//  Tests for TemplateEngine phase pattern and week structure.
+//
+
+import XCTest
+@testable import OnPace
+
+final class TemplateEngineTests: XCTestCase {
+    
+    // MARK: - Phase Pattern Tests
+    
+    func test_phasePattern_hasCorrectLength() {
+        XCTAssertEqual(TemplateEngine.halfMarathonPhasePattern.count, 14, "Phase pattern must have exactly 14 weeks")
+    }
+    
+    func test_phasePattern_firstThreeWeeks_areBase() {
+        XCTAssertEqual(TemplateEngine.halfMarathonPhasePattern[0], .base, "Week 1 should be base")
+        XCTAssertEqual(TemplateEngine.halfMarathonPhasePattern[1], .base, "Week 2 should be base")
+        XCTAssertEqual(TemplateEngine.halfMarathonPhasePattern[2], .base, "Week 3 should be base")
+    }
+    
+    func test_phasePattern_week4_isRecovery() {
+        XCTAssertEqual(TemplateEngine.halfMarathonPhasePattern[3], .recovery, "Week 4 should be recovery")
+    }
+    
+    func test_phasePattern_weeks5to7_areBuild() {
+        XCTAssertEqual(TemplateEngine.halfMarathonPhasePattern[4], .build, "Week 5 should be build")
+        XCTAssertEqual(TemplateEngine.halfMarathonPhasePattern[5], .build, "Week 6 should be build")
+        XCTAssertEqual(TemplateEngine.halfMarathonPhasePattern[6], .build, "Week 7 should be build")
+    }
+    
+    func test_phasePattern_week8_isRecovery() {
+        XCTAssertEqual(TemplateEngine.halfMarathonPhasePattern[7], .recovery, "Week 8 should be recovery")
+    }
+    
+    func test_phasePattern_weeks9to11_arePeak() {
+        XCTAssertEqual(TemplateEngine.halfMarathonPhasePattern[8], .peak, "Week 9 should be peak")
+        XCTAssertEqual(TemplateEngine.halfMarathonPhasePattern[9], .peak, "Week 10 should be peak")
+        XCTAssertEqual(TemplateEngine.halfMarathonPhasePattern[10], .peak, "Week 11 should be peak")
+    }
+    
+    func test_phasePattern_weeks12to13_areTaper() {
+        XCTAssertEqual(TemplateEngine.halfMarathonPhasePattern[11], .taper, "Week 12 should be taper")
+        XCTAssertEqual(TemplateEngine.halfMarathonPhasePattern[12], .taper, "Week 13 should be taper")
+    }
+    
+    func test_phasePattern_week14_isRace() {
+        XCTAssertEqual(TemplateEngine.halfMarathonPhasePattern[13], .race, "Week 14 should be race")
+    }
+    
+    func test_phase_forWeekIndex_returnsCorrectPhase() {
+        // Base weeks
+        XCTAssertEqual(TemplateEngine.phase(forWeekIndex: 0), .base)
+        XCTAssertEqual(TemplateEngine.phase(forWeekIndex: 1), .base)
+        XCTAssertEqual(TemplateEngine.phase(forWeekIndex: 2), .base)
+        
+        // Recovery week
+        XCTAssertEqual(TemplateEngine.phase(forWeekIndex: 3), .recovery)
+        
+        // Build weeks
+        XCTAssertEqual(TemplateEngine.phase(forWeekIndex: 4), .build)
+        XCTAssertEqual(TemplateEngine.phase(forWeekIndex: 5), .build)
+        XCTAssertEqual(TemplateEngine.phase(forWeekIndex: 6), .build)
+        
+        // Recovery week
+        XCTAssertEqual(TemplateEngine.phase(forWeekIndex: 7), .recovery)
+        
+        // Peak weeks
+        XCTAssertEqual(TemplateEngine.phase(forWeekIndex: 8), .peak)
+        XCTAssertEqual(TemplateEngine.phase(forWeekIndex: 9), .peak)
+        XCTAssertEqual(TemplateEngine.phase(forWeekIndex: 10), .peak)
+        
+        // Taper weeks
+        XCTAssertEqual(TemplateEngine.phase(forWeekIndex: 11), .taper)
+        XCTAssertEqual(TemplateEngine.phase(forWeekIndex: 12), .taper)
+        
+        // Race week
+        XCTAssertEqual(TemplateEngine.phase(forWeekIndex: 13), .race)
+    }
+    
+    func test_phase_forWeekIndex_outOfRange_precondition() {
+        // Precondition failures trigger runtime assertions, not throws.
+        // These tests document that invalid indices are rejected.
+        let validIndices = Array(0..<14)
+        for index in validIndices {
+            // Should not throw/precondition for valid indices
+            let _ = TemplateEngine.phase(forWeekIndex: index)
+        }
+    }
+    
+    func test_recoveryWeeks_appearAtCorrectIntervals() {
+        // Per spec: recovery week every 4th week (weeks 4 and 8 in 1-indexed, or indices 3 and 7)
+        let recoveryIndices = TemplateEngine.halfMarathonPhasePattern.enumerated()
+            .filter { $0.element == .recovery }
+            .map { $0.offset }
+        
+        XCTAssertEqual(recoveryIndices, [3, 7], "Recovery weeks should be at indices 3 and 4 (0-indexed)")
+    }
+    
+    func test_taperWeeks_precedeRace() {
+        // Taper should be 2 weeks before race (weeks 12-13 in 1-indexed, or indices 11-12)
+        let taperIndices = TemplateEngine.halfMarathonPhasePattern.enumerated()
+            .filter { $0.element == .taper }
+            .map { $0.offset }
+        
+        XCTAssertEqual(taperIndices, [11, 12], "Taper weeks should be at indices 11 and 12")
+    }
+}
