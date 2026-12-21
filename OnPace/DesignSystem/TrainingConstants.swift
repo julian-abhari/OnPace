@@ -357,4 +357,20 @@ enum TrainingConstants {
         static let halfMarathon: Double = 21_097.5
         static let marathon: Double = 42_195
     }
+    
+    // MARK: LLM Client Constants
+    
+    enum LLMClient {
+        /// Connect timeout for all requests (seconds)
+        static let connectTimeoutSeconds: TimeInterval = 10
+        
+        /// First-token timeout for streaming chat (seconds)
+        static let firstTokenTimeoutSeconds: TimeInterval = 45
+        
+        /// Idle timeout between tokens in streaming chat (seconds)
+        static let idleTimeoutSeconds: TimeInterval = 30
+        
+        /// Non-stream request timeout (seconds)
+        static let nonStreamTimeoutSeconds: TimeInterval = 120
+    }
 }

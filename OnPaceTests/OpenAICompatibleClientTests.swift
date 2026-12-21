@@ -360,65 +360,53 @@ final class OpenAICompatibleClientTests: XCTestCase {
     
     // MARK: - SSE Parsing Tests
     
-    func test_sseParsing_singleChunk() {
-        let data = "data: {\"content\": \"Hello\"}\n\n".data(using: .utf8)!
+    func test_sseParsing_singleLine() {
+        let line = "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}"
         
-        var chunks: [String] = []
-        OpenAICompatibleClient.parseSSEStreamForTest(data: data) { chunk in
-            if case .data(let content) = chunk {
-                chunks.append(content)
-            }
-        }
+        let content = try? OpenAICompatibleClient().extractContentFromSSELineForTest(line)
         
-        XCTAssertEqual(chunks, ["{\"content\": \"Hello\"}"])
+        XCTAssertEqual(content, "Hello")
     }
     
-    func test_sseParsing_multipleChunks() {
-        let data = """
-        data: {"content": "Hello"}
-
-        data: {"content": " World"}
-
-        [DONE]
-        """.data(using: .utf8)!
+    func test_sseParsing_multipleLines() {
+        let lines = [
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}",
+            "[DONE]"
+        ]
         
-        var chunks: [String] = []
-        OpenAICompatibleClient.parseSSEStreamForTest(data: data) { chunk in
-            if case .data(let content) = chunk {
-                chunks.append(content)
-            } else if case .done = chunk {
-                chunks.append("[DONE]")
-            }
+        var results: [String?] = []
+        for line in lines {
+            let content = try? OpenAICompatibleClient().extractContentFromSSELineForTest(line)
+            results.append(content)
         }
         
-        XCTAssertEqual(chunks, ["{\"content\": \"Hello\"}", "{\"content\": \" World\"}", "[DONE]"])
+        XCTAssertEqual(results, ["Hello", nil])  // [DONE] throws, returns nil via try?
     }
     
-    func test_sseParsing_splitChunk() {
-        // Simulates a chunk that arrives split across boundaries
-        let data = "data: {\"content\": \"Hel".data(using: .utf8)!
+    func test_sseParsing_skipsMalformedLines() {
+        let lines = [
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}",
+            "data: {\"invalid\": \"no delta\"}",  // Missing choices[0].delta.content
+            "keep-alive line",  // Not a data: line
+            "[DONE]"
+        ]
         
-        var chunks: [String] = []
-        OpenAICompatibleClient.parseSSEStreamForTest(data: data) { chunk in
-            if case .data(let content) = chunk {
-                chunks.append(content)
+        var contents: [String] = []
+        for line in lines {
+            if let content = try? OpenAICompatibleClient().extractContentFromSSELineForTest(line) {
+                contents.append(content)
             }
         }
         
-        XCTAssertEqual(chunks, ["{\"content\": \"Hel"])
+        XCTAssertEqual(contents, ["Hello"])  // Only valid content lines
     }
     
-    func test_sseParsing_doneMarker() {
-        let data = "[DONE]\n".data(using: .utf8)!
+    func test_sseParsing_skipsComments() {
+        let line = ": keep-alive comment"
         
-        var seenDone = false
-        OpenAICompatibleClient.parseSSEStreamForTest(data: data) { chunk in
-            if case .done = chunk {
-                seenDone = true
-            }
-        }
+        let content = try? OpenAICompatibleClient().extractContentFromSSELineForTest(line)
         
-        XCTAssertTrue(seenDone)
+        XCTAssertNil(content)  // Comments return nil
     }
     
     // MARK: - Timeout Tests
@@ -809,22 +797,21 @@ final class MockTransport: LLMAuthenticatedTransport {
         )!)
     }
     
-    func makeStreamRequest(for request: URLRequest, timeoutSeconds: TimeInterval) -> AsyncThrowingStream<SSEChunk, Error> {
-        AsyncThrowingStream(SSEChunk.self) { continuation in
-            continuation.yield(.data("{\"content\": \"test\"}"))
-            continuation.yield(.done)
+    func stream(for request: URLRequest) -> AsyncThrowingStream<String, Error> {
+        // Default mock returns a simple SSE stream
+        AsyncThrowingStream(String.self) { continuation in
+            continuation.yield("data: {\"choices\":[{\"delta\":{\"content\":\"test\"}}]}")
+            continuation.yield("[DONE]")
             continuation.finish()
         }
     }
 }
 
-// MARK: - Test Extensions for SSE Parsing
+// MARK: - Test Helpers for SSE Parsing
 
 extension OpenAICompatibleClient {
-    static func parseSSEStreamForTest(
-        data: Data,
-        yield: @escaping (SSEChunk) -> Void
-    ) {
-        SSEStreamHandler.parseSSEStream(data: data, yield: yield)
+    /// Test helper to expose extractContentFromSSELine for unit testing.
+    func extractContentFromSSELineForTest(_ line: String) throws -> String? {
+        try extractContentFromSSELine(line)
     }
 }

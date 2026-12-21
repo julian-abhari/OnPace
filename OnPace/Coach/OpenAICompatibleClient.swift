@@ -23,7 +23,7 @@ import os
 /// Injectable transport for network calls, enables URLProtocol testing.
 protocol LLMAuthenticatedTransport: Sendable {
     func data(for request: URLRequest, timeoutSeconds: TimeInterval) async throws -> (Data, URLResponse)
-    func makeStreamRequest(for request: URLRequest, timeoutSeconds: TimeInterval) -> AsyncThrowingStream<SSEChunk, Error>
+    func stream(for request: URLRequest) -> AsyncThrowingStream<String, Error>
 }
 
 /// Production URLSession-backed transport.
@@ -37,6 +37,38 @@ final class URLSessionTransport: LLMAuthenticatedTransport {
     func data(for request: URLRequest, timeoutSeconds: TimeInterval) async throws -> (Data, URLResponse) {
         try await withTimeout(seconds: timeoutSeconds) {
             try await self.session.data(for: request)
+        }
+    }
+    
+    func stream(for request: URLRequest) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream(String.self) { continuation in
+            Task {
+                do {
+                    let (bytes, response) = try await session.bytes(for: request)
+                    
+                    // Check HTTP status first
+                    guard let httpResponse = response as? HTTPURLResponse else {
+                        continuation.finish(throwing: URLError(.badServerResponse))
+                        return
+                    }
+                    
+                    guard (200...299).contains(httpResponse.statusCode) else {
+                        continuation.finish(throwing: URLError(.badServerResponse))
+                        return
+                    }
+                    
+                    // Stream lines from the response
+                    for try await line in bytes.lines {
+                        continuation.yield(line)
+                    }
+                    
+                } catch is CancellationError {
+                    // Just finish on cancellation
+                    return
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
         }
     }
     
@@ -60,19 +92,12 @@ final class URLSessionTransport: LLMAuthenticatedTransport {
             return result
         }
     }
-    
-    func makeStreamRequest(for request: URLRequest, timeoutSeconds: TimeInterval) -> AsyncThrowingStream<SSEChunk, Error> {
-        SSEStreamHandler.makeStream(for: request, session: session, timeoutSeconds: timeoutSeconds)
-    }
 }
 
-// MARK: - SSE Chunk Types
+// MARK: - Stream End Marker
 
-enum SSEChunk: Sendable {
-    case data(String)  // Parsed content from "data: ..." line
-    case done          // [DONE] marker
-    case error(String) // Error from stream
-}
+/// Internal error type to signal end of stream when parsing SSE.
+struct StreamEndError: Error, Sendable {}
 
 // MARK: - OpenAICompatibleClient
 
@@ -596,6 +621,13 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
             throw LLMError.notConfigured
         }
         
+        // Only stream if config allows it
+        guard config.streamChat else {
+            // Fall back to non-streaming
+            let text = try await callChat(messages: messages, stream: false)
+            return ChatResponse(text: text, structuredPayload: nil)
+        }
+        
         let request = buildChatRequest(
             messages: messages,
             modelName: modelName,
@@ -609,19 +641,30 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
         }
         
         var accumulatedText = ""
+        var lastTokenTime = Date()
+        let idleDeadlineInterval = TrainingConstants.LLMClient.idleTimeoutSeconds
         
-        for try await chunk in transport.makeStreamRequest(for: request, timeoutSeconds: 45) {
-            switch chunk {
-            case .data(let content):
-                accumulatedText += content
-                onChunk(content)
+        do {
+            for try await line in transport.stream(for: request) {
+                // Check idle timeout after first token
+                if !accumulatedText.isEmpty {
+                    let idleDuration = Date().timeIntervalSince(lastTokenTime)
+                    if idleDuration >= idleDeadlineInterval {
+                        throw LLMError.idleTimeout
+                    }
+                }
                 
-            case .done:
-                break
-                
-            case .error(let errorMessage):
-                throw LLMError.streamingError(errorMessage)
+                // Parse the SSE line and extract content
+                if let content = try? extractContentFromSSELine(line) {
+                    accumulatedText += content
+                    lastTokenTime = Date()
+                    onChunk(content)
+                }
             }
+        } catch is CancellationError {
+            // On cancellation, partial text is kept in accumulatedText
+            // Re-throw to signal cancellation
+            throw CancellationError()
         }
         
         // Strip thinking tags if configured and present
@@ -629,13 +672,54 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
         if config.stripThinking {
             let result = ThinkingStripper.stripThinking(accumulatedText)
             cleaned = result.cleaned
-            // Note: For streaming chat, we keep partial text even if truncated
-            // The truncation indicates the response was cut off while in a thinking block
         } else {
             cleaned = accumulatedText
         }
         
         return ChatResponse(text: cleaned, structuredPayload: nil)
+    }
+    
+    /// Extract the content string from an SSE line.
+    /// - Parameter line: A raw line from the SSE stream (e.g., `data: {"choices":[...]}` or `[DONE]`)
+    /// - Returns: The content string if this is a data line with `choices[0].delta.content`, nil for keep-alive/comment/malformed lines, or throws on `[DONE]`.
+    func extractContentFromSSELine(_ line: String) throws -> String? {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        
+        // Skip empty lines and comments (SSE comment lines start with :)
+        if trimmed.isEmpty || trimmed.hasPrefix(":") {
+            return nil
+        }
+        
+        // Check for [DONE] marker - signal end of stream
+        if trimmed == "[DONE]" {
+            throw StreamEndError()
+        }
+        
+        // Handle data: lines
+        guard trimmed.hasPrefix("data: ") else {
+            // Malformed line - skip it
+            return nil
+        }
+        
+        let content = String(trimmed.dropFirst(6))
+        
+        // Check for [DONE] in data payload
+        if content == "[DONE]" {
+            throw StreamEndError()
+        }
+        
+        // Parse the JSON and extract choices[0].delta.content
+        guard let jsonData = content.data(using: .utf8),
+              let json = try JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
+              let choices = json["choices"] as? [[String: Any]],
+              let firstChoice = choices.first,
+              let delta = firstChoice["delta"] as? [String: Any],
+              let deltaContent = delta["content"] as? String else {
+            // Malformed line or delta without content - skip it
+            return nil
+        }
+        
+        return deltaContent
     }
     
     // MARK: - Chat Implementation
@@ -787,87 +871,6 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
     }
 }
 
-// MARK: - SSE Stream Handler
-
-enum SSEStreamHandler {
-    
-    /// Public method for testing SSE parsing.
-    static func parseSSEStream(
-        data: Data,
-        yield: @escaping (SSEChunk) -> Void
-    ) {
-        guard let content = String(data: data, encoding: .utf8) else { return }
-        
-        let lines = content.components(separatedBy: "\n")
-        
-        for line in lines {
-            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            
-            if trimmed == "[DONE]" {
-                yield(.done)
-            } else if trimmed.hasPrefix("data: ") {
-                let content = String(trimmed.dropFirst(6))
-                
-                if content == "[DONE]" {
-                    yield(.done)
-                } else {
-                    yield(.data(content))
-                }
-            } else if trimmed.hasPrefix("error: ") {
-                yield(.error(String(trimmed.dropFirst(7))))
-            }
-        }
-    }
-    
-    static func makeStream(
-        for request: URLRequest,
-        session: URLSession,
-        timeoutSeconds: TimeInterval
-    ) -> AsyncThrowingStream<SSEChunk, Error> {
-        AsyncThrowingStream(SSEChunk.self) { continuation in
-            let task = session.dataTask(with: request) { data, response, error in
-                if let error = error {
-                    continuation.yield(.error(error.localizedDescription))
-                    continuation.finish()
-                    return
-                }
-                
-                guard let httpResponse = response as? HTTPURLResponse else {
-                    continuation.yield(.error("Invalid response"))
-                    continuation.finish()
-                    return
-                }
-                
-                guard (200...299).contains(httpResponse.statusCode) else {
-                    continuation.yield(.error("HTTP \(httpResponse.statusCode)"))
-                    continuation.finish()
-                    return
-                }
-                
-                guard let data = data else {
-                    continuation.finish()
-                    return
-                }
-                
-                // Parse SSE stream
-                Self.parseSSEStream(data: data) { chunk in
-                    continuation.yield(chunk)
-                }
-                
-                continuation.yield(.done)
-                continuation.finish()
-            }
-            
-            task.resume()
-            
-            // Handle cancellation
-            continuation.onTermination = { _ in
-                task.cancel()
-            }
-        }
-    }
-}
-
 // MARK: - Timeout Error
 
 struct TimeoutError: Error, Sendable {}
@@ -887,6 +890,7 @@ enum LLMError: Error, Sendable {
     case jsonSchemaNotSupported
     case jsonObjectNotSupported
     case thinkingTagTruncated(String)  // Thinking tag was unclosed, response truncated
+    case idleTimeout                  // Idle timeout exceeded during streaming
     
     var localizedDescription: String {
         switch self {
@@ -914,6 +918,8 @@ enum LLMError: Error, Sendable {
             "JSON object mode not supported by server"
         case .thinkingTagTruncated(let reason):
             "Response truncated due to unclosed thinking tag: \(reason)"
+        case .idleTimeout:
+            "No response from server for too long"
         }
     }
 }
