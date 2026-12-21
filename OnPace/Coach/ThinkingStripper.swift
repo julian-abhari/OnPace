@@ -16,71 +16,48 @@ enum ThinkingStripper {
     /// - Parameter content: Raw response content that may contain thinking tags
     /// - Returns: Tuple of cleaned content and whether it was truncated
     static func stripThinking(_ content: String) -> (cleaned: String, truncated: Bool) {
-        let openTag = "<thinking>"
-        let closeTag = "</thinking>"
-        
-        // First pass: find all closed thinking blocks and any unclosed tag
-        var closedRanges: [Range<String.Index>] = []
-        var firstUnclosedOpenIndex: String.Index? = nil
-        var searchStart = content.startIndex
-        
-        while searchStart < content.endIndex {
-            guard let openRange = content.range(of: openTag, range: searchStart..<content.endIndex) else {
+        var result = ""
+        var cursor = content.startIndex
+        var truncated = false
+
+        while cursor < content.endIndex {
+            guard let open = earliestOpenTag(in: content, from: cursor) else {
+                result += content[cursor...]
                 break
             }
-            
-            // Look for closing tag after the opening tag
-            let afterOpen = openRange.upperBound
-            if let closeRange = content.range(of: closeTag, range: afterOpen..<content.endIndex) {
-                // Closed tag - record the full range to remove
-                let fullRange = openRange.lowerBound..<closeRange.upperBound
-                closedRanges.append(fullRange)
-                searchStart = closeRange.upperBound
+            result += content[cursor..<open.range.lowerBound]
+            if let close = content.range(of: "</\(open.name)>", options: .caseInsensitive,
+                                         range: open.range.upperBound..<content.endIndex) {
+                cursor = close.upperBound
             } else {
-                // Unclosed tag - record where it starts and stop searching
-                firstUnclosedOpenIndex = openRange.lowerBound
+                // Unclosed block: output was cut off while "thinking"; drop the rest.
+                truncated = true
                 break
             }
         }
-        
-        // No thinking tags found
-        guard closedRanges.isEmpty == false || firstUnclosedOpenIndex != nil else {
-            return (content.trimmingCharacters(in: .whitespacesAndNewlines), false)
-        }
-        
-        // If there's an unclosed tag, truncate from its opening and remove any closed tags before it
-        if let unclosedIndex = firstUnclosedOpenIndex {
-            var truncated = true
-            
-            // Get content before the unclosed tag
-            let beforeUnclosed = String(content[..<unclosedIndex])
-            
-            // Remove closed tags that appear before the unclosed one
-            var result = beforeUnclosed
-            let closedBeforeUnclosed = closedRanges.filter { $0.upperBound <= unclosedIndex }
-            
-            for range in closedBeforeUnclosed.reversed() {
-                result.replaceSubrange(range, with: "")
-            }
-            
-            let cleaned = result.trimmingCharacters(in: .whitespacesAndNewlines)
-            return (cleaned, truncated)
-        }
-        
-        // All tags are closed - remove all thinking blocks (in reverse order)
-        var result = content
-        for range in closedRanges.reversed() {
-            result.replaceSubrange(range, with: "")
-        }
-        
-        // Clean up extra whitespace
+
         let cleaned = result
-            .replacingOccurrences(of: "\n\n\n+", with: "\n\n", options: .regularExpression)
+            .replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        
-        return (cleaned, false)
+        return (cleaned, truncated)
     }
-    
+
+    /// Reasoning-tag names emitted by local models (Qwen3/DeepSeek-R1 use `think`; others use `thinking`).
+    fileprivate static let tagNames = ["thinking", "think"]
+
+    private static func earliestOpenTag(in content: String, from start: String.Index)
+        -> (name: String, range: Range<String.Index>)? {
+        var best: (name: String, range: Range<String.Index>)?
+        for name in tagNames {
+            if let r = content.range(of: "<\(name)>", options: .caseInsensitive,
+                                     range: start..<content.endIndex),
+               best == nil || r.lowerBound < best!.range.lowerBound {
+                best = (name, r)
+            }
+        }
+        return best
+    }
+
     /// Extract balanced JSON object from content that may have extra text.
     /// - Parameter content: Content that may contain JSON surrounded by other text
     /// - Returns: The first balanced JSON object found, or nil if none exists
@@ -103,7 +80,7 @@ enum ThinkingStripper {
             // Find the closing ``` on its own line after the opening
             let searchStart = startRange.upperBound
             // Look for newline followed by closing fence
-            if let endLineStart = result[searchStart...].range(of: "\n```") {
+            if result[searchStart...].range(of: "\n```") != nil {
                 // Remove opening fence (```json) and closing fence (\n```) but keep content between
                 // Remove from start of opening to end of opening (keep content)
                 result.replaceSubrange(startRange.lowerBound..<startRange.upperBound, with: "")
@@ -116,7 +93,7 @@ enum ThinkingStripper {
         } else if let startRange = result.range(of: "```") {
             // Find the closing ``` on its own line after the opening
             let searchStart = startRange.upperBound
-            if let endLineStart = result[searchStart...].range(of: "\n```") {
+            if result[searchStart...].range(of: "\n```") != nil {
                 // Remove opening fence (```) and closing fence (\n```) but keep content between
                 result.replaceSubrange(startRange.lowerBound..<startRange.upperBound, with: "")
                 if let newEndRange = result.range(of: "\n```") {
@@ -128,29 +105,32 @@ enum ThinkingStripper {
         return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
     
-    /// Extract balanced braces (for JSON extraction).
+    /// Extract the first balanced `{...}` object, ignoring braces inside JSON string literals.
     private static func extractBalancedBraces(_ content: String, opening: String, closing: String) -> String? {
+        guard let open = opening.first, let close = closing.first else { return nil }
         var depth = 0
-        var startIndex: String.Index?
-        
+        var start: String.Index?
+        var inString = false
+        var escaped = false
+
         for index in content.indices {
-            let substring = content[index...]
-            
-            if substring.hasPrefix(opening) {
-                if depth == 0 {
-                    startIndex = index
-                }
+            let ch = content[index]
+            if inString {
+                if escaped { escaped = false }
+                else if ch == "\\" { escaped = true }
+                else if ch == "\"" { inString = false }
+                continue
+            }
+            if ch == "\"" && depth > 0 {
+                inString = true
+            } else if ch == open {
+                if depth == 0 { start = index }
                 depth += 1
-            } else if substring.hasPrefix(closing) {
+            } else if ch == close, depth > 0 {
                 depth -= 1
-                
-                if depth == 0, let start = startIndex {
-                    // Found balanced braces
-                    return String(content[start...index])
-                }
+                if depth == 0, let start { return String(content[start...index]) }
             }
         }
-        
         return nil
     }
 }
@@ -160,6 +140,6 @@ enum ThinkingStripper {
 extension ThinkingStripper {
     /// For testing: check if content contains thinking tags
     static func hasThinkingTags(_ content: String) -> Bool {
-        content.contains("<thinking>") && content.contains("</thinking>")
+        tagNames.contains { content.range(of: "<\($0)>", options: .caseInsensitive) != nil && content.range(of: "</\($0)>", options: .caseInsensitive) != nil }
     }
 }

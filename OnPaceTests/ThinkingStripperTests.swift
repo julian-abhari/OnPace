@@ -333,3 +333,40 @@ final class ThinkingStripperTests: XCTestCase {
         XCTAssertFalse(truncated)
     }
 }
+
+// MARK: - Review fixes: <think> tag name, string-aware braces
+
+final class ThinkingStripperReviewTests: XCTestCase {
+    func test_thinkTag_closed_isStripped() {
+        let r = ThinkingStripper.stripThinking("<think>plan the week</think>{\"a\":1}")
+        XCTAssertEqual(r.cleaned, "{\"a\":1}")
+        XCTAssertFalse(r.truncated)
+    }
+
+    func test_thinkTag_unclosed_truncates_andReportsIt() {
+        let r = ThinkingStripper.stripThinking("Hello <think>still reasoning and never finished")
+        XCTAssertEqual(r.cleaned, "Hello")
+        XCTAssertTrue(r.truncated)
+    }
+
+    func test_thinkTag_caseInsensitive_multipleBlocks_mixedNames() {
+        let r = ThinkingStripper.stripThinking("<THINK>a</THINK>One<thinking>b</thinking>Two<think>c</think>")
+        XCTAssertEqual(r.cleaned, "OneTwo")
+        XCTAssertFalse(r.truncated)
+    }
+
+    func test_hasThinkingTags_recognisesThink() {
+        XCTAssertTrue(ThinkingStripper.hasThinkingTags("<think>x</think>y"))
+        XCTAssertFalse(ThinkingStripper.hasThinkingTags("<think>x"))
+    }
+
+    func test_extractJSON_ignoresBracesInsideStrings() {
+        let json = ThinkingStripper.extractJSON("Sure: {\"rationale\":\"use {x} and }\",\"n\":2} thanks")
+        XCTAssertEqual(json, "{\"rationale\":\"use {x} and }\",\"n\":2}")
+    }
+
+    func test_extractJSON_handlesEscapedQuotesInStrings() {
+        let json = ThinkingStripper.extractJSON("{\"s\":\"say \\\"}\\\" ok\"}")
+        XCTAssertEqual(json, "{\"s\":\"say \\\"}\\\" ok\"}")
+    }
+}
