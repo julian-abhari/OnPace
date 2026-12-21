@@ -654,6 +654,7 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
                 if accumulatedText.isEmpty {
                     let timeSinceRequest = Date().timeIntervalSince(lastTokenTime)
                     if timeSinceRequest >= firstTokenDeadlineInterval {
+                        protectedSetConnectionStatus(.offline(reason: "First token timeout exceeded"))
                         throw LLMError.timeout("First token timeout exceeded")
                     }
                 }
@@ -662,6 +663,7 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
                 if !accumulatedText.isEmpty {
                     let idleDuration = Date().timeIntervalSince(lastTokenTime)
                     if idleDuration >= idleDeadlineInterval {
+                        protectedSetConnectionStatus(.offline(reason: "Idle timeout exceeded"))
                         throw LLMError.idleTimeout
                     }
                 }
@@ -673,10 +675,32 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
                     onChunk(content)
                 }
             }
+            
+            // Successful stream completion - update connection status
+            protectedSetConnectionStatus(.connected(latencyMs: 0))
+            
         } catch is CancellationError {
             // On cancellation, partial text is kept in accumulatedText
-            // Re-throw to signal cancellation
+            // Don't change connection status - user-initiated cancellation
             throw CancellationError()
+        } catch let error as LLMError {
+            // Update connection status for streaming errors
+            switch error {
+            case .timeout, .idleTimeout:
+                protectedSetConnectionStatus(.offline(reason: "Stream timeout"))
+            default:
+                protectedSetConnectionStatus(.error(message: error.localizedDescription))
+            }
+            throw error
+        } catch {
+            // Network errors during streaming
+            let classification = classifyError(error)
+            if classification.isOffline {
+                protectedSetConnectionStatus(.offline(reason: "Can't reach your coach. Is Tailscale on?"))
+            } else {
+                protectedSetConnectionStatus(.error(message: error.localizedDescription))
+            }
+            throw error
         }
         
         // Strip thinking tags if configured and present
@@ -756,49 +780,193 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
         
         let timeout: TimeInterval = stream ? 45 : 120
         
-        do {
-            let (data, response) = try await transport.data(for: request, timeoutSeconds: timeout)
-            
-            if let httpResponse = response as? HTTPURLResponse {
-                switch httpResponse.statusCode {
-                case 200..<300:
-                    break
-                case 401, 403:
-                    throw LLMError.authenticationError("Authentication failed - check API key")
-                case 400:
-                    // May indicate JSON mode not supported - check if it mentions response_format
-                    let body = String(data: data, encoding: .utf8) ?? ""
-                    if isResponseFormatError(LLMError.badRequest(body)) {
-                        if jsonMode == .jsonSchema {
-                            throw LLMError.jsonSchemaNotSupported
-                        } else if jsonMode == .jsonObject {
-                            throw LLMError.jsonObjectNotSupported
-                        }
+        // Retry logic for network errors
+        var lastError: Error?
+        let maxRetries = 1
+        
+        for attempt in 0...maxRetries {
+            do {
+                let (data, response) = try await transport.data(for: request, timeoutSeconds: timeout)
+                
+                if let httpResponse = response as? HTTPURLResponse {
+                    // Update connection status on success
+                    if (200...299).contains(httpResponse.statusCode) {
+                        protectedSetConnectionStatus(.connected(latencyMs: 0))  // Latency calculated by caller if needed
                     }
-                    throw LLMError.badRequest("Bad request - server may not support requested format")
-                case 429, 503:
-                    throw LLMError.serverBusy("Server busy - retry recommended")
-                default:
-                    throw LLMError.networkError("HTTP \(httpResponse.statusCode)")
+                    
+                    switch httpResponse.statusCode {
+                    case 200..<300:
+                        break
+                    case 401, 403:
+                        protectedSetConnectionStatus(.error(message: "Authentication failed - check API key"))
+                        throw LLMError.authenticationError("Authentication failed - check API key")
+                    case 404:
+                        protectedSetConnectionStatus(.error(message: "Model or URL not found"))
+                        throw LLMError.notFound("Model or URL not found")
+                    case 400:
+                        // May indicate JSON mode not supported - check if it mentions response_format
+                        let body = String(data: data, encoding: .utf8) ?? ""
+                        if isResponseFormatError(.badRequest(body)) {
+                            if jsonMode == .jsonSchema {
+                                throw LLMError.jsonSchemaNotSupported
+                            } else if jsonMode == .jsonObject {
+                                throw LLMError.jsonObjectNotSupported
+                            }
+                        }
+                        protectedSetConnectionStatus(.error(message: "Bad request"))
+                        throw LLMError.badRequest("Bad request - server may not support requested format")
+                    case 429, 503:
+                        protectedSetConnectionStatus(.error(message: "Server busy"))
+                        throw LLMError.serverBusy("Server busy - retry recommended")
+                    case 500..<600:
+                        protectedSetConnectionStatus(.error(message: "Server error \(httpResponse.statusCode)"))
+                        throw LLMError.networkError("Server error \(httpResponse.statusCode)")
+                    default:
+                        protectedSetConnectionStatus(.error(message: "HTTP \(httpResponse.statusCode)"))
+                        throw LLMError.networkError("HTTP \(httpResponse.statusCode)")
+                    }
                 }
+                
+                guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let choices = json["choices"] as? [[String: Any]],
+                      let firstChoice = choices.first,
+                      let message = firstChoice["message"] as? [String: Any],
+                      let content = message["content"] as? String else {
+                    throw LLMError.parsingError("Invalid response format")
+                }
+                
+                return content
+                
+            } catch is TimeoutError {
+                lastError = LLMError.timeout("Request timed out")
+                // Treat timeout as offline for retry purposes
+                let classification = classifyError(LLMError.timeout("Request timed out"))
+                if attempt < maxRetries && classification.shouldRetry {
+                    try await sleeper.sleep(seconds: classification.backoffSeconds)
+                    continue
+                }
+                protectedSetConnectionStatus(.offline(reason: "Request timed out"))
+                throw LLMError.timeout("Request timed out")
+            } catch let error as LLMError {
+                lastError = error
+                let classification = classifyError(error)
+                
+                // Don't retry on certain errors
+                if !classification.isOffline && !classification.shouldRetry {
+                    throw error
+                }
+                
+                // Retry logic for offline/server busy errors
+                if attempt < maxRetries && classification.shouldRetry {
+                    try await sleeper.sleep(seconds: classification.backoffSeconds)
+                    continue
+                }
+                
+                // Update connection status based on error type
+                if classification.isOffline {
+                    protectedSetConnectionStatus(.offline(reason: "Can't reach your coach. Is Tailscale on?"))
+                } else if case .serverBusy = error {
+                    protectedSetConnectionStatus(.error(message: "Server busy"))
+                }
+                
+                throw error
+            } catch {
+                lastError = error
+                let classification = classifyError(error)
+                
+                // Retry logic for offline errors
+                if attempt < maxRetries && classification.shouldRetry {
+                    try await sleeper.sleep(seconds: classification.backoffSeconds)
+                    continue
+                }
+                
+                // Update connection status - distinguish offline from other HTTP errors
+                if classification.isOffline {
+                    protectedSetConnectionStatus(.offline(reason: "Can't reach your coach. Is Tailscale on?"))
+                } else {
+                    protectedSetConnectionStatus(.error(message: error.localizedDescription))
+                }
+                
+                throw LLMError.networkError(error.localizedDescription)
             }
-            
-            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let choices = json["choices"] as? [[String: Any]],
-                  let firstChoice = choices.first,
-                  let message = firstChoice["message"] as? [String: Any],
-                  let content = message["content"] as? String else {
-                throw LLMError.parsingError("Invalid response format")
+        }
+        
+        // Should not reach here, but just in case
+        throw lastError ?? LLMError.networkError("Unknown error")
+    }
+    
+    // MARK: - Error Classification and Retry
+    
+    /// Classify an error for retry decisions. Returns (shouldRetry, backoffSeconds, isOffline).
+    private func classifyError(_ error: Error) -> (shouldRetry: Bool, backoffSeconds: TimeInterval, isOffline: Bool) {
+        // Check for offline/network connectivity errors (URLError cases)
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .notConnectedToInternet, .timedOut, .networkConnectionLost, .dnsLookupFailed:
+                // Offline - 1 retry after 1 s
+                return (shouldRetry: true, backoffSeconds: 1.0, isOffline: true)
+            default:
+                return (shouldRetry: false, backoffSeconds: 0, isOffline: false)
             }
-            
-            return content
-            
-        } catch is TimeoutError {
-            throw LLMError.timeout("Request timed out")
-        } catch let error as LLMError {
-            throw error
-        } catch {
-            throw LLMError.networkError(error.localizedDescription)
+        }
+        
+        // Check for timeout (our custom TimeoutError or LLMError.timeout)
+        if error is TimeoutError {
+            // Timeout - treat as offline for retry purposes
+            return (shouldRetry: true, backoffSeconds: 1.0, isOffline: true)
+        }
+        
+        if let llmError = error as? LLMError {
+            switch llmError {
+            case .timeout:
+                // Timeout - treat as offline for retry purposes
+                return (shouldRetry: true, backoffSeconds: 1.0, isOffline: true)
+            case .serverBusy:
+                // 429/503 - one retry after 2 s
+                return (shouldRetry: true, backoffSeconds: 2.0, isOffline: false)
+            case .notFound:
+                // 404 - no retry, distinct error
+                return (shouldRetry: false, backoffSeconds: 0, isOffline: false)
+            case .authenticationError:
+                // 401/403 - no retry
+                return (shouldRetry: false, backoffSeconds: 0, isOffline: false)
+            case .badRequest:
+                // 400 - no retry (except for JSON mode ladder which is handled separately)
+                return (shouldRetry: false, backoffSeconds: 0, isOffline: false)
+            default:
+                return (shouldRetry: false, backoffSeconds: 0, isOffline: false)
+            }
+        }
+        
+        // Generic network errors - check if it looks like an offline error
+        let errorMessage = error.localizedDescription.lowercased()
+        if errorMessage.contains("network") || errorMessage.contains("offline") || 
+           errorMessage.contains("not connected") || errorMessage.contains("timed out") {
+            return (shouldRetry: true, backoffSeconds: 1.0, isOffline: true)
+        }
+        
+        return (shouldRetry: false, backoffSeconds: 0, isOffline: false)
+    }
+    
+    /// Check if an HTTP status code indicates a specific error type.
+    private func classifyHTTPStatus(_ statusCode: Int, responseBody: String) -> LLMError {
+        switch statusCode {
+        case 401, 403:
+            return .authenticationError("Authentication failed - check API key")
+        case 404:
+            return .notFound("Model or URL not found")
+        case 400:
+            // May indicate JSON mode not supported - check if it mentions response_format
+            if isResponseFormatError(.badRequest(responseBody)) {
+                return .badRequest("JSON mode not supported by server")
+            }
+            return .badRequest("Bad request - \(responseBody.prefix(100))")
+        case 429, 503:
+            return .serverBusy("Server busy - retry recommended")
+        case 500..<600:
+            return .networkError("Server error \(statusCode)")
+        default:
+            return .networkError("HTTP \(statusCode)")
         }
     }
     
@@ -896,6 +1064,7 @@ enum LLMError: Error, Sendable {
     case authenticationError(String)
     case badRequest(String)
     case serverBusy(String)
+    case notFound(String)  // Distinct error for 404 - "Model or URL not found"
     case parsingError(String)
     case timeout(String)
     case streamingError(String)
@@ -917,6 +1086,8 @@ enum LLMError: Error, Sendable {
         case .badRequest(let message):
             message
         case .serverBusy(let message):
+            message
+        case .notFound(let message):
             message
         case .parsingError(let message):
             message
