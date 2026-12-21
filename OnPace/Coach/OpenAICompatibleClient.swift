@@ -111,6 +111,7 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
     private let config: LLMConfig
     private let apiKeyStorage: APIKeyStorage
     private let transport: LLMAuthenticatedTransport
+    private let sleeper: Sleeper
     
     // Thread-safety lock for mutable state
     private let lock = NSLock()
@@ -176,11 +177,13 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
     init(
         config: LLMConfig = LLMConfig(),
         apiKeyStorage: APIKeyStorage = KeychainAPIKeyStorage(),
-        transport: LLMAuthenticatedTransport = URLSessionTransport()
+        transport: LLMAuthenticatedTransport = URLSessionTransport(),
+        sleeper: Sleeper = SystemSleeper()
     ) {
         self.config = config
         self.apiKeyStorage = apiKeyStorage
         self.transport = transport
+        self.sleeper = sleeper
     }
     
     // MARK: - Connection Test
@@ -643,9 +646,18 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
         var accumulatedText = ""
         var lastTokenTime = Date()
         let idleDeadlineInterval = TrainingConstants.LLMClient.idleTimeoutSeconds
+        let firstTokenDeadlineInterval = TrainingConstants.LLMClient.firstTokenTimeoutSeconds
         
         do {
             for try await line in transport.stream(for: request) {
+                // Check first-token timeout (before any content received)
+                if accumulatedText.isEmpty {
+                    let timeSinceRequest = Date().timeIntervalSince(lastTokenTime)
+                    if timeSinceRequest >= firstTokenDeadlineInterval {
+                        throw LLMError.timeout("First token timeout exceeded")
+                    }
+                }
+                
                 // Check idle timeout after first token
                 if !accumulatedText.isEmpty {
                     let idleDuration = Date().timeIntervalSince(lastTokenTime)
