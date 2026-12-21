@@ -21,7 +21,7 @@ struct ThresholdPace {
     /// Estimate T from a recent 10K time.
     static func from10K(pace10K: Double) -> ThresholdPace {
         ThresholdPace(
-            secPerKm: pace10K * TrainingConstants.PaceZone.tempoMinMultiplier,
+            secPerKm: pace10K * TrainingConstants.PaceZone.thresholdFrom10KMultiplier,
             confidence: .high
         )
     }
@@ -29,7 +29,7 @@ struct ThresholdPace {
     /// Estimate T from a recent 5K time.
     static func from5K(pace5K: Double) -> ThresholdPace {
         ThresholdPace(
-            secPerKm: pace5K * TrainingConstants.PaceZone.intervalMinMultiplier,
+            secPerKm: pace5K * TrainingConstants.PaceZone.thresholdFrom5KMultiplier,
             confidence: .high
         )
     }
@@ -37,7 +37,7 @@ struct ThresholdPace {
     /// Estimate T from a recent half-marathon time.
     static func fromHalf(paceHalf: Double) -> ThresholdPace {
         ThresholdPace(
-            secPerKm: paceHalf * TrainingConstants.PaceZone.halfMarathonMinMultiplier,
+            secPerKm: paceHalf * TrainingConstants.PaceZone.thresholdFromHalfMultiplier,
             confidence: .high
         )
     }
@@ -51,7 +51,7 @@ struct ThresholdPace {
     /// Fallback: estimate T from easy pace only.
     static func fromEasyPace(easyPaceSecPerKm: Double) -> ThresholdPace {
         ThresholdPace(
-            secPerKm: easyPaceSecPerKm * TrainingConstants.PaceZone.easyPaceToThresholdMultiplier,
+            secPerKm: easyPaceSecPerKm / TrainingConstants.PaceZone.easyPaceToThresholdMultiplier,
             confidence: .low
         )
     }

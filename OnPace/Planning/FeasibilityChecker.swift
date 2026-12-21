@@ -90,7 +90,7 @@ struct FeasibilityInput {
     let weeksAvailable: Int
 
     /// Experience level.
-    let experienceLevel: ExperienceLevel
+    let experienceLevel: OnPace.ExperienceLevel
 
     /// Whether runner is returning after a gap (>14 days).
     let isReturningAfterGap: Bool
@@ -137,10 +137,9 @@ struct FeasibilityChecker {
         let experienceFactor = input.experienceLevel.gainFactor
         gainPercent *= experienceFactor
 
-        // Add penalty for returning after gap
+        // Add bonus for returning after gap (fitness temporarily below baseline)
         if input.isReturningAfterGap {
-            gainPercent -= TrainingConstants.Feasibility.returningRunnerPenalty
-            gainPercent = max(gainPercent, 0)  // Don't go negative
+            gainPercent += TrainingConstants.Feasibility.returningRunnerBonus
         }
 
         // Step 4: Calculate feasibility ratio r = Tpred / (Ttarget × (1 + gain))
@@ -189,7 +188,7 @@ struct FeasibilityChecker {
         goalDistanceMeters: Double,
         recentEfforts: [FeasibilityInput.RecentEffort],
         weeksAvailable: Int,
-        experienceLevel: ExperienceLevel
+        experienceLevel: OnPace.ExperienceLevel
     ) -> FeasibilityResult {
         let targetTime = targetPaceSecPerKm * (goalDistanceMeters / 1000)
 
@@ -206,7 +205,7 @@ struct FeasibilityChecker {
             weeksAvailable: weeksAvailable,
             experienceLevel: experienceLevel,
             isReturningAfterGap: false,
-            easyPaceSecPerKm: nil
+            easyPaceSecPerKm: nil as Double?
         )
 
         return check(input: input)

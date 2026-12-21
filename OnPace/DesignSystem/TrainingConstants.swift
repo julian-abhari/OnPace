@@ -12,7 +12,7 @@ import Foundation
 enum TrainingConstants {
     
     // MARK: Pace Zone Multipliers (from threshold pace T)
-    
+
     enum PaceZone {
         /// Easy / Long: T × 1.15 – 1.30 (shown as "no faster than…")
         static let easyMinMultiplier: Double = 1.15
@@ -40,6 +40,11 @@ enum TrainingConstants {
         
         /// Estimate T from easy pace (fallback when no race/time trial data)
         static let easyPaceToThresholdMultiplier: Double = 1.18
+        
+        /// Estimate T from race distances (per spec §3)
+        static let thresholdFrom10KMultiplier: Double = 1.02
+        static let thresholdFrom5KMultiplier: Double = 1.06
+        static let thresholdFromHalfMultiplier: Double = 0.96
     }
     
     // MARK: Riegel Projection Constants
@@ -56,7 +61,7 @@ enum TrainingConstants {
         static let experienceGainFactor: Double = 0.5
         
         /// Add +1% if returning after gap (fitness temporarily below baseline)
-        static let returningRunnerPenalty: Double = 0.01
+        static let returningRunnerBonus: Double = 0.01
         
         /// Feasibility thresholds (r = Tpred / (Ttarget × (1 + gain)))
         static let feasibilityRealisticMax: Double = 1.0
