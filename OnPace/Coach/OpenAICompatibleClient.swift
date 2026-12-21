@@ -331,7 +331,7 @@ final class OpenAICompatibleClient: LLMClient {
                 // Downgrade to json_object and retry
                 currentJSONMode = .jsonObject
                 return try await callStructuredTask(context: context, taskName: taskName, responseType: responseType)
-            } catch {
+            } catch let error as LLMError {
                 throw error
             }
         case .jsonObject:
@@ -341,7 +341,7 @@ final class OpenAICompatibleClient: LLMClient {
                 // Downgrade to prompt-only and retry
                 currentJSONMode = .promptOnly
                 return try await callStructuredTask(context: context, taskName: taskName, responseType: responseType)
-            } catch {
+            } catch let error as LLMError {
                 throw error
             }
         case .promptOnly:
@@ -528,6 +528,8 @@ final class OpenAICompatibleClient: LLMClient {
             
         } catch is TimeoutError {
             throw LLMError.timeout("Request timed out")
+        } catch let error as LLMError {
+            throw error
         } catch {
             throw LLMError.networkError(error.localizedDescription)
         }
@@ -535,7 +537,7 @@ final class OpenAICompatibleClient: LLMClient {
     
     // MARK: - Request Building
     
-    private func buildChatRequest(
+    func buildChatRequest(
         messages: [ChatMessage],
         modelName: String,
         stream: Bool,
@@ -608,29 +610,6 @@ final class OpenAICompatibleClient: LLMClient {
     
     private func messagesToDict(_ messages: [ChatMessage]) -> [[String: Any]] {
         messages.map { ["role": $0.role.rawValue, "content": $0.content] }
-    }
-    
-    // MARK: - Timeout Helper
-    
-    private func withTimeout<T>(seconds: TimeInterval, operation: @escaping () async throws -> T) async throws -> T {
-        try await withThrowingTaskGroup(of: T.self) { group in
-            group.addTask {
-                try await operation()
-            }
-            
-            group.addTask {
-                try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                throw TimeoutError()
-            }
-            
-            defer { group.cancelAll() }
-            
-            guard let result = try await group.next() else {
-                throw LLMError.networkError("Unexpected group completion")
-            }
-            
-            return result
-        }
     }
 }
 
