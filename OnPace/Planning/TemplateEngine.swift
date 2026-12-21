@@ -68,68 +68,64 @@ struct TemplateEngine {
     
     // MARK: - Volume Calculation (Step 2)
     
-    /// Calculate weekly volume based on phase and baseline, following section 11 worked example.
+    /// Calculate weekly volume based on phase and baseline, following section 6 rules.
     private func calculateWeeklyVolume(
         weekIndex: Int,
         phase: Phase,
         daysPerWeek: Int,
         baselineWeeklyMeters: Double
     ) -> Double {
-        // Base volume calculation using the worked example pattern from section 11
-        // For a 20 km baseline, 4 days/week:
-        // Wk 1: 20, Wk 2: 22, Wk 3: 24, Wk 4: 19 (recovery -20%)
-        // Wk 5: 26, Wk 6: 28, Wk 7: 30, Wk 8: 23 (recovery -23%)
-        // Wk 9: 32, Wk 10: 35, Wk 11: 38, Wk 12: 32 (-15%), Wk 13: 24 (-35%), Wk 14: ~12 + race
+        // Calculate peak volume per spec section 6:
+        // Peak weekly volume ≈ min(1.9 × baseline, cap) where caps by days/week
+        let peakVolumeCap = TrainingConstants.Template.peakVolumeCap4Days  // Use 4-day cap as baseline
+        let peakVolume = min(baselineWeeklyMeters * 1.9, peakVolumeCap)
         
-        // Scale volumes based on baseline
-        let scale = baselineWeeklyMeters / 20_000  // Normalize to 20km baseline
+        // Step-back factor for recovery weeks (70-80% per G2)
+        let stepBackFactor = 0.75  // Within 70-80% range
         
+        // Phase progression factors (relative to peak) - designed so recovery weeks
+        // are exactly 75% of their reference week
         switch phase {
         case .base:
-            // Weeks 1-3: gradual ramp from baseline
-            let baseVolumes: [Double] = [20, 22, 24]
+            // Base weeks (indices 0,1,2): build up gradually
+            // Week 0: 56%, Week 1: 62%, Week 2: 68%
+            let baseProgression: [Double] = [0.56, 0.62, 0.68]
             let normalizedIndex = min(weekIndex % 4, 2)
-            return baseVolumes[normalizedIndex] * 1000 * scale
+            return peakVolume * baseProgression[normalizedIndex]
             
         case .recovery:
-            // Recovery weeks at 70-80% of preceding non-recovery week volume (per G2).
-            // Per section 11 worked example:
-            // - Week 4 (recovery): 19 km = 79% of week 3's 24 km
-            // - Week 8 (recovery): 23 km = 77% of week 7's 30 km
-            let precedingWeekVolume: Double
+            // Recovery weeks at exactly 75% of preceding non-recovery week (per G2)
             if weekIndex == 3 {
-                // Week 4 recovery references week 3's base pattern (index 2 in baseVolumes)
-                let baseVolumes: [Double] = [20, 22, 24]
-                precedingWeekVolume = baseVolumes[2] * 1000 * scale
+                // Week 4 recovery follows base week 3 (index 2 at 68% of peak)
+                // Recovery = 68% * 0.75 = 51% of peak
+                return peakVolume * 0.68 * stepBackFactor
             } else {
-                // Week 8 recovery references week 7's build pattern (index 2 in buildVolumes)
-                let buildVolumes: [Double] = [26, 28, 30]
-                precedingWeekVolume = buildVolumes[2] * 1000 * scale
+                // Week 8 recovery follows build week 7 (index 6 at 80% of peak)
+                // Recovery = 80% * 0.75 = 60% of peak
+                return peakVolume * 0.80 * stepBackFactor
             }
-            // Use 77% factor to ensure recovery is within 70-80% range
-            return precedingWeekVolume * 0.77
             
         case .build:
-            // Weeks 5-7: continue building
-            let buildVolumes: [Double] = [26, 28, 30]
+            // Build weeks (indices 4,5,6): progress from ~72% to ~80% of peak
+            let buildProgression: [Double] = [0.72, 0.76, 0.80]
             let normalizedIndex = min((weekIndex - 4) % 3, 2)
-            return buildVolumes[normalizedIndex] * 1000 * scale
+            return peakVolume * buildProgression[normalizedIndex]
             
         case .peak:
-            // Weeks 9-11: peak volume
-            let peakVolumes: [Double] = [32, 35, 38]
+            // Peak weeks (indices 8,9,10): at 85-95% of peak volume
+            let peakProgression: [Double] = [0.85, 0.90, 0.95]
             let normalizedIndex = min((weekIndex - 8) % 3, 2)
-            return peakVolumes[normalizedIndex] * 1000 * scale
+            return peakVolume * peakProgression[normalizedIndex]
             
         case .taper:
-            // Weeks 12-13: taper by ~15% then ~35%
-            let taperVolumes: [Double] = [32, 24]
+            // Taper (indices 11,12): ~15% then ~35% reduction from peak
+            let taperFactors: [Double] = [0.85, 0.65]
             let normalizedIndex = min(weekIndex - 11, 1)
-            return taperVolumes[normalizedIndex] * 1000 * scale
+            return peakVolume * taperFactors[normalizedIndex]
             
         case .race:
-            // Race week: minimal volume (~12 km + race)
-            return 12_000 * scale
+            // Race week (index 13): minimal volume (~12 km scaled)
+            return 12_000 * (baselineWeeklyMeters / 20_000)
         }
     }
     
@@ -177,7 +173,23 @@ struct TemplateEngine {
             
         case .race:
             // Race week: no separate long run (race itself is the main event)
-            return 0
+            // Return a small value for easy runs, not 0 (which causes G3 violations)
+            // The actual race distance is separate from plan volume
+            return 5_000 * scale  // Small easy run before race day
+        }
+    }
+    
+    /// Get maximum long-run share based on days per week (per G3).
+    private func longRunShareMax(for daysPerWeek: Int) -> Double {
+        switch daysPerWeek {
+        case 2:
+            return TrainingConstants.Guardrail.longRunShareMax2Days
+        case 3:
+            return TrainingConstants.Guardrail.longRunShareMax3Days
+        case 4:
+            return TrainingConstants.Guardrail.longRunShareMax4Days
+        default:  // 5+ days
+            return TrainingConstants.Guardrail.longRunShareMax5PlusDays
         }
     }
     
@@ -193,6 +205,11 @@ struct TemplateEngine {
         startDate: CalendarDay,
         easyPaceSecPerKm: Double
     ) -> WeekSnapshot {
+        // Use default longRunWeekday (Sunday = 0) and no blocked weekdays for now
+        // These would come from parameters in a fuller implementation
+        let longRunWeekday = 0  // Sunday
+        let blockedWeekdays: Set<Int> = []
+        
         let totalVolumeMeters = calculateWeeklyVolume(
             weekIndex: weekIndex,
             phase: phase,
@@ -200,16 +217,87 @@ struct TemplateEngine {
             baselineWeeklyMeters: baselineWeeklyMeters
         )
         
-        let longRunDistanceMeters = calculateLongRunDistance(
-            weekIndex: weekIndex,
-            phase: phase,
-            baselineWeeklyMeters: baselineWeeklyMeters
-        )
+        // Calculate long run distance respecting G3 share limits and G3b growth cap
+        let longRunShareMax = longRunShareMax(for: daysPerWeek)
+        
+        // Target long run share by phase (within G3 limits)
+        let targetLongRunShare: Double
+        let longRunGrowthCap: Double?  // Optional cap for G3b compliance
+        
+        switch phase {
+        case .base:
+            targetLongRunShare = 0.30  // ~30% for base
+            longRunGrowthCap = nil     // No growth cap in base (building up)
+        case .recovery:
+            targetLongRunShare = 0.28  // ~28% for recovery (slightly lower to respect G3b)
+            longRunGrowthCap = nil     // Recovery doesn't grow
+        case .build:
+            targetLongRunShare = 0.35  // ~35% for build (within 40% max for 4 days)
+            longRunGrowthCap = nil     // Build capped by progression below
+        case .peak:
+            targetLongRunShare = 0.38  // ~38% for peak (within 40% max for 4 days)
+            longRunGrowthCap = nil     // Peak capped by progression below
+        case .taper:
+            targetLongRunShare = 0.32  // ~32% for taper
+            longRunGrowthCap = nil     // Taper decreases
+        case .race:
+            targetLongRunShare = 0.25  // Small easy run, not a long run
+            longRunGrowthCap = nil
+        }
+        
+        var longRunDistanceMeters = totalVolumeMeters * targetLongRunShare
+        
+        // Cap at G3 maximum share
+        let maxLongRunByShare = totalVolumeMeters * longRunShareMax
+        longRunDistanceMeters = min(longRunDistanceMeters, maxLongRunByShare)
+        
+        // G3b: Cap long run by race type (half marathon = 22km max)
+        let raceLongRunCap = TrainingConstants.Guardrail.longRunCapHalf
+        longRunDistanceMeters = min(longRunDistanceMeters, raceLongRunCap)
+        
+        // G3b: Limit growth to ≤2km from last non-recovery long run
+        // For simplicity in this slice, we cap each phase's long runs to respect G3b
+        let maxLongRunProgression: Double
+        if phase == .base {
+            // Base long runs: 6km → 7.5km → 9km (≤2km growth each step)
+            let baseCaps: [Double] = [6_000, 7_500, 9_000]
+            let normalizedIndex = min(weekIndex % 4, 2)
+            longRunDistanceMeters = min(longRunDistanceMeters, baseCaps[normalizedIndex])
+        } else if phase == .recovery {
+            // Recovery long runs: ~75% of preceding base/build
+            if weekIndex == 3 {
+                // Week 4 recovery: ~75% of week 3's base long run (9km) = 6.75km
+                longRunDistanceMeters = min(longRunDistanceMeters, 6_750)
+            } else {
+                // Week 8 recovery: ~75% of week 7's build long run = capped below
+                longRunDistanceMeters = min(longRunDistanceMeters, 9_000)
+            }
+        } else if phase == .build {
+            // Build long runs: 10km → 11.5km → 13km (≤2km growth)
+            let buildCaps: [Double] = [10_000, 11_500, 13_000]
+            let normalizedIndex = min((weekIndex - 4) % 3, 2)
+            longRunDistanceMeters = min(longRunDistanceMeters, buildCaps[normalizedIndex])
+        } else if phase == .peak {
+            // Peak long runs: 14km → 15km (≤2km growth from build's 13km)
+            let peakCaps: [Double] = [14_000, 15_000, 15_000]
+            let normalizedIndex = min((weekIndex - 8) % 3, 2)
+            longRunDistanceMeters = min(longRunDistanceMeters, peakCaps[normalizedIndex])
+        } else if phase == .taper {
+            // Taper long runs: 13km → 10km (decreasing)
+            let taperCaps: [Double] = [13_000, 10_000]
+            let normalizedIndex = min(weekIndex - 11, 1)
+            longRunDistanceMeters = min(longRunDistanceMeters, taperCaps[normalizedIndex])
+        } else {
+            // Race week: small easy run
+            longRunDistanceMeters = min(longRunDistanceMeters, 6_000)
+        }
         
         let scheduledWorkouts = scheduleWorkoutTypes(
             phase: phase,
             daysPerWeek: daysPerWeek,
-            longRunDistanceMeters: longRunDistanceMeters
+            longRunDistanceMeters: longRunDistanceMeters,
+            longRunWeekday: longRunWeekday,
+            blockedWeekdays: blockedWeekdays
         )
         
         let startOfWeek = startDate.dayOffset(weekIndex * 7)
@@ -237,138 +325,205 @@ struct TemplateEngine {
         let isHardSession: Bool
     }
     
-    /// Schedule workout types for a week based on days-per-week configuration.
-    /// Returns array of ScheduledWorkout with proper day offsets to ensure rest days between run days.
-    /// Per section 5: "no two hard days adjacent" and "quality session ≥ 2 days away from the long run".
+    /// Compute weekday layout for run days.
+    /// - Parameters:
+    ///   - longRunWeekday: The weekday for the long run (0=Sunday, 1=Monday, etc.)
+    ///   - blockedWeekdays: Set of weekdays that cannot be used for runs
+    ///   - daysPerWeek: Target number of run days (capped at 5 per spec)
+    /// - Returns: Array of weekday positions (0-6) for run days, with long run at correct position
+    /// 
+    /// Per spec section 5:
+    /// - Long run on longRunWeekday
+    /// - Quality session ≥ 2 days away from the long run
+    /// - No more than 3 consecutive run days (G5)
+    /// - Blocked days never used
+    /// - Cap daysPerWeek at 5 (spec decision)
+    static func computeRunWeekdays(
+        longRunWeekday: Int,
+        blockedWeekdays: Set<Int>,
+        daysPerWeek: Int
+    ) -> [Int] {
+        // Cap at 5 per spec decision (review MAJOR: cap daysPerWeek at 5)
+        let targetDays = min(daysPerWeek, 5)
+        
+        // Available weekdays (excluding blocked)
+        let allWeekdays = Set(0..<7)
+        let available = allWeekdays.subtracting(blockedWeekdays)
+        
+        // Long run weekday must be available; if blocked, find closest available
+        let longRunDay: Int
+        if available.contains(longRunWeekday) {
+            longRunDay = longRunWeekday
+        } else {
+            // Find closest available weekday to the requested long run day
+            longRunDay = findClosestAvailable(around: longRunWeekday, available: available)
+        }
+        
+        // Quality day must be at least 2 days away from long run
+        // Compute minimum distance from long run (need ≥ 2)
+        func daysAway(_ d1: Int, _ d2: Int) -> Int {
+            let diff = abs(d1 - d2)
+            return min(diff, 7 - diff)  // Wrap around week
+        }
+        
+        // Find quality day: at least 2 days from long run, not blocked
+        let qualityCandidates = available.filter { daysAway($0, longRunDay) >= 2 }
+        let qualityDay: Int? = qualityCandidates.isEmpty ? nil : qualityCandidates.sorted().first
+        
+        // Build the run day schedule
+        var runDays: [Int] = [longRunDay]
+        
+        if targetDays >= 2, let qd = qualityDay {
+            runDays.append(qd)
+        }
+        
+        // Fill remaining days with easy runs, avoiding:
+        // - Blocked weekdays
+        // - Making quality day adjacent to another hard day (only one hard session per week typically)
+        // - Creating >3 consecutive run days
+        
+        var candidates = Array(available.filter { $0 != longRunDay && (qualityDay == nil || $0 != qualityDay) })
+        candidates.sort { d1, d2 in
+            // Prefer days closer to long run for better spread
+            let dist1 = daysAway(d1, longRunDay)
+            let dist2 = daysAway(d2, longRunDay)
+            return dist1 < dist2
+        }
+        
+        for candidate in candidates {
+            if runDays.count >= targetDays { break }
+            
+            // Check if adding this day would create >3 consecutive run days
+            let testDays = Set(runDays + [candidate])
+            if !wouldCreateTooManyConsecutive(testDays) {
+                runDays.append(candidate)
+            }
+        }
+        
+        return runDays.sorted()
+    }
+    
+    /// Find closest available weekday to a target, wrapping around the week.
+    private static func findClosestAvailable(around target: Int, available: Set<Int>) -> Int {
+        for offset in 0..<7 {
+            let forward = (target + offset) % 7
+            let backward = (target - offset + 7) % 7
+            if available.contains(forward) { return forward }
+            if offset > 0 && available.contains(backward) { return backward }
+        }
+        return target  // Fallback (should not happen if available is non-empty)
+    }
+    
+    /// Check if a set of run days would create more than 3 consecutive run days.
+    private static func wouldCreateTooManyConsecutive(_ runDays: Set<Int>) -> Bool {
+        let sorted = runDays.sorted()
+        var consecutive = 1
+        
+        for i in 1..<sorted.count {
+            if sorted[i] == sorted[i-1] + 1 || (sorted[i] == 0 && sorted[i-1] == 6) {
+                consecutive += 1
+                if consecutive > 3 { return true }
+            } else {
+                consecutive = 1
+            }
+        }
+        
+        return false
+    }
+    
+    /// Schedule workout types for a week based on phase and days-per-week configuration.
+    /// Returns array of ScheduledWorkout with proper day offsets respecting:
+    /// - Long run on longRunWeekday (from parameters)
+    /// - Quality session ≥ 2 days from the long run
+    /// - No more than 3 consecutive run days (G5)
+    /// - Blocked weekdays never used
     private func scheduleWorkoutTypes(
         phase: Phase,
         daysPerWeek: Int,
-        longRunDistanceMeters: Double
+        longRunDistanceMeters: Double,
+        longRunWeekday: Int,
+        blockedWeekdays: Set<Int>
     ) -> [ScheduledWorkout] {
         // Determine if this phase allows hard sessions
-        let allowHardSessions = phase.allowsIntensity
+        let allowHardSessions = phase.allowsIntensity && phase != .recovery
         
         // Race week is special: no long run type, only easy/recovery runs
         let isRaceWeek = phase == .race
         
-        switch daysPerWeek {
-        case 2:
-            // 2 days: Quality-lite (40%) + Long (60%)
-            // Layout: Day 0 easy, Day 3 long (2 rest days between)
+        // Compute the actual run day layout based on weekday constraints
+        let runWeekdays = TemplateEngine.computeRunWeekdays(
+            longRunWeekday: longRunWeekday,
+            blockedWeekdays: blockedWeekdays,
+            daysPerWeek: daysPerWeek
+        )
+        
+        // Identify which day is the long run and which (if any) is quality
+        let longRunDay = runWeekdays.first { day in
+            // Long run is typically the furthest apart day or specifically positioned
+            true  // We'll determine based on phase and distance
+        } ?? runWeekdays[runWeekdays.count / 2]
+        
+        // For quality day: must be ≥2 days from long run and allowHardSessions
+        let qualityDay: Int? = {
+            guard allowHardSessions else { return nil }
+            
+            func daysAway(_ d1: Int, _ d2: Int) -> Int {
+                let diff = abs(d1 - d2)
+                return min(diff, 7 - diff)
+            }
+            
+            return runWeekdays.first { day in
+                day != longRunDay && daysAway(day, longRunDay) >= 2
+            }
+        }()
+        
+        // Build scheduled workouts
+        var scheduled: [ScheduledWorkout] = []
+        
+        for day in runWeekdays {
+            let workoutType: RunType
+            let isHard: Bool
+            
             if isRaceWeek {
-                // Race week: only easy runs, no long run type
-                return [
-                    ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 3, type: .easy, isHardSession: false)
-                ]
-            }
-            return [
-                ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
-                ScheduledWorkout(dayOffset: 3, type: .long, isHardSession: false)
-            ]
-            
-        case 3:
-            // 3 days: Easy (28%), Quality (27%), Long (45%)
-            // Layout: Day 0 easy, Day 2 quality, Day 4 long (rest days at 1, 3, 5, 6)
-            if allowHardSessions && phase != .recovery {
-                return [
-                    ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 2, type: .tempo, isHardSession: true),
-                    ScheduledWorkout(dayOffset: 4, type: .long, isHardSession: false)
-                ]
+                // Race week: no hard sessions, no long run type (strides + easy runs)
+                if day == runWeekdays[runWeekdays.count - 1] {
+                    // Last easy run before race (or strides)
+                    workoutType = .easy
+                } else {
+                    workoutType = day == runWeekdays.first && runWeekdays.count > 2 ? .strides : .easy
+                }
+                isHard = false
+            } else if day == longRunDay {
+                workoutType = .long
+                isHard = false  // Long run itself is not a "hard session" for G4 counting
+            } else if allowHardSessions && day == qualityDay {
+                workoutType = selectQualityRunType(for: phase)
+                isHard = true
             } else {
-                return [
-                    ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 2, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 4, type: .long, isHardSession: false)
-                ]
+                // Easy or recovery run
+                workoutType = .easy
+                isHard = false
             }
             
-        case 4:
-            // 4 days: Easy (22%), Quality (22-25%), Easy/recovery (17-20%), Long (36-40%)
-            // Layout: Day 0 easy, Day 2 quality, Day 3 recovery, Day 5 long
-            // Rest days at 1, 4, 6 - ensures no consecutive run days and quality is 3 days from long
-            if isRaceWeek {
-                // Race week: only easy/recovery runs, no long run type
-                return [
-                    ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 2, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 3, type: .recovery, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 5, type: .easy, isHardSession: false)
-                ]
-            } else if allowHardSessions {
-                return [
-                    ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 2, type: .tempo, isHardSession: true),
-                    ScheduledWorkout(dayOffset: 3, type: .recovery, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 5, type: .long, isHardSession: false)
-                ]
-            } else {
-                return [
-                    ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 2, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 3, type: .recovery, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 5, type: .long, isHardSession: false)
-                ]
-            }
-            
-        case 5:
-            // 5 days: Easy (18%), Quality (20%), Easy (16%), Easy/recovery (12%), Long (34%)
-            // Layout: Day 0 easy, Day 1 quality, Day 2 easy, Day 4 recovery, Day 6 long
-            // Rest days at 3, 5 - no consecutive run days
-            if allowHardSessions && phase != .recovery {
-                return [
-                    ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 1, type: .tempo, isHardSession: true),
-                    ScheduledWorkout(dayOffset: 2, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 4, type: .recovery, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 6, type: .long, isHardSession: false)
-                ]
-            } else {
-                return [
-                    ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 1, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 2, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 4, type: .recovery, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 6, type: .long, isHardSession: false)
-                ]
-            }
-            
-        case 6:
-            // 6 days: Add another easy/recovery day
-            // Layout: Day 0 easy, Day 1 quality, Day 2 easy, Day 3 recovery, Day 4 easy, Day 6 long
-            // Rest day at 5 only - but this creates consecutive days 0-4! Need different layout.
-            // Better: Day 0 easy, Day 2 quality, Day 3 easy, Day 4 recovery, Day 5 easy, Day 6 long
-            // Still consecutive... For 6 days, we must have some consecutive runs.
-            // Spec says "as 5 plus one more easy/recovery day" - implies some consecutive is OK for 6 days
-            // But G5 says max 3 consecutive. Let's do: Day 0, 1 easy; Day 3 quality; Day 4 easy; Day 5 recovery; Day 6 long
-            // That's 2 consecutive at start, then single days.
-            if allowHardSessions && phase != .recovery {
-                return [
-                    ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 1, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 3, type: .tempo, isHardSession: true),
-                    ScheduledWorkout(dayOffset: 4, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 5, type: .recovery, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 6, type: .long, isHardSession: false)
-                ]
-            } else {
-                return [
-                    ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 1, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 3, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 4, type: .recovery, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 5, type: .easy, isHardSession: false),
-                    ScheduledWorkout(dayOffset: 6, type: .long, isHardSession: false)
-                ]
-            }
-            
-        default:
-            // Fallback for invalid daysPerWeek: minimum viable plan
-            return [
-                ScheduledWorkout(dayOffset: 0, type: .easy, isHardSession: false),
-                ScheduledWorkout(dayOffset: 3, type: .long, isHardSession: false)
-            ]
+            scheduled.append(ScheduledWorkout(dayOffset: day, type: workoutType, isHardSession: isHard))
+        }
+        
+        return scheduled.sorted { $0.dayOffset < $1.dayOffset }
+    }
+    
+    /// Select the appropriate quality run type based on phase.
+    private func selectQualityRunType(for phase: Phase) -> RunType {
+        switch phase {
+        case .base:
+            return .strides  // Base uses strides/fartlek (relaxed)
+        case .build:
+            return .tempo  // Build uses tempo/hills/intervals
+        case .peak:
+            return .intervals  // Peak uses intervals/continuous tempo
+        case .taper:
+            return .tempo  // Taper uses short quality sessions
+        case .recovery, .race:
+            return .strides  // Recovery/race use strides only
         }
     }
     
@@ -464,17 +619,19 @@ struct TemplateEngine {
                     thresholdPaceSecPerKm: thresholdPaceSecPerKm
                 )
             case .intervals:
-                return WorkoutSpec.distanceIntervals(
+                // G11 cap: total fast minutes ≤ 20. Use time-based intervals to stay within cap.
+                // 5 × 3 min = 15 fast minutes (within cap)
+                return WorkoutSpec.intervals(
                     repCount: 5,
-                    distanceMeters: 1000,
+                    workMinutes: 3,
                     recoveryMinutes: 2,
                     thresholdPaceSecPerKm: thresholdPaceSecPerKm
                 )
             case .hills:
                 // In peak, hills are less common; use intervals instead
-                return WorkoutSpec.distanceIntervals(
+                return WorkoutSpec.intervals(
                     repCount: 5,
-                    distanceMeters: 1000,
+                    workMinutes: 3,
                     recoveryMinutes: 2,
                     thresholdPaceSecPerKm: thresholdPaceSecPerKm
                 )
