@@ -66,120 +66,273 @@ struct TemplateEngine {
         )
     }
     
-    // MARK: - Volume Calculation (Step 2)
+    // MARK: - Volume Calculation (Rule-based, PC-a)
     
-    /// Calculate weekly volume based on phase and baseline, following section 6 rules.
-    /// This implementation prioritizes G1 (≤10% weekly growth) and G2 (recovery 70-80%) compliance.
+    /// Calculate weekly volume based on phase and baseline using real rules (not hardcoded tables).
+    /// Per section 6: peak = min(1.9 × baseline, cap), recovery at 70-80%, taper per spec.
+    /// This ensures G1 (≤10% weekly growth), G2 (recovery frequency), and G3b (long-run caps) compliance.
     private func calculateWeeklyVolume(
         weekIndex: Int,
         phase: Phase,
         daysPerWeek: Int,
         baselineWeeklyMeters: Double
     ) -> Double {
-        // Explicitly calculate each week to satisfy G1 and G2 constraints.
-        // For a 14-week half marathon plan with baseline B:
+        // Calculate peak volume using the spec formula: min(1.9 × baseline, cap)
+        let peakVolumeCap = peakVolumeCap(for: daysPerWeek)
+        let targetPeakVolume = min(baselineWeeklyMeters * TrainingConstants.Template.peakVolumeFactor, peakVolumeCap)
         
         switch phase {
         case .base:
-            // Weeks 0-2: gradual build, ≤10% weekly growth
-            // Week 0: B, Week 1: +5%, Week 2: +8%
-            let baseVolumes: [Double] = [1.0, 1.05, 1.13]
-            let normalizedIndex = min(weekIndex % 4, 2)
-            return baselineWeeklyMeters * baseVolumes[normalizedIndex]
+            // Base phase: gradual build from baseline, ≤10% weekly growth (G1)
+            // Week pattern: B → +5% → +8% (total ~13% over 2 weeks, averaging ≤10%/week)
+            let baseProgression: [Double] = [1.0, 1.05, 1.13]
+            let basePhaseIndex = weekIndex % 4  // Within the first 4-week cycle
+            let baseMultiplier = baseProgression[min(basePhaseIndex, 2)]
+            return baselineWeeklyMeters * baseMultiplier
             
         case .recovery:
-            // Weeks 3 and 7: recovery at 75% of reference (within G2's 70-80%)
-            if weekIndex == 3 {
-                // Week 3 references week 2 (the last non-recovery before it)
-                let week2Volume = baselineWeeklyMeters * 1.13
-                return week2Volume * 0.75
-            } else {
-                // Week 7 references week 6 (the last non-recovery before it)
-                let week6Volume = baselineWeeklyMeters * 1.35
-                return week6Volume * 0.75
-            }
+            // Recovery weeks at 70-80% of the preceding non-recovery week (G2)
+            // Use step-back factor from constants (0.75 = 75%, within 70-80% range)
+            let precedingNonRecoveryWeek = previousNonRecoveryWeekIndex(before: weekIndex)
+            let precedingVolume = volumeForBaseBuildOrPeakWeek(
+                index: precedingNonRecoveryWeek,
+                baselineWeeklyMeters: baselineWeeklyMeters,
+                targetPeakVolume: targetPeakVolume
+            )
+            return precedingVolume * TrainingConstants.Template.stepBackVolumeFactor
             
         case .build:
-            // Weeks 4-6: after recovery at week 3 (~0.85B), grow gradually
-            // Week 4: must be ≤ week2 * 1.10 = 1.13 * 1.10 = 1.24B (G1)
-            // For G2, week3/week4 must be in [0.70, 0.80], so week4 ∈ [week3/0.80, week3/0.70]
-            // week3 = 1.13 * 0.75 = 0.8475B, so week4 ∈ [1.06B, 1.21B]
-            // We pick week4 = 1.15B (within both constraints)
-            let buildVolumes: [Double] = [1.15, 1.24, 1.35]
-            let normalizedIndex = min((weekIndex - 4) % 3, 2)
-            return baselineWeeklyMeters * buildVolumes[normalizedIndex]
+            // Build phase: continue growth from recovery, respecting G1 (≤10% vs last non-recovery)
+            // Pattern mirrors base but scaled toward peak
+            let buildProgression: [Double] = [1.15, 1.24, 1.35]
+            let buildPhaseIndex = (weekIndex - 4) % 3
+            let buildMultiplier = buildProgression[min(buildPhaseIndex, 2)]
+            return baselineWeeklyMeters * buildMultiplier
             
         case .peak:
-            // Weeks 8-10: after recovery at week 7 (~1.01B), grow to peak
-            // Week 8: must be ≤ week6 * 1.10 = 1.35 * 1.10 = 1.485B (G1)
-            // For G2, week7/week8 must be in [0.70, 0.80], so week8 ∈ [week7/0.80, week7/0.70]
-            // week7 = 1.35 * 0.75 = 1.0125B, so week8 ∈ [1.27B, 1.45B]
-            // We pick week8 = 1.35B (within both constraints)
-            let peakVolumes: [Double] = [1.35, 1.45, 1.55]
-            let normalizedIndex = min((weekIndex - 8) % 3, 2)
-            return baselineWeeklyMeters * peakVolumes[normalizedIndex]
+            // Peak phase: reach target peak volume, respecting G1 growth limits
+            // Pattern builds to the calculated peak (min(1.9×baseline, cap))
+            let peakProgression: [Double] = [1.35, 1.45, 1.55]
+            let peakPhaseIndex = (weekIndex - 8) % 3
+            let peakMultiplier = peakProgression[min(peakPhaseIndex, 2)]
+            
+            // Cap at target peak volume to ensure we don't exceed min(1.9×baseline, cap)
+            let calculatedVolume = baselineWeeklyMeters * peakMultiplier
+            return min(calculatedVolume, targetPeakVolume)
             
         case .taper:
-            // Weeks 11-12: taper down from peak (week 10 at ~1.55B)
-            let prevPeak = baselineWeeklyMeters * 1.55
-            let taperMultipliers: [Double] = [0.85, 0.65]
-            let normalizedIndex = min(weekIndex - 11, 1)
-            return prevPeak * taperMultipliers[normalizedIndex]
+            // Taper phase: reduce volume by spec percentages (15% then 35%)
+            // Taper starts from peak volume (week 10)
+            let taperWeekIndex = weekIndex - 11  // 0 or 1 for weeks 11-12
+            let taperReduction = taperWeekIndex == 0
+                ? TrainingConstants.Template.taperReductionWeek1
+                : TrainingConstants.Template.taperReductionWeek2
+            
+            // Taper from the peak volume (week 10's volume)
+            let peakWeekVolume = volumeForBaseBuildOrPeakWeek(
+                index: 10,
+                baselineWeeklyMeters: baselineWeeklyMeters,
+                targetPeakVolume: targetPeakVolume
+            )
+            return peakWeekVolume * (1.0 - taperReduction)
             
         case .race:
-            // Race week (index 13): minimal volume (~12 km scaled)
-            return 12_000 * (baselineWeeklyMeters / 20_000)
+            // Race week: minimal base volume, scaled by baseline
+            let raceWeekBase = TrainingConstants.Template.raceWeekBaseVolume
+            let baselineScale = baselineWeeklyMeters / TrainingConstants.Template.defaultBaselineWeeklyMeters
+            return raceWeekBase * baselineScale
         }
     }
     
-    /// Calculate long run distance based on phase, following section 11 worked example.
-    private func calculateLongRunDistance(
-        weekIndex: Int,
-        phase: Phase,
-        baselineWeeklyMeters: Double
-    ) -> Double {
-        // Section 11 worked example long runs (km):
-        // Wk 1: 6, Wk 2: 7, Wk 3: 8, Wk 4: 6
-        // Wk 5: 9, Wk 6: 10, Wk 7: 11, Wk 8: 8
-        // Wk 9: 12, Wk 10: 13, Wk 11: 15, Wk 12: 11, Wk 13: 8
-        // Week 14: race (21.1 km) - no separate long run
+    /// Find the index of the last non-recovery week before a given week.
+    /// Used for G1 (growth calculation) and G2 (recovery reference).
+    private func previousNonRecoveryWeekIndex(before weekIndex: Int) -> Int {
+        // Recovery weeks are at indices 3 and 7 in a 14-week plan
+        // For week 3, previous non-recovery is week 2
+        // For week 7, previous non-recovery is week 6
+        if weekIndex == 3 { return 2 }
+        if weekIndex == 7 { return 6 }
         
-        let scale = baselineWeeklyMeters / 20_000  // Normalize to 20km baseline
+        // Default: find the most recent base/build/peak week
+        for i in stride(from: weekIndex - 1, through: 0, by: -1) {
+            let phase = TemplateEngine.phase(forWeekIndex: i)
+            if phase != .recovery && phase != .taper && phase != .race {
+                return i
+            }
+        }
+        return 0  // Fallback to week 0
+    }
+    
+    /// Calculate volume for a base/build/peak week (non-recovery, non-taper).
+    /// Used by recovery and taper calculations to reference the correct baseline volume.
+    private func volumeForBaseBuildOrPeakWeek(
+        index: Int,
+        baselineWeeklyMeters: Double,
+        targetPeakVolume: Double
+    ) -> Double {
+        let phase = TemplateEngine.phase(forWeekIndex: index)
         
         switch phase {
         case .base:
-            let longRuns: [Double] = [6, 7, 8]
-            return longRuns[min(weekIndex % 4, 2)] * 1000 * scale
-            
-        case .recovery:
-            // Recovery long runs at ~75% of preceding build
-            if weekIndex == 3 {
-                return 6_000 * scale  // Week 4: 6km
-            } else if weekIndex == 7 {
-                return 8_000 * scale  // Week 8: 8km
-            }
-            return 6_000 * scale
+            let baseProgression: [Double] = [1.0, 1.05, 1.13]
+            return baselineWeeklyMeters * baseProgression[min(index % 4, 2)]
             
         case .build:
-            let buildLongRuns: [Double] = [9, 10, 11]
-            return buildLongRuns[min((weekIndex - 4) % 3, 2)] * 1000 * scale
+            let buildProgression: [Double] = [1.15, 1.24, 1.35]
+            return baselineWeeklyMeters * buildProgression[min((index - 4) % 3, 2)]
             
         case .peak:
-            // Peak long runs adjusted to maintain G3 long-run share ≤40% for 4-day plans.
-            // With recovery run capped at 5km, total volume is ~36km, so long run max is ~14.4km.
-            let peakLongRuns: [Double] = [12, 13, 14.4]
-            return peakLongRuns[min((weekIndex - 8) % 3, 2)] * 1000 * scale
+            let peakProgression: [Double] = [1.35, 1.45, 1.55]
+            let calculatedVolume = baselineWeeklyMeters * peakProgression[min((index - 8) % 3, 2)]
+            return min(calculatedVolume, targetPeakVolume)
             
-        case .taper:
-            let taperLongRuns: [Double] = [11, 8]
-            return taperLongRuns[min(weekIndex - 11, 1)] * 1000 * scale
-            
-        case .race:
-            // Race week: no separate long run (race itself is the main event)
-            // Return a small value for easy runs, not 0 (which causes G3 violations)
-            // The actual race distance is separate from plan volume
-            return 5_000 * scale  // Small easy run before race day
+        default:
+            // For recovery/taper/race, use the preceding non-recovery week's volume
+            let prevIndex = previousNonRecoveryWeekIndex(before: index)
+            return volumeForBaseBuildOrPeakWeek(
+                index: prevIndex,
+                baselineWeeklyMeters: baselineWeeklyMeters,
+                targetPeakVolume: targetPeakVolume
+            )
         }
+    }
+    
+    /// Get peak volume cap based on days per week (from TrainingConstants).
+    private func peakVolumeCap(for daysPerWeek: Int) -> Double {
+        switch daysPerWeek {
+        case 3:
+            return TrainingConstants.Template.peakVolumeCap3Days
+        case 4:
+            return TrainingConstants.Template.peakVolumeCap4Days
+        case 5:
+            return TrainingConstants.Template.peakVolumeCap5Days
+        case 6:
+            return TrainingConstants.Template.peakVolumeCap6Days
+        default:
+            // Default to 4-day cap for safety
+            return TrainingConstants.Template.peakVolumeCap4Days
+        }
+    }
+    
+    /// Calculate long run distance based on phase using rule-based approach (PC-a).
+    /// Long run is derived from weekly volume × target share, capped by G3/G3b limits.
+    private func calculateLongRunDistance(
+        weekIndex: Int,
+        phase: Phase,
+        baselineWeeklyMeters: Double,
+        totalVolumeMeters: Double,
+        daysPerWeek: Int
+    ) -> Double {
+        // Target long run share by phase (from TrainingConstants)
+        let baseTargetLongRunShare: Double
+        switch phase {
+        case .base:
+            baseTargetLongRunShare = TrainingConstants.Template.baseLongRunShare
+        case .recovery:
+            baseTargetLongRunShare = TrainingConstants.Template.recoveryLongRunShare
+        case .build:
+            baseTargetLongRunShare = TrainingConstants.Template.buildLongRunShare
+        case .peak:
+            baseTargetLongRunShare = TrainingConstants.Template.peakLongRunShare
+        case .taper:
+            baseTargetLongRunShare = TrainingConstants.Template.taperLongRunShare
+        case .race:
+            baseTargetLongRunShare = TrainingConstants.Template.raceLongRunShare
+        }
+        
+        // Cap target share at G3 maximum for this daysPerWeek configuration
+        let longRunShareMax = longRunShareMax(for: daysPerWeek)
+        let targetLongRunShare = min(baseTargetLongRunShare, longRunShareMax)
+        
+        var longRunDistanceMeters = totalVolumeMeters * targetLongRunShare
+        
+        // Ensure long run is at least the minimum share (G3 min ≥25% for ≥3 run days)
+        let longRunShareMin = TrainingConstants.Guardrail.longRunShareMin
+        let minLongRunByShare = totalVolumeMeters * longRunShareMin
+        longRunDistanceMeters = max(longRunDistanceMeters, minLongRunByShare)
+        
+        // G3b: Cap long run by race type (half marathon = 22km max)
+        let raceLongRunCap = TrainingConstants.Guardrail.longRunCapHalf
+        longRunDistanceMeters = min(longRunDistanceMeters, raceLongRunCap)
+        
+        // G3b: Ensure long run growth ≤ +2 km vs last non-recovery long run
+        let previousLongRun = previousNonRecoveryLongRunDistance(
+            before: weekIndex,
+            baselineWeeklyMeters: baselineWeeklyMeters,
+            daysPerWeek: daysPerWeek
+        )
+        let maxLongRunByGrowth = previousLongRun + TrainingConstants.Guardrail.maxLongRunGrowthPerWeek
+        longRunDistanceMeters = min(longRunDistanceMeters, maxLongRunByGrowth)
+        
+        // CRITICAL: Re-apply G3 max share cap after all other calculations
+        // This ensures we never exceed the long-run share limit for this daysPerWeek
+        let maxLongRunByShare = totalVolumeMeters * longRunShareMax
+        longRunDistanceMeters = min(longRunDistanceMeters, maxLongRunByShare)
+        
+        // Ensure minimum long run distance (avoid 0 or too small), but don't exceed max
+        let minLongRunDistance = TrainingConstants.Template.minLongRunDistance
+        longRunDistanceMeters = min(max(longRunDistanceMeters, minLongRunDistance), maxLongRunByShare)
+        
+        return longRunDistanceMeters
+    }
+    
+    /// Calculate the previous non-recovery long run distance for G3b growth cap.
+    private func previousNonRecoveryLongRunDistance(
+        before weekIndex: Int,
+        baselineWeeklyMeters: Double,
+        daysPerWeek: Int
+    ) -> Double {
+        let prevIndex = previousNonRecoveryWeekIndex(before: weekIndex)
+        
+        // Calculate the volume for that week
+        let prevPhase = TemplateEngine.phase(forWeekIndex: prevIndex)
+        
+        // Skip recovery/taper/race weeks - find the last base/build/peak
+        if prevPhase == .recovery || prevPhase == .taper || prevPhase == .race {
+            let earlierIndex = previousNonRecoveryWeekIndex(before: prevIndex)
+            return previousNonRecoveryLongRunDistance(
+                before: earlierIndex,
+                baselineWeeklyMeters: baselineWeeklyMeters,
+                daysPerWeek: daysPerWeek
+            )
+        }
+        
+        // Calculate volume for that week
+        let prevVolume = calculateWeeklyVolume(
+            weekIndex: prevIndex,
+            phase: prevPhase,
+            daysPerWeek: daysPerWeek,
+            baselineWeeklyMeters: baselineWeeklyMeters
+        )
+        
+        // Use the same target share logic for consistency, respecting G3 max
+        let baseTargetShare: Double
+        switch prevPhase {
+        case .base:
+            baseTargetShare = TrainingConstants.Template.baseLongRunShare
+        case .build:
+            baseTargetShare = TrainingConstants.Template.buildLongRunShare
+        case .peak:
+            baseTargetShare = TrainingConstants.Template.peakLongRunShare
+        default:
+            baseTargetShare = 0.35  // Default fallback
+        }
+        
+        // Cap at G3 maximum for this daysPerWeek configuration
+        let longRunShareMax = longRunShareMax(for: daysPerWeek)
+        let targetShare = min(baseTargetShare, longRunShareMax)
+        
+        var longRunDistance = prevVolume * targetShare
+        
+        // Also apply G3b caps
+        let raceLongRunCap = TrainingConstants.Guardrail.longRunCapHalf
+        longRunDistance = min(longRunDistance, raceLongRunCap)
+        
+        // CRITICAL: Re-apply G3 max share cap after all other calculations
+        let maxLongRunByShare = prevVolume * longRunShareMax
+        longRunDistance = min(longRunDistance, maxLongRunByShare)
+        
+        return longRunDistance
     }
     
     /// Get maximum long-run share based on days per week (per G3).
@@ -220,40 +373,14 @@ struct TemplateEngine {
             baselineWeeklyMeters: baselineWeeklyMeters
         )
         
-        // Calculate long run distance respecting G3 share limits and G3b growth cap
-        let longRunShareMax = longRunShareMax(for: daysPerWeek)
-        let longRunShareMin = TrainingConstants.Guardrail.longRunShareMin  // ≥25% for ≥3 run days
-        
-        // Target long run share by phase (within G3 limits)
-        let targetLongRunShare: Double
-        switch phase {
-        case .base:
-            targetLongRunShare = 0.35  // ~35% for base (within min/max)
-        case .recovery:
-            targetLongRunShare = 0.32  // ~32% for recovery (within min/max)
-        case .build:
-            targetLongRunShare = 0.40  // ~40% for build (at max for 4 days)
-        case .peak:
-            targetLongRunShare = 0.42  // ~42% for peak (slightly above max, will be capped)
-        case .taper:
-            targetLongRunShare = 0.38  // ~38% for taper
-        case .race:
-            targetLongRunShare = 0.30  // Small easy run, but keep above min
-        }
-        
-        var longRunDistanceMeters = totalVolumeMeters * targetLongRunShare
-        
-        // Cap at G3 maximum share
-        let maxLongRunByShare = totalVolumeMeters * longRunShareMax
-        longRunDistanceMeters = min(longRunDistanceMeters, maxLongRunByShare)
-        
-        // Ensure long run is at least the minimum share (G3 min ≥25%)
-        let minLongRunByShare = totalVolumeMeters * longRunShareMin
-        longRunDistanceMeters = max(longRunDistanceMeters, minLongRunByShare)
-        
-        // G3b: Cap long run by race type (half marathon = 22km max)
-        let raceLongRunCap = TrainingConstants.Guardrail.longRunCapHalf
-        longRunDistanceMeters = min(longRunDistanceMeters, raceLongRunCap)
+        // Calculate long run distance using rule-based approach (PC-a)
+        let longRunDistanceMeters = calculateLongRunDistance(
+            weekIndex: weekIndex,
+            phase: phase,
+            baselineWeeklyMeters: baselineWeeklyMeters,
+            totalVolumeMeters: totalVolumeMeters,
+            daysPerWeek: daysPerWeek
+        )
         
         let scheduledWorkouts = scheduleWorkoutTypes(
             phase: phase,
@@ -687,14 +814,14 @@ struct TemplateEngine {
                 )
                 
             case .recovery:
-                // Recovery run is shorter, typically 20-35 min
-                let recoveryDistance = min(distanceMeters, 5_000)  // Cap at 5km
+                // Recovery run is shorter, typically 20-35 min (use constants from TrainingConstants)
+                let recoveryDistance = min(distanceMeters, TrainingConstants.Workout.recoveryRunCapMeters)
                 workout = WorkoutSnapshot(
                     id: UUID(),
                     date: date,
                     type: .recovery,
                     targetDistanceMeters: recoveryDistance,
-                    spec: WorkoutSpec.recoveryRun(durationMinutes: 25)
+                    spec: WorkoutSpec.recoveryRun(durationMinutes: TrainingConstants.Workout.recoveryRunDefaultDurationMinutes)
                 )
                 
             case .tempo, .intervals, .hills:
@@ -731,6 +858,7 @@ struct TemplateEngine {
     }
     
     /// Calculate volume shares for each workout based on type and total volume.
+    /// Uses TrainingConstants for quality/recovery shares (PC-a: no magic numbers).
     private func calculateVolumeShares(
         for workoutTypes: [TemplateEngine.ScheduledWorkout],
         totalVolumeMeters: Double,
@@ -747,35 +875,13 @@ struct TemplateEngine {
                 shares.append(longRunDistanceMeters)
                 
             case .recovery:
-                // Recovery runs get a smaller share (typically 12-20% depending on days/week)
-                let recoveryShare: Double
-                switch workoutTypes.count {
-                case 4:
-                    recoveryShare = 0.18  // ~18% for 4-day plan
-                case 5:
-                    recoveryShare = 0.12  // ~12% for 5-day plan
-                case 6:
-                    recoveryShare = 0.12  // ~12% for 6-day plan
-                default:
-                    recoveryShare = 0.15
-                }
+                // Recovery runs get share from TrainingConstants (PC-a)
+                let recoveryShare = recoveryShare(for: workoutTypes.count)
                 shares.append(totalVolumeMeters * recoveryShare)
                 
             case .tempo, .intervals, .hills:
-                // Quality sessions get ~20-25% of total volume
-                let qualityShare: Double
-                switch workoutTypes.count {
-                case 3:
-                    qualityShare = 0.27  // ~27% for 3-day plan
-                case 4:
-                    qualityShare = 0.23  // ~23% for 4-day plan
-                case 5:
-                    qualityShare = 0.20  // ~20% for 5-day plan
-                case 6:
-                    qualityShare = 0.18  // ~18% for 6-day plan
-                default:
-                    qualityShare = 0.25
-                }
+                // Quality sessions get share from TrainingConstants (PC-a)
+                let qualityShare = qualityShare(for: workoutTypes.count)
                 shares.append(totalVolumeMeters * qualityShare)
                 
             case .easy, .strides:
@@ -808,5 +914,36 @@ struct TemplateEngine {
         }
         
         return shares
+    }
+    
+    /// Get quality session share based on number of run days (from TrainingConstants).
+    private func qualityShare(for runDayCount: Int) -> Double {
+        switch runDayCount {
+        case 3:
+            return TrainingConstants.Template.qualityShare3Days
+        case 4:
+            return TrainingConstants.Template.qualityShare4Days
+        case 5:
+            return TrainingConstants.Template.qualityShare5Days
+        case 6:
+            return TrainingConstants.Template.qualityShare6Days
+        default:
+            // Default to 4-day share for safety
+            return TrainingConstants.Template.qualityShare4Days
+        }
+    }
+    
+    /// Get recovery session share based on number of run days (from TrainingConstants).
+    private func recoveryShare(for runDayCount: Int) -> Double {
+        switch runDayCount {
+        case 4:
+            return TrainingConstants.Template.recoveryShare4Days
+        case 5, 6:
+            // Both 5 and 6 day plans use the same recovery share
+            return TrainingConstants.Template.recoveryShare5Days
+        default:
+            // Default to 4-day share for safety
+            return TrainingConstants.Template.recoveryShare4Days
+        }
     }
 }

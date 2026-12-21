@@ -104,6 +104,9 @@ enum TrainingConstants {
         static let longRunCapMarathon: Double = 32_000       // ≤ 3h30
         static let maxLongRunGrowthKm: Double = 2_000
         
+        /// G3b: Maximum long run growth per week (meters) - PC-a
+        static let maxLongRunGrowthPerWeek: Double = 2_000
+        
         /// G4: Hard sessions per week
         static let maxHardSessions4PlusDays: Int = 2
         static let maxHardSessions3OrLessDays: Int = 1
@@ -173,8 +176,56 @@ enum TrainingConstants {
         /// Step-back week frequency
         static let stepBackWeekInterval: Int = 4
         
-        /// Step-back volume factor
+        /// Step-back volume factor (recovery week at 70-80% of previous build)
         static let stepBackVolumeFactor: Double = 0.75
+        
+        /// Peak volume factor (peak = min(1.9 × baseline, cap))
+        static let peakVolumeFactor: Double = 1.9
+        
+        /// Taper reduction percentages (per spec section 6)
+        static let taperReductionWeek1: Double = 0.15  // ~15% reduction
+        static let taperReductionWeek2: Double = 0.35  // ~35% reduction
+        
+        /// Race week baseline volume (meters)
+        static let raceWeekBaseVolume: Double = 12_000
+        
+        /// Default baseline weekly meters for scaling
+        static let defaultBaselineWeeklyMeters: Double = 20_000
+        
+        /// Long run growth cap per week (G3b: ≤+2 km)
+        static let maxLongRunGrowthPerWeek: Double = 2_000
+        
+        /// Minimum long run distance (meters)
+        static let minLongRunDistance: Double = 5_000
+        
+        /// Quality session distance share by days/week
+        static let qualityShare3Days: Double = 0.27
+        static let qualityShare4Days: Double = 0.23
+        static let qualityShare5Days: Double = 0.20
+        static let qualityShare6Days: Double = 0.18
+        
+        /// Recovery/easy session share by days/week
+        static let recoveryShare4Days: Double = 0.18
+        static let recoveryShare5Days: Double = 0.12
+        static let recoveryShare6Days: Double = 0.12
+        
+        /// Base phase long run share target (conservative to leave room for G3 caps)
+        static let baseLongRunShare: Double = 0.33
+        
+        /// Build phase long run share target (capped by G3 max per days/week)
+        static let buildLongRunShare: Double = 0.38
+        
+        /// Peak phase long run share target (capped by G3 max per days/week)
+        static let peakLongRunShare: Double = 0.38
+        
+        /// Taper phase long run share target
+        static let taperLongRunShare: Double = 0.36
+        
+        /// Recovery phase long run share target (lowered for 5+ day plans)
+        static let recoveryLongRunShare: Double = 0.30
+        
+        /// Race phase long run share target (small easy run)
+        static let raceLongRunShare: Double = 0.30
     }
     
     // MARK: Phase Patterns
@@ -345,6 +396,111 @@ enum TrainingConstants {
         
         /// Strides added after one easy run per week
         static let stridesPerWeek: Int = 1
+        
+        /// Recovery run maximum distance (meters) - from MAJOR 5
+        static let recoveryRunCapMeters: Double = 5_000
+        
+        /// Recovery run default duration (minutes) - from MAJOR 5
+        static let recoveryRunDefaultDurationMinutes: Int = 25
+        
+        /// Base phase fartlek rep count - from MAJOR 5
+        static let basePhaseFartlekRepCount: Int = 6
+        
+        /// Base phase fartlek rep duration (minutes) - from MAJOR 5
+        static let basePhaseFartlekRepDurationMinutes: Int = 1
+        
+        /// Base phase fartlek recovery (minutes) - from MAJOR 5
+        static let basePhaseFartlekRecoveryMinutes: Int = 1
+        
+        /// Base phase fartlek warmup (minutes) - from MAJOR 5
+        static let basePhaseFartlekWarmupMinutes: Int = 5
+        
+        /// Base phase fartlek cooldown (minutes) - from MAJOR 5
+        static let basePhaseFartlekCooldownMinutes: Int = 5
+        
+        /// Build phase tempo block count - from MAJOR 5
+        static let buildPhaseTempoBlockCount: Int = 2
+        
+        /// Build phase tempo minutes per block - from MAJOR 5
+        static let buildPhaseTempoMinutesPerBlock: Int = 9
+        
+        /// Build phase tempo recovery (minutes) - from MAJOR 5
+        static let buildPhaseTempoRecoveryMinutes: Int = 2
+        
+        /// Build phase tempo warmup (minutes) - from MAJOR 5
+        static let buildPhaseTempoWarmupMinutes: Int = 10
+        
+        /// Build phase tempo cooldown (minutes) - from MAJOR 5
+        static let buildPhaseTempoCooldownMinutes: Int = 10
+        
+        /// Peak phase intervals rep count - from MAJOR 5
+        static let peakPhaseIntervalRepCount: Int = 5
+        
+        /// Peak phase interval work (minutes) - from MAJOR 5
+        static let peakPhaseIntervalWorkMinutes: Int = 3
+        
+        /// Peak phase interval recovery (minutes) - from MAJOR 5
+        static let peakPhaseIntervalRecoveryMinutes: Int = 2
+        
+        /// Taper phase tempo block count - from MAJOR 5
+        static let taperPhaseTempoBlockCount: Int = 2
+        
+        /// Taper phase tempo minutes per block - from MAJOR 5
+        static let taperPhaseTempoMinutesPerBlock: Int = 8
+        
+        /// Taper phase tempo recovery (minutes) - from MAJOR 5
+        static let taperPhaseTempoRecoveryMinutes: Int = 2
+        
+        /// Taper phase tempo warmup (minutes) - from MAJOR 5
+        static let taperPhaseTempoWarmupMinutes: Int = 8
+        
+        /// Taper phase tempo cooldown (minutes) - from MAJOR 5
+        static let taperPhaseTempoCooldownMinutes: Int = 8
+        
+        /// Hill rep duration (seconds) - from MAJOR 5
+        static let hillRepDurationSeconds: Int = 75
+        
+        /// Hill rep count - from MAJOR 5
+        static let hillRepCount: Int = 7
+        
+        /// Hill rep recovery (minutes) - from MAJOR 5
+        static let hillRepRecoveryMinutes: Int = 2
+        
+        /// Hill rep warmup (minutes) - from MAJOR 5
+        static let hillRepWarmupMinutes: Int = 10
+        
+        /// Hill rep cooldown (minutes) - from MAJOR 5
+        static let hillRepCooldownMinutes: Int = 10
+        
+        /// Continuous tempo minutes - from MAJOR 5
+        static let continuousTempoMinutes: Int = 22
+        
+        /// Continuous tempo warmup (minutes) - from MAJOR 5
+        static let continuousTempoWarmupMinutes: Int = 10
+        
+        /// Continuous tempo cooldown (minutes) - from MAJOR 5
+        static let continuousTempoCooldownMinutes: Int = 10
+        
+        /// Taper intervals rep count - from MAJOR 5
+        static let taperPhaseIntervalRepCount: Int = 4
+        
+        /// Taper intervals work (minutes) - from MAJOR 5
+        static let taperPhaseIntervalWorkMinutes: Int = 3
+        
+        /// Taper intervals recovery (minutes) - from MAJOR 5
+        static let taperPhaseIntervalRecoveryMinutes: Int = 2
+        
+        /// Recovery strides rep count - from MAJOR 5
+        static let recoveryStridesRepCount: Int = 4
+        
+        /// Recovery strides easy run minutes - from MAJOR 5
+        static let recoveryStridesEasyRunMinutes: Int = 8
+        
+        /// Race week strides rep count - from MAJOR 5
+        static let raceWeekStridesRepCount: Int = 4
+        
+        /// Race week strides easy run minutes - from MAJOR 5
+        static let raceWeekStridesEasyRunMinutes: Int = 8
     }
     
     // MARK: Experience Levels
