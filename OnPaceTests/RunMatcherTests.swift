@@ -3,6 +3,7 @@
 //  OnPaceTests
 //
 //  Tests for RunMatcher with real assertions including time zones and DST.
+//  Uses fixed CalendarDay dates for deterministic testing (not Date()).
 //
 
 import XCTest
@@ -11,14 +12,19 @@ import XCTest
 @available(iOS 17.0, *)
 final class RunMatcherTests: XCTestCase {
     
+    // Helper for fixed test dates in a time zone
+    private func testDate(_ year: Int, _ month: Int, _ day: Int, timeZone: String) -> Date {
+        CalendarDay(year: year, month: month, day: day, timeZoneIdentifier: timeZone).date
+    }
+    
     // MARK: - Basic Matching Tests
     
     func testRunMatcher_matchesRunToPlannedWorkout() {
         let matcher = RunMatcher()
         let planTimeZone = "America/Chicago"
         
-        // Create a planned workout for today in America/Chicago
-        let planDate = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone).date
+        // Fixed date: March 15, 2024 in America/Chicago
+        let planDate = testDate(2024, 3, 15, timeZone: planTimeZone)
         let plannedWorkouts = [
             PlannedWorkoutView(
                 id: UUID(),
@@ -54,11 +60,11 @@ final class RunMatcherTests: XCTestCase {
         let matcher = RunMatcher()
         let planTimeZone = "America/Chicago"
         
-        // Day D workout
-        let dayD = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone).date
+        // Fixed date: March 15, 2024 (Day D)
+        let dayD = testDate(2024, 3, 15, timeZone: planTimeZone)
         
         // Run at 2:00 AM on day D+1 (within the 03:00 window)
-        let nextDay = Calendar(identifier: .gregorian).date(byAdding: .day, value: 1, to: dayD)!
+        let nextDay = CalendarDay(year: 2024, month: 3, day: 16, timeZoneIdentifier: planTimeZone).date
         let lateNightRun = nextDay.addingTimeInterval(2 * 3600)  // 2 AM
         
         let plannedWorkouts = [
@@ -93,7 +99,8 @@ final class RunMatcherTests: XCTestCase {
         let matcher = RunMatcher()
         let planTimeZone = "America/Chicago"
         
-        let planDate = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone).date
+        // Fixed date: March 15, 2024
+        let planDate = testDate(2024, 3, 15, timeZone: planTimeZone)
         
         let plannedWorkouts = [
             PlannedWorkoutView(
@@ -127,7 +134,7 @@ final class RunMatcherTests: XCTestCase {
         
         // No planned workouts for this day
         let result = matcher.findMatch(
-            runStartDate: Date(),
+            runStartDate: testDate(2024, 3, 15, timeZone: "America/Chicago"),
             runDistanceMeters: 5000,
             plannedWorkouts: [],
             matchedRunIDs: [],
@@ -146,7 +153,7 @@ final class RunMatcherTests: XCTestCase {
         let matcher = RunMatcher()
         let planTimeZone = "America/Chicago"
         
-        let planDate = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone).date
+        let planDate = testDate(2024, 3, 15, timeZone: planTimeZone)
         
         let plannedWorkouts = [
             PlannedWorkoutView(id: UUID(), date: planDate, type: .easy, status: .planned, targetDistanceMeters: 3000, matchedRunID: nil),
@@ -174,7 +181,7 @@ final class RunMatcherTests: XCTestCase {
         let matcher = RunMatcher()
         let planTimeZone = "America/Chicago"
         
-        let planDate = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone).date
+        let planDate = testDate(2024, 3, 15, timeZone: planTimeZone)
         
         let plannedWorkouts = [
             PlannedWorkoutView(
@@ -210,7 +217,7 @@ final class RunMatcherTests: XCTestCase {
         let matcher = RunMatcher()
         let planTimeZone = "America/Chicago"
         
-        let planDate = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone).date
+        let planDate = testDate(2024, 3, 15, timeZone: planTimeZone)
         
         // First workout is already matched
         let plannedWorkouts = [
@@ -255,10 +262,9 @@ final class RunMatcherTests: XCTestCase {
         let matcher = RunMatcher()
         let planTimeZone = "America/Chicago"
         
-        // Two workouts with same target distance on different days
-        let day1 = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone).date
-        let calendar = Calendar(identifier: .gregorian)
-        let day2 = calendar.date(byAdding: .day, value: 1, to: day1)!
+        // Two workouts with same target distance on different days - fixed dates
+        let day1 = testDate(2024, 3, 15, timeZone: planTimeZone)
+        let day2 = testDate(2024, 3, 16, timeZone: planTimeZone)
         
         let plannedWorkouts = [
             PlannedWorkoutView(id: UUID(), date: day2, type: .easy, status: .planned, targetDistanceMeters: 5000, matchedRunID: nil),
@@ -288,17 +294,12 @@ final class RunMatcherTests: XCTestCase {
         let matcher = RunMatcher()
         let planTimeZone = "America/Chicago"
         
-        // Get today's date components in Chicago time zone
-        var chicagoCalendar = Calendar(identifier: .gregorian)
-        chicagoCalendar.timeZone = TimeZone(identifier: planTimeZone)!
-        let todayComponents = chicagoCalendar.dateComponents([.year, .month, .day], from: Date())
-        
-        // Day D has a planned 5km workout (at Chicago midnight)
-        let dayD = CalendarDay(year: todayComponents.year!, month: todayComponents.month!, day: todayComponents.day!, timeZoneIdentifier: planTimeZone)
+        // Fixed date: March 15, 2024 (Day D)
+        let dayD = CalendarDay(year: 2024, month: 3, day: 15, timeZoneIdentifier: planTimeZone)
         
         // Run on day D+1 at 04:00 Chicago time (outside matching window which ends at D+1 03:00)
         // This is within ±1 day of the planned workout date
-        let nextDay = CalendarDay(year: todayComponents.year!, month: todayComponents.month!, day: todayComponents.day! + 1, timeZoneIdentifier: planTimeZone)
+        let nextDay = CalendarDay(year: 2024, month: 3, day: 16, timeZoneIdentifier: planTimeZone)
         let runOnNextDay = nextDay.date.addingTimeInterval(4 * 3600) // D+1 at 4 AM Chicago time
         
         let plannedWorkout = PlannedWorkoutView(
@@ -332,15 +333,11 @@ final class RunMatcherTests: XCTestCase {
         let matcher = RunMatcher()
         let planTimeZone = "America/Chicago"
         
-        // Get today's date components in Chicago time zone
-        var chicagoCalendar = Calendar(identifier: .gregorian)
-        chicagoCalendar.timeZone = TimeZone(identifier: planTimeZone)!
-        let todayComponents = chicagoCalendar.dateComponents([.year, .month, .day], from: Date())
-        
-        let dayD = CalendarDay(year: todayComponents.year!, month: todayComponents.month!, day: todayComponents.day!, timeZoneIdentifier: planTimeZone)
+        // Fixed date: March 15, 2024 (Day D)
+        let dayD = CalendarDay(year: 2024, month: 3, day: 15, timeZoneIdentifier: planTimeZone)
         
         // Run on day D+1 at 04:00 Chicago time (outside matching window which ends at D+1 03:00)
-        let nextDay = CalendarDay(year: todayComponents.year!, month: todayComponents.month!, day: todayComponents.day! + 1, timeZoneIdentifier: planTimeZone)
+        let nextDay = CalendarDay(year: 2024, month: 3, day: 16, timeZoneIdentifier: planTimeZone)
         let runOnNextDay = nextDay.date.addingTimeInterval(4 * 3600) // D+1 at 4 AM Chicago time
         
         let plannedWorkout = PlannedWorkoutView(
@@ -374,7 +371,7 @@ final class RunMatcherTests: XCTestCase {
         let matcher = RunMatcher()
         let planTimeZone = "America/Chicago"
         
-        let dayD = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone).date
+        let dayD = testDate(2024, 3, 15, timeZone: planTimeZone)
         
         // Run on day D+2 (beyond ±1 day window)
         let calendar = Calendar(identifier: .gregorian)
@@ -415,15 +412,15 @@ final class RunMatcherTests: XCTestCase {
         let planTimeZone = "America/Chicago"  // CST/CDT, UTC-6/-5
         
         // Create plan date in Chicago time zone
-        let planDay = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone)
+        let planDate = testDate(2024, 3, 15, timeZone: planTimeZone)
         
         // Run should be matched based on Chicago's calendar day, not UTC
-        let runDate = planDay.date.addingTimeInterval(3600)  // 1 AM in Chicago
+        let runDate = planDate.addingTimeInterval(3600)  // 1 AM in Chicago
         
         let plannedWorkouts = [
             PlannedWorkoutView(
                 id: UUID(),
-                date: planDay.date,
+                date: planDate,
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
@@ -452,15 +449,15 @@ final class RunMatcherTests: XCTestCase {
         let planTimeZone = "Pacific/Auckland"  // NZST/NZDT, UTC+12/+13
         
         // Create plan date in Auckland time zone
-        let planDay = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone)
+        let planDate = testDate(2024, 3, 15, timeZone: planTimeZone)
         
         // Run at 1 AM in Auckland should match the plan day
-        let runDate = planDay.date.addingTimeInterval(3600)  // 1 AM in Auckland
+        let runDate = planDate.addingTimeInterval(3600)  // 1 AM in Auckland
         
         let plannedWorkouts = [
             PlannedWorkoutView(
                 id: UUID(),
-                date: planDay.date,
+                date: planDate,
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
@@ -620,7 +617,7 @@ final class RunMatcherTests: XCTestCase {
     
     func testPlannedWorkoutView_fromPlannedWorkoutModel() {
         // Test converter from real PlannedWorkout SwiftData model
-        let planDate = Date()
+        let planDate = testDate(2024, 3, 15, timeZone: "America/Chicago")
         let model = PlannedWorkout(
             id: UUID(),
             date: planDate,
@@ -646,8 +643,8 @@ final class RunMatcherTests: XCTestCase {
     
     func testRunInfo_fromCompletedRunModel() {
         // Test converter from real CompletedRun SwiftData model
-        let startDate = Date()
-        let endDate = Calendar.current.date(byAdding: .minute, value: 30, to: startDate)!
+        let startDate = testDate(2024, 3, 15, timeZone: "America/Chicago")
+        let endDate = testDate(2024, 3, 15, timeZone: "America/Chicago").addingTimeInterval(1800)
         let model = CompletedRun(
             hkWorkoutUUID: UUID(),
             startDate: startDate,
