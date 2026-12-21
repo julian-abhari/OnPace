@@ -27,6 +27,9 @@ final class DependencyContainer {
         container.llmClient = MockLLMClient()
         container.watchExporter = MockWatchExporter()
         container.clock = MockClock()
+        container.energyAggregator = MockEnergyAggregator()
+        container.runMatcher = MockRunMatcher()
+        container.missDetector = MockMissDetector()
         return container
     }
     
@@ -36,6 +39,11 @@ final class DependencyContainer {
     var llmClient: LLMClient = MockLLMClient()
     var watchExporter: WatchExporting = MockWatchExporter()
     var clock: Clock = SystemClock()
+    
+    // M3 services (Health sync, matching, misses)
+    var energyAggregator: EnergyAggregating = MockEnergyAggregator()
+    var runMatcher: RunMatching = MockRunMatcher()
+    var missDetector: MissDetecting = MockMissDetector()
     
     // MARK: - Initialization
     
@@ -52,6 +60,9 @@ final class DependencyContainer {
         llmClient = OpenAILikeLLMClient()
         watchExporter = RealWatchExporter()
         clock = SystemClock()
+        energyAggregator = EnergyAggregator(healthDataSource: healthDataSource, clock: clock)
+        runMatcher = RunMatcher()
+        missDetector = MissDetector(clock: clock)
     }
 }
 
@@ -451,5 +462,166 @@ final class MockClock: Clock, @unchecked Sendable {
     /// Set the mock clock to a specific date
     func setTo(_ date: Date) {
         currentDate = date
+    }
+}
+
+// MARK: - M3 Service Protocols & Mocks
+
+/// Protocol for energy aggregation (M3).
+protocol EnergyAggregating: Sendable {
+    func dailyEnergy(for date: Date, preferredSourceID: String?) async -> DailyEnergy
+    func dailyEnergy(in range: ClosedRange<Date>, preferredSourceID: String?) async -> [DailyEnergy]
+}
+
+/// Mock implementation for testing.
+final class MockEnergyAggregator: EnergyAggregating, @unchecked Sendable {
+    private(set) var scriptedEnergy: [Date: DailyEnergy] = [:]
+    
+    func dailyEnergy(for date: Date, preferredSourceID: String?) async -> DailyEnergy {
+        scriptedEnergy[date] ?? DailyEnergy(
+            date: date,
+            activeKcal: 450,
+            basalKcal: 1600,
+            intakeKcal: 2000,
+            intakeEntryCount: 3,
+            intakeSourceBundleID: "com.example.foodtracker",
+            isPartialDay: false
+        )
+    }
+    
+    func dailyEnergy(in range: ClosedRange<Date>, preferredSourceID: String?) async -> [DailyEnergy] {
+        var results: [DailyEnergy] = []
+        var current = range.lowerBound
+        
+        while current <= range.upperBound {
+            results.append(await dailyEnergy(for: current, preferredSourceID: preferredSourceID))
+            current = Calendar.current.date(byAdding: .day, value: 1, to: current)!
+        }
+        
+        return results
+    }
+    
+    /// Script energy for a specific date.
+    func scriptEnergy(_ energy: DailyEnergy) {
+        scriptedEnergy[energy.date] = energy
+    }
+    
+    /// Clear all scripted data.
+    func clear() {
+        scriptedEnergy.removeAll()
+    }
+}
+
+/// Protocol for run matching (M3).
+protocol RunMatching: Sendable {
+    func findMatch(
+        runStartDate: Date,
+        runDistanceMeters: Double,
+        plannedWorkouts: [PlannedWorkoutInfo],
+        matchedRunIDs: Set<UUID>
+    ) -> MatchResult
+}
+
+/// Mock implementation for testing.
+final class MockRunMatcher: RunMatching, @unchecked Sendable {
+    private(set) var scriptedMatches: [(runDate: Date, distance: Double, result: MatchResult)] = []
+    
+    func findMatch(
+        runStartDate: Date,
+        runDistanceMeters: Double,
+        plannedWorkouts: [PlannedWorkoutInfo],
+        matchedRunIDs: Set<UUID>
+    ) -> MatchResult {
+        // Check for scripted match first
+        if let scripted = scriptedMatches.first(where: {
+            Calendar.current.isDate($0.runDate, inSameDayAs: runStartDate) &&
+            abs($0.distance - runDistanceMeters) < 10
+        }) {
+            return scripted.result
+        }
+        
+        // Default: match to first available workout
+        guard let workout = plannedWorkouts.first else {
+            return .noMatch(reason: "No planned workouts")
+        }
+        
+        let ratio = min(runDistanceMeters / workout.targetDistanceMeters, 1.0)
+        return ratio >= 0.5 ? 
+            .matched(plannedWorkoutID: workout.id, completionRatio: ratio) :
+            .partialMatch(plannedWorkoutID: workout.id, completionRatio: ratio)
+    }
+    
+    /// Script a match result for testing.
+    func scriptMatch(runDate: Date, distance: Double, result: MatchResult) {
+        scriptedMatches.append((runDate, distance, result))
+    }
+    
+    /// Clear all scripted matches.
+    func clear() {
+        scriptedMatches.removeAll()
+    }
+}
+
+/// Protocol for miss detection (M3).
+protocol MissDetecting: Sendable {
+    func detectMisses(
+        plannedWorkouts: [PlannedWorkoutInfo],
+        matchedRunIDs: Set<UUID>,
+        unknownHistory: Bool
+    ) async -> [MissDetectionEvent]
+    
+    func countConsecutiveMisses(missHistory: [MissEvent], upToDate: Date) async -> Int
+}
+
+/// Mock implementation for testing.
+final class MockMissDetector: MissDetecting, @unchecked Sendable {
+    private(set) var scriptedMisses: [UUID: MissReason] = [:]  // workoutID -> reason
+    private var consecutiveCountOverride: Int?
+    
+    func detectMisses(
+        plannedWorkouts: [PlannedWorkoutInfo],
+        matchedRunIDs: Set<UUID>,
+        unknownHistory: Bool
+    ) async -> [MissDetectionEvent] {
+        
+        if unknownHistory {
+            return []  // Don't auto-mark when history is unknown
+        }
+        
+        var events: [MissDetectionEvent] = []
+        
+        for workout in plannedWorkouts {
+            if let reason = scriptedMisses[workout.id] {
+                let isCounting = ! [.sick, .injured].contains(reason)
+                events.append(MissDetectionEvent(
+                    workoutID: workout.id,
+                    date: workout.date,
+                    reason: reason,
+                    isCounting: isCounting
+                ))
+            }
+        }
+        
+        return events
+    }
+    
+    func countConsecutiveMisses(missHistory: [MissEvent], upToDate: Date) async -> Int {
+        consecutiveCountOverride ?? missHistory.count
+    }
+    
+    /// Script a miss for a specific workout.
+    func scriptMiss(workoutID: UUID, reason: MissReason) {
+        scriptedMisses[workoutID] = reason
+    }
+    
+    /// Override consecutive count for testing.
+    func setConsecutiveCountOverride(_ count: Int?) {
+        consecutiveCountOverride = count
+    }
+    
+    /// Clear all scripted data.
+    func clear() {
+        scriptedMisses.removeAll()
+        consecutiveCountOverride = nil
     }
 }

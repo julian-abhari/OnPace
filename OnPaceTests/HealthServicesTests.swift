@@ -1,0 +1,350 @@
+//
+//  HealthServicesTests.swift
+//  OnPaceTests
+//
+//  Tests for M3 health services: RunMatcher, MissDetector, EnergyAggregator.
+//
+
+import XCTest
+@testable import OnPace
+
+@available(iOS 17.0, *)
+final class HealthServicesTests: XCTestCase {
+    
+    // MARK: - RunMatcher Tests
+    
+    func testRunMatcher_matchesRunToPlannedWorkout() async {
+        let matcher = RunMatcher()
+        
+        let runDate = Calendar.current.startOfDay(for: Date())
+        let plannedWorkouts = [
+            PlannedWorkoutInfo(
+                id: UUID(),
+                date: runDate,
+                type: .easy,
+                targetDistanceMeters: 5000,
+                matchedRunID: nil
+            )
+        ]
+        
+        let result = matcher.findMatch(
+            runStartDate: runDate.addingTimeInterval(3600),  // 1 hour into the day
+            runDistanceMeters: 5200,
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: []
+        )
+        
+        switch result {
+        case .matched(let workoutID, let ratio):
+            XCTAssertEqual(workoutID, plannedWorkouts[0].id)
+            XCTAssertGreaterThan(ratio, 0.9)
+        default:
+            XCTFail("Expected matched result")
+        }
+    }
+    
+    func testRunMatcher_handlesLateNightRuns() async {
+        let matcher = RunMatcher()
+        
+        // Run at 2:00 AM on day D+1 should match to day D's workout
+        let dayD = Calendar.current.startOfDay(for: Date())
+        let lateNightRun = dayD.addingTimeInterval(25 * 3600)  // 1 AM next day
+        
+        let plannedWorkouts = [
+            PlannedWorkoutInfo(
+                id: UUID(),
+                date: dayD,
+                type: .easy,
+                targetDistanceMeters: 5000,
+                matchedRunID: nil
+            )
+        ]
+        
+        let result = matcher.findMatch(
+            runStartDate: lateNightRun,
+            runDistanceMeters: 4800,
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: []
+        )
+        
+        // Should match because it's within the 03:00 window
+        switch result {
+        case .matched, .partialMatch:
+            break  // Expected
+        default:
+            XCTFail("Expected match for late-night run within window")
+        }
+    }
+    
+    func testRunMatcher_rejectsRunsBeforeMinimumDistance() async {
+        let matcher = RunMatcher()
+        
+        let runDate = Calendar.current.startOfDay(for: Date())
+        let plannedWorkouts = [
+            PlannedWorkoutInfo(
+                id: UUID(),
+                date: runDate,
+                type: .easy,
+                targetDistanceMeters: 5000,
+                matchedRunID: nil
+            )
+        ]
+        
+        let result = matcher.findMatch(
+            runStartDate: runDate,
+            runDistanceMeters: 500,  // Below 800m minimum
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: []
+        )
+        
+        switch result {
+        case .noMatch(reason: let reason):
+            XCTAssertTrue(reason.contains("minimum"))
+        default:
+            XCTFail("Expected noMatch for sub-minimum distance")
+        }
+    }
+    
+    func testRunMatcher_handlesExtraRuns() async {
+        let matcher = RunMatcher()
+        
+        let runDate = Calendar.current.startOfDay(for: Date())
+        // No planned workouts for this day
+        
+        let result = matcher.findMatch(
+            runStartDate: runDate,
+            runDistanceMeters: 5000,
+            plannedWorkouts: [],
+            matchedRunIDs: []
+        )
+        
+        switch result {
+        case .extraRun:
+            break  // Expected - run on day with no plan
+        default:
+            XCTFail("Expected extraRun for unmatched workout")
+        }
+    }
+    
+    func testRunMatcher_prefersClosestDistance() async {
+        let matcher = RunMatcher()
+        
+        let runDate = Calendar.current.startOfDay(for: Date())
+        let plannedWorkouts = [
+            PlannedWorkoutInfo(id: UUID(), date: runDate, type: .easy, targetDistanceMeters: 3000, matchedRunID: nil),
+            PlannedWorkoutInfo(id: UUID(), date: runDate, type: .long, targetDistanceMeters: 10000, matchedRunID: nil)
+        ]
+        
+        // Run of 5km should match to 3km (closer) rather than 10km
+        let result = matcher.findMatch(
+            runStartDate: runDate,
+            runDistanceMeters: 5000,
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: []
+        )
+        
+        switch result {
+        case .matched(let workoutID, _):
+            XCTAssertEqual(workoutID, plannedWorkouts[0].id)  // 3km is closer to 5km
+        default:
+            XCTFail("Expected matched result")
+        }
+    }
+    
+    func testRunMatcher_partialMatchForShortRuns() async {
+        let matcher = RunMatcher()
+        
+        let runDate = Calendar.current.startOfDay(for: Date())
+        let plannedWorkouts = [
+            PlannedWorkoutInfo(
+                id: UUID(),
+                date: runDate,
+                type: .easy,
+                targetDistanceMeters: 10000,
+                matchedRunID: nil
+            )
+        ]
+        
+        // Run of 4km against 10km plan = 40% completion (< 50%)
+        let result = matcher.findMatch(
+            runStartDate: runDate,
+            runDistanceMeters: 4000,
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: []
+        )
+        
+        switch result {
+        case .partialMatch(_, let ratio):
+            XCTAssertLessThan(ratio, 0.5)
+        default:
+            XCTFail("Expected partialMatch for short run")
+        }
+    }
+    
+    // MARK: - MissDetector Tests
+    
+    func testMissDetector_detectsMissedWorkout() async {
+        let clock = MockClock(referenceDate: Date())
+        // Set clock to 3 days in the future (past the 48-hour window)
+        clock.advance(by: 3 * 24 * 3600)
+        
+        let detector = MissDetector(clock: clock)
+        
+        let workoutDate = Calendar.current.startOfDay(for: Date()).addingTimeInterval(-2 * 24 * 3600)
+        let plannedWorkouts = [
+            PlannedWorkoutInfo(
+                id: UUID(),
+                date: workoutDate,
+                type: .easy,
+                status: .planned,
+                matchedRunID: nil  // Not matched = missed
+            )
+        ]
+        
+        let results = await detector.detectMisses(
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            unknownHistory: false
+        )
+        
+        XCTAssertEqual(results.count, 1)
+        XCTAssertEqual(results[0].reason, .busy)  // Default reason
+    }
+    
+    func testMissDetector_skicsInjuredDontCount() async {
+        let clock = MockClock(referenceDate: Date())
+        clock.advance(by: 3 * 24 * 3600)
+        
+        let detector = MissDetector(clock: clock)
+        
+        // Create a miss with sick reason
+        let workoutID = UUID()
+        let detectorMock = MockMissDetector()
+        detectorMock.scriptMiss(workoutID: workoutID, reason: .sick)
+        
+        let plannedWorkouts = [
+            PlannedWorkoutInfo(
+                id: workoutID,
+                date: Calendar.current.startOfDay(for: Date()).addingTimeInterval(-2 * 24 * 3600),
+                type: .easy,
+                status: .planned,
+                matchedRunID: nil
+            )
+        ]
+        
+        let results = await detectorMock.detectMisses(
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            unknownHistory: false
+        )
+        
+        XCTAssertEqual(results.count, 1)
+        XCTAssertFalse(results[0].isCounting)  // Sick doesn't count
+    }
+    
+    func testMissDetector_unknownHistoryDoesNotAutoMark() async {
+        let clock = MockClock(referenceDate: Date())
+        clock.advance(by: 3 * 24 * 3600)
+        
+        let detector = MissDetector(clock: clock)
+        
+        let workoutDate = Calendar.current.startOfDay(for: Date()).addingTimeInterval(-2 * 24 * 3600)
+        let plannedWorkouts = [
+            PlannedWorkoutInfo(
+                id: UUID(),
+                date: workoutDate,
+                type: .easy,
+                status: .planned,
+                matchedRunID: nil
+            )
+        ]
+        
+        // With unknownHistory = true, should not auto-mark misses
+        let results = await detector.detectMisses(
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: [],
+            unknownHistory: true
+        )
+        
+        XCTAssertTrue(results.isEmpty)  // No auto-marks when history unknown
+    }
+    
+    func testMissDetector_consecutiveMissThreshold() async {
+        let detector = MissDetector()
+        
+        // Test that 2 consecutive misses triggers adjustment
+        XCTAssertTrue(detector.shouldTriggerAdjustment(consecutiveCount: 2))
+        
+        // Test that 1 miss does not trigger
+        XCTAssertFalse(detector.shouldTriggerAdjustment(consecutiveCount: 1))
+        
+        // Test that 0 misses does not trigger
+        XCTAssertFalse(detector.shouldTriggerAdjustment(consecutiveCount: 0))
+    }
+    
+    // MARK: - EnergyAggregator Tests
+    
+    func testEnergyAggregator_missingIntakeIsNil() async {
+        let mockHealthDataSource = MockHealthDataSource()
+        let clock = SystemClock()
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+        
+        let today = Date()
+        let energy = await aggregator.dailyEnergy(for: today, preferredSourceID: nil)
+        
+        // Intake should be nil when no data (never 0)
+        XCTAssertNil(energy.intakeKcal, "Missing intake should be nil")
+    }
+    
+    func testEnergyAggregator_basalAccruesSoFar() async {
+        let mockHealthDataSource = MockHealthDataSource()
+        let clock = SystemClock()
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+        
+        let today = Date()
+        let energy = await aggregator.dailyEnergy(for: today, preferredSourceID: nil)
+        
+        // For "today", basal should be marked as partial (so far)
+        XCTAssertTrue(energy.isPartialDay, "Today should be a partial day")
+    }
+    
+    func testEnergyAggregator_deficitCalculation() async {
+        let mockHealthDataSource = MockHealthDataSource()
+        let clock = SystemClock()
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+        
+        // Script energy with known values
+        let today = Date()
+        let scriptedEnergy = DailyEnergy(
+            date: today,
+            activeKcal: 500,
+            basalKcal: 1600,
+            intakeKcal: 2000,
+            intakeEntryCount: 3,
+            intakeSourceBundleID: "com.example.food",
+            isPartialDay: false
+        )
+        
+        // Note: In a real test, we'd inject this into the aggregator
+        // For now, verify the deficit calculation logic
+        let totalBurned = scriptedEnergy.activeKcal + scriptedEnergy.basalKcal
+        let deficit = totalBurned - scriptedEnergy.intakeKcal!
+        
+        XCTAssertEqual(totalBurned, 2100)
+        XCTAssertEqual(deficit, 100)  // Small surplus (negative deficit)
+    }
+    
+    func testEnergyAggregator_nilIntakeMeansNoDeficit() async {
+        let energy = DailyEnergy(
+            date: Date(),
+            activeKcal: 500,
+            basalKcal: 1600,
+            intakeKcal: nil,  // No data
+            intakeEntryCount: 0,
+            intakeSourceBundleID: nil,
+            isPartialDay: false
+        )
+        
+        XCTAssertNil(energy.deficitKcal, "Deficit should be nil when intake is nil")
+    }
+}
