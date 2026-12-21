@@ -45,7 +45,7 @@ struct ThresholdPace {
     /// Estimate T from equivalent-effort runs (tempos/time trials).
     static func fromEquivalentEfforts(paces: [Double]) -> ThresholdPace {
         let median = paces.sorted()[paces.count / 2]
-        ThresholdPace(secPerKm: median, confidence: .high)
+        return ThresholdPace(secPerKm: median, confidence: .high)
     }
 
     /// Fallback: estimate T from easy pace only.
@@ -187,7 +187,7 @@ struct PaceZones {
         case .marathonPace:
             marathonMinSecPerKm...marathonMaxSecPerKm
         case .unknown:
-            0..<Double.infinity
+            -Double.infinity...Double.infinity
         }
     }
 }

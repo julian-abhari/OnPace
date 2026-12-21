@@ -41,3 +41,7 @@ xcodebuild -project OnPace.xcodeproj -scheme OnPace -destination 'platform=iOS S
 ```
 
 Final success criteria: green build + tests, clean git status, append section to Design/STATUS.md
+
+
+## ORCHESTRATOR NOTE (added later)
+`PlanOperation` ALREADY EXISTS in OnPace/Core/Models/PlanAdjustment.swift (Phase 1, per DATA_MODEL.md). Planning/PlanOperation.swift defines a second one — delete yours and use the Core/Models type (extend with an extension in Planning/ only if you need helpers). Same rule for any other type that already exists in Core/Models: grep before defining.
