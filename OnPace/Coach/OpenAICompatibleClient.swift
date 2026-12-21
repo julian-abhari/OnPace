@@ -88,45 +88,35 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
     private let transport: LLMAuthenticatedTransport
     
     // Thread-safety lock for mutable state
-    #if canImport(os)
-    private var lock: os_unfair_lock = .init()
-    #endif
+    private let lock = NSLock()
     
     // MARK: - Protected Accessors
     
     /// Thread-safe getter for connectionStatus.
     func getConnectionStatus() -> CoachConnectionStatus {
-        #if canImport(os)
-        os_unfair_lock_lock(&lock)
-        defer { os_unfair_lock_unlock(&lock) }
-        #endif
+        lock.lock()
+        defer { lock.unlock() }
         return connectionStatus
     }
     
     /// Thread-safe getter for currentJSONMode.
     func getCurrentJSONMode() -> JSONMode {
-        #if canImport(os)
-        os_unfair_lock_lock(&lock)
-        defer { os_unfair_lock_unlock(&lock) }
-        #endif
+        lock.lock()
+        defer { lock.unlock() }
         return currentJSONMode
     }
     
     /// Thread-safe setter for connectionStatus.
     func protectedSetConnectionStatus(_ status: CoachConnectionStatus) {
-        #if canImport(os)
-        os_unfair_lock_lock(&lock)
-        defer { os_unfair_lock_unlock(&lock) }
-        #endif
+        lock.lock()
+        defer { lock.unlock() }
         connectionStatus = status
     }
     
     /// Thread-safe setter for currentJSONMode.
     func protectedSetCurrentJSONMode(_ mode: JSONMode) {
-        #if canImport(os)
-        os_unfair_lock_lock(&lock)
-        defer { os_unfair_lock_unlock(&lock) }
-        #endif
+        lock.lock()
+        defer { lock.unlock() }
         currentJSONMode = mode
     }
     
