@@ -16,47 +16,66 @@ enum ThinkingStripper {
     /// - Parameter content: Raw response content that may contain thinking tags
     /// - Returns: Tuple of cleaned content and whether it was truncated
     static func stripThinking(_ content: String) -> (cleaned: String, truncated: Bool) {
-        // Check for thinking tags - non-greedy, multi-line
-        let pattern = ""
+        let openTag = "<thinking>"
+        let closeTag = "</thinking>"
         
-        // Use regex to find thinking blocks
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]) else {
-            // If regex fails, return content as-is
+        // First pass: find all closed thinking blocks and any unclosed tag
+        var closedRanges: [Range<String.Index>] = []
+        var firstUnclosedOpenIndex: String.Index? = nil
+        var searchStart = content.startIndex
+        
+        while searchStart < content.endIndex {
+            guard let openRange = content.range(of: openTag, range: searchStart..<content.endIndex) else {
+                break
+            }
+            
+            // Look for closing tag after the opening tag
+            let afterOpen = openRange.upperBound
+            if let closeRange = content.range(of: closeTag, range: afterOpen..<content.endIndex) {
+                // Closed tag - record the full range to remove
+                let fullRange = openRange.lowerBound..<closeRange.upperBound
+                closedRanges.append(fullRange)
+                searchStart = closeRange.upperBound
+            } else {
+                // Unclosed tag - record where it starts and stop searching
+                firstUnclosedOpenIndex = openRange.lowerBound
+                break
+            }
+        }
+        
+        // No thinking tags found
+        guard closedRanges.isEmpty == false || firstUnclosedOpenIndex != nil else {
             return (content.trimmingCharacters(in: .whitespacesAndNewlines), false)
         }
         
-        let matches = regex.matches(in: content, range: NSRange(content.startIndex..., in: content))
-        
-        var truncated = false
-        
-        // Check if there's an unclosed thinking tag (truncated response)
-        for match in matches {
-            let fullRange = Range(match.range, in: content)!
-            let thinkingContent = String(content[fullRange])
+        // If there's an unclosed tag, truncate from its opening and remove any closed tags before it
+        if let unclosedIndex = firstUnclosedOpenIndex {
+            var truncated = true
             
-            // Check if this is an unclosed tag (has opening but no closing)
-            if thinkingContent.contains("") && !thinkingContent.contains("") {
-                // Truncated - find where thinking started and drop from there
-                if let openTagRange = content.range(of: "") {
-                    truncated = true
-                    // Keep everything before the opening tag
-                    let cleaned = String(content[..<openTagRange.lowerBound])
-                    return (cleaned.trimmingCharacters(in: .whitespacesAndNewlines), truncated)
-                }
-            }
-        }
-        
-        // Remove all thinking blocks
-        var result = content
-        for match in matches.reversed() {
-            if let range = Range(match.range, in: result) {
+            // Get content before the unclosed tag
+            let beforeUnclosed = String(content[..<unclosedIndex])
+            
+            // Remove closed tags that appear before the unclosed one
+            var result = beforeUnclosed
+            let closedBeforeUnclosed = closedRanges.filter { $0.upperBound <= unclosedIndex }
+            
+            for range in closedBeforeUnclosed.reversed() {
                 result.replaceSubrange(range, with: "")
             }
+            
+            let cleaned = result.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (cleaned, truncated)
+        }
+        
+        // All tags are closed - remove all thinking blocks (in reverse order)
+        var result = content
+        for range in closedRanges.reversed() {
+            result.replaceSubrange(range, with: "")
         }
         
         // Clean up extra whitespace
         let cleaned = result
-            .replacingOccurrences(of: "\n\n\n", with: "\n\n")
+            .replacingOccurrences(of: "\n\n\n+", with: "\n\n", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         
         return (cleaned, false)
@@ -76,21 +95,32 @@ enum ThinkingStripper {
     }
     
     /// Remove markdown code fences from content.
-    private static func removeCodeFences(_ content: String) -> String {
+    static func removeCodeFences(_ content: String) -> String {
         var result = content
         
-        // Remove json ...  or 
-        let fencePatterns = ["```json", "```"]
-        
-        for pattern in fencePatterns {
-            if let startRange = result.range(of: pattern) {
-                // Find the closing fence
-                let searchStart = startRange.upperBound
-                if let endLineStart = result[searchStart...].range(of: "\n```") {
-                    let fullEndRange = endLineStart.lowerBound..<endLineStart.upperBound
-                    result.replaceSubrange(startRange.lowerBound..<fullEndRange.upperBound, with: "")
-                } else if let endFence = result[searchStart...].range(of: "```") {
-                    result.replaceSubrange(startRange.lowerBound..<endFence.upperBound, with: "")
+        // Try to remove ```json ... ``` first, then plain ``` ... ```
+        if let startRange = result.range(of: "```json") {
+            // Find the closing ``` on its own line after the opening
+            let searchStart = startRange.upperBound
+            // Look for newline followed by closing fence
+            if let endLineStart = result[searchStart...].range(of: "\n```") {
+                // Remove opening fence (```json) and closing fence (\n```) but keep content between
+                // Remove from start of opening to end of opening (keep content)
+                result.replaceSubrange(startRange.lowerBound..<startRange.upperBound, with: "")
+                // After removing opening fence, the closing fence position shifts
+                // Find and remove the closing fence (now just \n``` at the end)
+                if let newEndRange = result.range(of: "\n```") {
+                    result.replaceSubrange(newEndRange.lowerBound..<newEndRange.upperBound, with: "")
+                }
+            }
+        } else if let startRange = result.range(of: "```") {
+            // Find the closing ``` on its own line after the opening
+            let searchStart = startRange.upperBound
+            if let endLineStart = result[searchStart...].range(of: "\n```") {
+                // Remove opening fence (```) and closing fence (\n```) but keep content between
+                result.replaceSubrange(startRange.lowerBound..<startRange.upperBound, with: "")
+                if let newEndRange = result.range(of: "\n```") {
+                    result.replaceSubrange(newEndRange.lowerBound..<newEndRange.upperBound, with: "")
                 }
             }
         }
@@ -130,6 +160,6 @@ enum ThinkingStripper {
 extension ThinkingStripper {
     /// For testing: check if content contains thinking tags
     static func hasThinkingTags(_ content: String) -> Bool {
-        content.contains("")
+        content.contains("<thinking>") && content.contains("</thinking>")
     }
 }
