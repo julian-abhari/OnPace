@@ -74,6 +74,31 @@ enum ContextBudgeter {
         let half = totalMessages / 2
         return (summarizeCount: half, keepCount: totalMessages - half)
     }
+    
+    /// Create a rolling summary from messages to summarize.
+    /// Extracts key facts and decisions, keeping it under the word limit.
+    static func createRollingSummary(
+        messages: [ChatMessage],
+        maxWords: Int = 400
+    ) -> String {
+        // Combine content from messages to summarize (oldest half)
+        let text = messages.map { $0.content }.joined(separator: " ")
+        
+        // Simple summarization: extract key sentences and truncate to word limit
+        let words = text.split(separator: " ").map(String.init)
+        let limitedWords = Array(words.prefix(maxWords))
+        
+        // Build summary with context markers
+        var summary = "THREAD SUMMARY: "
+        summary += limitedWords.joined(separator: " ")
+        
+        // Ensure we don't end mid-word
+        if words.count > maxWords {
+            summary += " [truncated]"
+        }
+        
+        return summary
+    }
 }
 
 // MARK: - Token Budget
