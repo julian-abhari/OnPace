@@ -348,12 +348,26 @@ final class OpenAICompatibleClient: LLMClient {
             responseText = try await callChat(messages: messages, stream: false, jsonMode: .promptOnly)
         }
         
-        // Strip thinking tags if present
-        let (cleaned, _) = ThinkingStripper.stripThinking(responseText)
+        // Strip thinking tags if configured and present
+        let cleaned: String
+        let truncated: Bool
+        if config.stripThinking {
+            let result = ThinkingStripper.stripThinking(responseText)
+            cleaned = result.cleaned
+            truncated = result.truncated
+        } else {
+            cleaned = responseText
+            truncated = false
+        }
         
-        // Extract JSON if wrapped in extra text (for prompt-only mode)
+        // If thinking was truncated, treat as failure that can be retried/repaired
+        if truncated {
+            throw LLMError.thinkingTagTruncated("Unclosed thinking tag in response")
+        }
+        
+        // Extract JSON if wrapped in extra text (for prompt-only and json_object modes)
         let jsonStr: String
-        if currentJSONMode == .promptOnly {
+        if currentJSONMode == .promptOnly || currentJSONMode == .jsonObject {
             if let extracted = ThinkingStripper.extractJSON(cleaned) {
                 jsonStr = extracted
             } else {
@@ -470,8 +484,16 @@ final class OpenAICompatibleClient: LLMClient {
             }
         }
         
-        // Strip thinking tags if present
-        let (cleaned, _) = ThinkingStripper.stripThinking(accumulatedText)
+        // Strip thinking tags if configured and present
+        let cleaned: String
+        if config.stripThinking {
+            let result = ThinkingStripper.stripThinking(accumulatedText)
+            cleaned = result.cleaned
+            // Note: For streaming chat, we keep partial text even if truncated
+            // The truncation indicates the response was cut off while in a thinking block
+        } else {
+            cleaned = accumulatedText
+        }
         
         return ChatResponse(text: cleaned, structuredPayload: nil)
     }
@@ -712,6 +734,7 @@ enum LLMError: Error, Sendable {
     case streamingError(String)
     case jsonSchemaNotSupported
     case jsonObjectNotSupported
+    case thinkingTagTruncated(String)  // Thinking tag was unclosed, response truncated
     
     var localizedDescription: String {
         switch self {
@@ -737,6 +760,8 @@ enum LLMError: Error, Sendable {
             "JSON schema mode not supported by server"
         case .jsonObjectNotSupported:
             "JSON object mode not supported by server"
+        case .thinkingTagTruncated(let reason):
+            "Response truncated due to unclosed thinking tag: \(reason)"
         }
     }
 }

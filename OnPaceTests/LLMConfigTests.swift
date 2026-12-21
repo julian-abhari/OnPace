@@ -9,6 +9,21 @@ import XCTest
 
 final class LLMConfigTests: XCTestCase {
     
+    private var keychainStorage: KeychainAPIKeyStorage!
+    
+    override func setUp() {
+        super.setUp()
+        // Use a unique service name for each test to avoid touching production keychain
+        keychainStorage = KeychainAPIKeyStorage(service: "com.onpace.llm-api-key.test.\(UUID().uuidString)")
+    }
+    
+    override func tearDown() {
+        // Clean up any key we may have set
+        try? keychainStorage.setAPIKey(nil)
+        keychainStorage = nil
+        super.tearDown()
+    }
+    
     // MARK: - LLMConfig initialization tests
     
     func test_defaultInitialization() {
@@ -143,66 +158,54 @@ final class LLMConfigTests: XCTestCase {
     // MARK: - KeychainAPIKeyStorage tests (integration with actual keychain)
     
     func test_keychainStorage_setAndGet() throws {
-        let storage = KeychainAPIKeyStorage()
         let testKey = "test-key-\(UUID().uuidString)"
         
-        // Clean up any existing key first
-        try? storage.setAPIKey(nil)
+        try keychainStorage.setAPIKey(testKey)
         
-        try storage.setAPIKey(testKey)
-        
-        XCTAssertEqual(storage.getAPIKey(), testKey)
-        
-        // Clean up
-        try? storage.setAPIKey(nil)
+        XCTAssertEqual(keychainStorage.getAPIKey(), testKey)
     }
     
     func test_keychainStorage_nilRemoves() throws {
-        let storage = KeychainAPIKeyStorage()
         let testKey = "test-key-\(UUID().uuidString)"
         
-        try storage.setAPIKey(testKey)
-        XCTAssertEqual(storage.getAPIKey(), testKey)
+        try keychainStorage.setAPIKey(testKey)
+        XCTAssertEqual(keychainStorage.getAPIKey(), testKey)
         
-        try storage.setAPIKey(nil)
+        try keychainStorage.setAPIKey(nil)
         
-        XCTAssertNil(storage.getAPIKey())
+        XCTAssertNil(keychainStorage.getAPIKey())
     }
     
-    func test_keychainStorage_emptyString() throws {
-        let storage = KeychainAPIKeyStorage()
+    func test_keychainStorage_emptyStringTreatedAsNil() throws {
+        try keychainStorage.setAPIKey("  \t\n  ")
         
-        try storage.setAPIKey("")
-        
-        // Empty string should be stored (it's not nil)
-        XCTAssertEqual(storage.getAPIKey(), "")
-        
-        // Clean up
-        try? storage.setAPIKey(nil)
+        // Empty/whitespace string should be treated as nil
+        XCTAssertNil(keychainStorage.getAPIKey())
     }
     
     func test_keychainStorage_specialCharacters() throws {
-        let storage = KeychainAPIKeyStorage()
         let testKey = "sk-test_1234567890abcdefghijklmnopqrstuvwxyz"
         
-        try storage.setAPIKey(testKey)
+        try keychainStorage.setAPIKey(testKey)
         
-        XCTAssertEqual(storage.getAPIKey(), testKey)
-        
-        // Clean up
-        try? storage.setAPIKey(nil)
+        XCTAssertEqual(keychainStorage.getAPIKey(), testKey)
     }
     
     func test_keychainStorage_longKey() throws {
-        let storage = KeychainAPIKeyStorage()
         let testKey = String(repeating: "a", count: 1000)
         
-        try storage.setAPIKey(testKey)
+        try keychainStorage.setAPIKey(testKey)
         
-        XCTAssertEqual(storage.getAPIKey(), testKey)
+        XCTAssertEqual(keychainStorage.getAPIKey(), testKey)
+    }
+    
+    func test_keychainStorage_trimOnSet() throws {
+        let testKey = "  sk-test-with-spaces  "
         
-        // Clean up
-        try? storage.setAPIKey(nil)
+        try keychainStorage.setAPIKey(testKey)
+        
+        // Key should be trimmed
+        XCTAssertEqual(keychainStorage.getAPIKey(), "sk-test-with-spaces")
     }
     
     // MARK: - APIKeyStorage protocol conformance
@@ -214,7 +217,7 @@ final class LLMConfigTests: XCTestCase {
     }
     
     func test_keychainStorage_conformsToProtocol() {
-        let storage: APIKeyStorage = KeychainAPIKeyStorage()
+        let storage: APIKeyStorage = keychainStorage
         
         // Just verify it compiles and returns optional string
         let _ = storage.getAPIKey()

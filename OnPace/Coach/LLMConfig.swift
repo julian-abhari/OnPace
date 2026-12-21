@@ -71,9 +71,11 @@ protocol APIKeyStorage: Sendable {
 
 /// Keychain-backed API key storage
 final class KeychainAPIKeyStorage: APIKeyStorage {
-    private let service = "com.onpace.llm-api-key"
+    private let service: String
     
-    init() {}
+    init(service: String = "com.onpace.llm-api-key") {
+        self.service = service
+    }
     
     func getAPIKey() -> String? {
         let query: [String: Any] = [
@@ -96,21 +98,22 @@ final class KeychainAPIKeyStorage: APIKeyStorage {
     }
     
     func setAPIKey(_ key: String?) throws {
-        // Delete existing item first
-        let deleteQuery: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service
-        ]
-        SecItemDelete(deleteQuery as CFDictionary)
-        
-        guard let key = key else {
-            // Key is nil, nothing to store
+        // Treat empty/whitespace key as nil
+        let trimmed = key?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !trimmed.isEmpty else {
+            // Delete existing item if any
+            let deleteQuery: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: service
+            ]
+            SecItemDelete(deleteQuery as CFDictionary)
             return
         }
         
-        let data = key.data(using: .utf8)!
+        let data = trimmed.data(using: .utf8)!
         
-        var attributes: [String: Any] = [
+        // Try to add first; if item exists, update it (avoid delete-then-add which loses the key on failure)
+        let attributes: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecValueData as String: data,
@@ -118,9 +121,22 @@ final class KeychainAPIKeyStorage: APIKeyStorage {
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
         ]
         
-        let status = SecItemAdd(attributes as CFDictionary, nil)
-        guard status == errSecSuccess else {
-            throw KeychainError.saveFailed(status: status)
+        let addStatus = SecItemAdd(attributes as CFDictionary, nil)
+        if addStatus == errSecDuplicateItem {
+            // Item exists, update it instead
+            let updateQuery: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: service
+            ]
+            let updateAttributes: [String: Any] = [
+                kSecValueData as String: data
+            ]
+            let updateStatus = SecItemUpdate(updateQuery as CFDictionary, updateAttributes as CFDictionary)
+            guard updateStatus == errSecSuccess else {
+                throw KeychainError.saveFailed(status: updateStatus)
+            }
+        } else if addStatus != errSecSuccess {
+            throw KeychainError.saveFailed(status: addStatus)
         }
     }
 }
