@@ -22,6 +22,8 @@ This file only covers *how the work is split and how agents must behave*.
 7. Copy/tone: `SCREENS.md` A.2. No calorie prescriptions, no medical advice, no miss-shaming.
 8. Finish by: build green, tests green, `git status` clean, then append a section to `Design/STATUS.md` (what was done, deviations, open issues, device checks) and print a concise final report.
 
+9. **Handoff protocol (important).** Agents have small context windows and get replaced. Keep `Design/handoff/<your-branch>.md` current: after EVERY commit update its sections *Done*, *In progress*, *Next steps*, *Gotchas/decisions*, *How to verify*. Read the existing handoff file first if one exists — you may be a replacement for an agent that ran out of context; continue from it, do not restart. When you notice your context is more than ~60% used, finish the current small step, commit, update the handoff file, and stop with a one-line report; the orchestrator will spawn a replacement from it. Work in small steps with a commit per step. Never claim success from anything but a passing `xcodebuild test`.
+
 ## Phases
 - **Phase 1** (1 agent): M0 + M1 — project setup, models, units, Clock.
 - **Phase 2** (3 agents, parallel worktrees): A = M2 planning engine; B = M3 health sync/matching/misses + M5 WorkoutKit mapper/export service (no UI); C = M7 coach core (LLM client, schemas, prompts, pipeline, fallbacks; no UI).
