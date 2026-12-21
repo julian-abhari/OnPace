@@ -294,8 +294,8 @@ enum Strings {
         }
         
         // Plan preview
-        static func startPlan = "Start Plan"
-        static func planPreview = "Plan Preview"
+        static let startPlan = "Start Plan"
+        static let planPreview = "Plan Preview"
         
         // Feasibility
         static func feasibilityRealistic() -> String { "Realistic" }

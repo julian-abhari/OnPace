@@ -23,7 +23,7 @@ struct Pace: Sendable, Equatable {
     
     /// Convert to minutes per mile.
     var minPerMi: Double {
-        secPerKm * KM_TO_MI_FACTOR
+        secPerKm * Self.KM_TO_MI_FACTOR
     }
     
     /// Convert to minutes per kilometer (as a Double).
@@ -38,7 +38,7 @@ struct Pace: Sendable, Equatable {
     
     /// Convert to mph.
     var milesPerHour: Double {
-        kmPerHour * KM_TO_MI_FACTOR
+        kmPerHour * Self.KM_TO_MI_FACTOR
     }
     
     // MARK: Constants
@@ -96,14 +96,14 @@ struct Pace: Sendable, Equatable {
         case .default:
             let minutes = Int(secPerKm) / 60
             let seconds = Int(secPerKm) % 60
-            String(format: "%d:%02d/km", minutes, seconds)
+            return String(format: "%d:%02d/km", minutes, seconds)
         case .precise:
-            String(format: "%.1f sec/km", secPerKm)
+            return String(format: "%.1f sec/km", secPerKm)
         case .rounded:
             let rounded = (secPerKm / 5).rounded() * 5
             let minutes = Int(rounded) / 60
             let seconds = Int(rounded) % 60
-            String(format: "%d:%02d/km", minutes, seconds)
+            return String(format: "%d:%02d/km", minutes, seconds)
         }
     }
     
@@ -113,14 +113,14 @@ struct Pace: Sendable, Equatable {
         case .default:
             let minutes = Int(minPerMi)
             let seconds = Int((minPerMi - Double(minutes)) * 60)
-            String(format: "%d:%02d/mi", minutes, seconds)
+            return String(format: "%d:%02d/mi", minutes, seconds)
         case .precise:
-            String(format: "%.1f min/mi", minPerMi)
+            return String(format: "%.1f min/mi", minPerMi)
         case .rounded:
             let roundedMinPerMi = (minPerMi * 2).rounded() / 2
             let minutes = Int(roundedMinPerMi)
             let seconds = Int((roundedMinPerMi - Double(minutes)) * 60)
-            String(format: "%d:%02d/mi", minutes, seconds)
+            return String(format: "%d:%02d/mi", minutes, seconds)
         }
     }
     
@@ -141,7 +141,7 @@ struct Pace: Sendable, Equatable {
                 return Pace(secPerKm: Double(minutes * 60 + seconds))
             } else {
                 let minPerMi = Double(minutes) + Double(seconds) / 60
-                return Pace(secPerKm: minPerMi / KM_TO_MI_FACTOR)
+                return Pace(secPerKm: minPerMi / Self.KM_TO_MI_FACTOR)
             }
         }
         
@@ -167,15 +167,15 @@ struct Pace: Sendable, Equatable {
     /// Verify that converting to min/mi and back preserves the original value (within tolerance).
     var roundTripMinPerMi: Bool {
         let minPerMi = self.minPerMi
-        let backToSecPerKm = minPerMi / KM_TO_MI_FACTOR
-        abs(secPerKm - backToSecPerKm) < 0.01  // Within 0.01 sec/km
+        let backToSecPerKm = minPerMi / Self.KM_TO_MI_FACTOR
+        return abs(secPerKm - backToSecPerKm) < 0.01  // Within 0.01 sec/km
     }
     
     /// Verify that converting to km/h and back preserves the original value.
     var roundTripKmPerHour: Bool {
         let kmh = self.kmPerHour
         let backToSecPerKm = 3600 / kmh
-        abs(secPerKm - backToSecPerKm) < 0.01
+        return abs(secPerKm - backToSecPerKm) < 0.01
     }
 }
 
@@ -215,7 +215,7 @@ extension String {
         for i in 1..<match.numberOfRanges {
             let range = Range(match.range(at: i), in: self)
             if let range = range {
-                groups.append(self[range])
+                groups.append(String(self[range]))
             } else {
                 groups.append("")
             }
@@ -232,7 +232,7 @@ struct PaceRange: Sendable, Equatable {
     let fastSecPerKm: Double
     let slowSecPerKm: Double
     
-    init(fastSecPerKm: Double, slowSecPerPerKm: Double) {
+    init(fastSecPerKm: Double, slowSecPerKm: Double) {
         self.fastSecPerKm = fastSecPerKm
         self.slowSecPerKm = slowSecPerKm
     }

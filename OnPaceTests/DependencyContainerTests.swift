@@ -8,18 +8,18 @@ import XCTest
 
 final class DependencyContainerTests: XCTestCase {
     
-    func testMockHealthDataSource() throws {
+    func testMockHealthDataSource() async throws {
         let mockHealth = MockHealthDataSource()
         
         // Should be authorized by default in mock
         XCTAssertEqual(mockHealth.authorizationStatus, .authorizedOrUnknown)
         
         // Should return scripted values
-        let energy = try mockHealth.queryEnergy(for: Date(), sourceBundleID: nil)
+        let energy = try await mockHealth.queryEnergy(for: Date(), sourceBundleID: nil)
         XCTAssertEqual(energy.activeKcal, 450)
     }
     
-    func testMockHealthDataSourceAddWorkout() throws {
+    func testMockHealthDataSourceAddWorkout() async throws {
         let mockHealth = MockHealthDataSource()
         
         let workout = WorkoutSummary(
@@ -34,11 +34,11 @@ final class DependencyContainerTests: XCTestCase {
         
         mockHealth.addWorkout(workout)
         
-        let workouts = try mockHealth.queryWorkouts(after: Date(timeIntervalSinceReferenceDate: 0), limit: 10)
+        let workouts = try await mockHealth.queryWorkouts(after: Date(timeIntervalSinceReferenceDate: 0), limit: 10)
         XCTAssertEqual(workouts.count, 1)
     }
     
-    func testMockHealthDataSourceClear() throws {
+    func testMockHealthDataSourceClear() async throws {
         let mockHealth = MockHealthDataSource()
         
         let workout = WorkoutSummary(
@@ -58,7 +58,7 @@ final class DependencyContainerTests: XCTestCase {
         XCTAssertEqual(mockHealth.workouts.count, 0)
     }
     
-    func testMockWatchExporter() throws {
+    func testMockWatchExporter() async throws {
         let mockExporter = MockWatchExporter()
         
         let spec = WorkoutSpec.easyRun(distanceMeters: 5000)
@@ -72,11 +72,11 @@ final class DependencyContainerTests: XCTestCase {
         }
     }
     
-    func testMockWatchExporterClear() throws {
+    func testMockWatchExporterClear() async throws {
         let mockExporter = MockWatchExporter()
         
         let spec = WorkoutSpec.easyRun(distanceMeters: 5000)
-        try await mockExporter.scheduleWorkout(spec)
+        _ = try await mockExporter.scheduleWorkout(spec)
         
         XCTAssertEqual(mockExporter.scheduledWorkouts.count, 1)
         
@@ -84,7 +84,7 @@ final class DependencyContainerTests: XCTestCase {
         XCTAssertEqual(mockExporter.scheduledWorkouts.count, 0)
     }
     
-    func testMockLLMClient() throws {
+    func testMockLLMClient() async throws {
         let mockClient = MockLLMClient()
         
         XCTAssertEqual(mockClient.connectionStatus, .offline(reason: "Mock client"))

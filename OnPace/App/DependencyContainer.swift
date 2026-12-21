@@ -323,7 +323,7 @@ enum WatchExportResult: Sendable, Equatable {
     case previewShown
     case notAuthorized
     case validationFailed(String)
-    case failed(Error)
+    case failed(String)  // Error description instead of Error type
 }
 
 // Real implementation (requires Apple Watch pairing)
@@ -368,7 +368,7 @@ final class MockWatchExporter: WatchExporting, @unchecked Sendable {
 
 // MARK: - Clock Protocol & Implementations
 
-/// Protocol for time-dependent operations. Enables deterministic testing with fixed clocks.
+/// Protocol for time-dependent operations. Enables deterministic testing with fixed clock.
 protocol Clock: Sendable {
     var now: Date { get }
     
@@ -378,17 +378,7 @@ protocol Clock: Sendable {
     func calendarDayComponents(from date: Date) -> CalendarDay
 }
 
-/// Calendar day representation for plan dates (handles time zones and DST)
-struct CalendarDay: Sendable, Equatable {
-    let date: Date  // Start of day in local time
-    let timeZoneIdentifier: String
-    let year: Int
-    let month: Int
-    let day: Int
-    let weekday: Int  // 1=Sunday, 2=Monday, etc.
-}
-
-/// System clock using actual device time
+// CalendarDay is defined in Core/Utilities/CalendarDay.swift
 final class SystemClock: Clock, @unchecked Sendable {
     private let calendar: Calendar
     
@@ -409,16 +399,11 @@ final class SystemClock: Clock, @unchecked Sendable {
     }
     
     func calendarDayComponents(from date: Date) -> CalendarDay {
-        let components = calendar.dateComponents([.year, .month, .day, .weekday], from: date)
         let timeZoneIdentifier = calendar.timeZone.identifier
         
         return CalendarDay(
             date: startOfDay(for: date),
-            timeZoneIdentifier: timeZoneIdentifier,
-            year: components.year ?? 0,
-            month: components.month ?? 1,
-            day: components.day ?? 1,
-            weekday: components.weekday ?? 1
+            timeZoneIdentifier: timeZoneIdentifier
         )
     }
 }
@@ -447,22 +432,17 @@ final class MockClock: Clock, @unchecked Sendable {
     }
     
     func calendarDayComponents(from date: Date) -> CalendarDay {
-        let components = calendar.dateComponents([.year, .month, .day, .weekday], from: date)
         let timeZoneIdentifier = calendar.timeZone.identifier
         
         return CalendarDay(
             date: startOfDay(for: date),
-            timeZoneIdentifier: timeZoneIdentifier,
-            year: components.year ?? 0,
-            month: components.month ?? 1,
-            day: components.day ?? 1,
-            weekday: components.weekday ?? 1
+            timeZoneIdentifier: timeZoneIdentifier
         )
     }
     
     /// Advance the mock clock by specified intervals
     func advance(by seconds: TimeInterval) {
-        currentDate.addingTimeInterval(seconds)
+        currentDate = currentDate.addingTimeInterval(seconds)
     }
     
     /// Set the mock clock to a specific date

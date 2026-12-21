@@ -16,8 +16,7 @@ struct OnPaceApp: App {
         ])
         let modelConfiguration = ModelConfiguration(
             schema: schema,
-            isStoredInMemoryOnly: false,
-            name: "OnPaceSchema"
+            isStoredInMemoryOnly: false
         )
 
         do {
@@ -29,8 +28,7 @@ struct OnPaceApp: App {
 
     var body: some Scene {
         WindowGroup {
-            AppRouter()
-                .modelContainer(sharedModelContainer)
+            AppRouterView()
         }
     }
 }
@@ -51,7 +49,4 @@ enum OnPaceSchemaVersion: Int, Codable {
 // MARK: - Migration Plan Skeleton
 
 /// Placeholder for future schema migrations.
-struct SchemaMigrationPlan: ModelMigrationPlan {
-    // Migrations will be added as models evolve.
-    // See: https://developer.apple.com/documentation/swiftdata/modelmigrationplan
-}
+/// Note: Actual migration plans will be created when models evolve.

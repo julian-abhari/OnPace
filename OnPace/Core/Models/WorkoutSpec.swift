@@ -203,9 +203,9 @@ struct StepSpec: Codable, Equatable {
         switch goal {
         case .open:
             // Open steps have no fixed duration - use a default estimate
-            5 * 60  // 5 minutes default
+            return 5 * 60  // 5 minutes default
         case .time(let seconds):
-            Double(seconds)
+            return Double(seconds)
         case .distance(let meters):
             // Estimate based on pace
             let pace = targetPaceSecPerKm ?? 391  // Default easy pace
@@ -219,13 +219,13 @@ struct StepSpec: Codable, Equatable {
         case .open:
             // Open steps - estimate based on default duration and easy pace
             let defaultDuration = 5 * 60  // 5 minutes
-            return defaultDuration * easyPaceSecPerKm / 1000
+            return Double(defaultDuration) * easyPaceSecPerKm / 1000
         case .time(let seconds):
             // Distance = time / pace
             let pace = targetPaceSecPerKm ?? easyPaceSecPerKm
             return (Double(seconds) / pace) * 1000
         case .distance(let meters):
-            Double(meters)
+            return Double(meters)
         }
     }
 }
@@ -337,7 +337,7 @@ enum StepContext: String {
 // MARK: - WorkoutSpecViolation
 
 /// A validation violation for a workout spec.
-enum WorkoutSpecViolation: Error, Sendable, Equatable {
+enum WorkoutSpecViolation: Codable, Error, Sendable, Equatable {
     // Top-level violations
     case displayNameRequired
     
@@ -410,7 +410,6 @@ extension WorkoutSpec {
         case warmup
         case blocks
         case cooldown
-        case schemaVersion = "_schemaVersion"
     }
 }
 

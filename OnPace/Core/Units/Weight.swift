@@ -16,7 +16,7 @@ struct Weight: Sendable, Equatable {
     }
     
     init(pounds: Double) {
-        self.kg = pounds / POUNDS_PER_KG
+        self.kg = pounds / Self.POUNDS_PER_KG
     }
     
     // MARK: Constants
@@ -25,7 +25,7 @@ struct Weight: Sendable, Equatable {
     
     // MARK: Conversions
     
-    var pounds: Double { kg * POUNDS_PER_KG }
+    var pounds: Double { kg * Self.POUNDS_PER_KG }
     
     // MARK: Arithmetic
     
@@ -65,15 +65,15 @@ struct Weight: Sendable, Equatable {
         switch style {
         case .default:
             if kg >= 100 {
-                String(format: "%.0f kg", kg)
+                return String(format: "%.0f kg", kg)
             } else {
-                String(format: "%.1f kg", kg)
+                return String(format: "%.1f kg", kg)
             }
         case .precise:
-            String(format: "%.2f kg", kg)
+            return String(format: "%.2f kg", kg)
         case .rounded:
             let rounded = (kg * 2).rounded() / 2
-            String(format: "%.1f kg", rounded)
+            return String(format: "%.1f kg", rounded)
         }
     }
     
@@ -82,15 +82,15 @@ struct Weight: Sendable, Equatable {
         switch style {
         case .default:
             if lbs >= 200 {
-                String(format: "%.0f lb", lbs)
+                return String(format: "%.0f lb", lbs)
             } else {
-                String(format: "%.1f lb", lbs)
+                return String(format: "%.1f lb", lbs)
             }
         case .precise:
-            String(format: "%.2f lb", lbs)
+            return String(format: "%.2f lb", lbs)
         case .rounded:
             let rounded = lbs.rounded()
-            String(format: "%.0f lb", rounded)
+            return String(format: "%.0f lb", rounded)
         }
     }
     
@@ -103,10 +103,10 @@ struct Weight: Sendable, Equatable {
         
         // Try patterns: "70 kg", "150lb", "150 lbs"
         let patterns: [(pattern: String, factor: Double)] = [
-            #"(?i)^([\d.]+)\s*kg$"#, 1,
-            #"(?i)^([\d.]+)\s*lb$"#, 1 / POUNDS_PER_KG,
-            #"(?i)^([\d.]+)\s*lbs$"#, 1 / POUNDS_PER_KG,
-            #"(?i)^([\d.]+)\s*pounds$"#, 1 / POUNDS_PER_KG,
+            (pattern: #"(?i)^([\d.]+)\s*kg$"#, factor: 1),
+            (pattern: #"(?i)^([\d.]+)\s*lb$"#, factor: 1 / Self.POUNDS_PER_KG),
+            (pattern: #"(?i)^([\d.]+)\s*lbs$"#, factor: 1 / Self.POUNDS_PER_KG),
+            (pattern: #"(?i)^([\d.]+)\s*pounds$"#, factor: 1 / Self.POUNDS_PER_KG),
         ]
         
         for (pattern, factor) in patterns {
@@ -127,8 +127,8 @@ struct Weight: Sendable, Equatable {
     /// Verify that converting to pounds and back preserves the original value (within tolerance).
     var roundTripPounds: Bool {
         let lbs = pounds
-        let backToKg = lbs / POUNDS_PER_KG
-        abs(kg - backToKg) < 0.01  // Within 10 grams
+        let backToKg = lbs / Self.POUNDS_PER_KG
+        return abs(kg - backToKg) < 0.01  // Within 10 grams
     }
 }
 

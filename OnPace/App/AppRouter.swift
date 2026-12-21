@@ -6,10 +6,9 @@
 //
 
 import SwiftUI
-import Observation
+import Combine
 
-@Observable
-final class AppRouter {
+final class AppRouter: ObservableObject {
     // MARK: - Tab Selection
     
     enum Tab: Int, CaseIterable {
@@ -40,11 +39,11 @@ final class AppRouter {
         }
     }
     
-    var selectedTab: Tab = .today
+    @Published var selectedTab: Tab = .today
     
     // MARK: - Sheet Routing
     
-    enum ActiveSheet: Equatable {
+    enum ActiveSheet: Identifiable {
         case onboarding
         case workoutDetail(workoutID: UUID)
         case planAdjust
@@ -53,69 +52,94 @@ final class AppRouter {
         case planBuilder
         case coachConnection
         case watchExport(workoutID: UUID)
+        
+        var id: String {
+            switch self {
+            case .onboarding: "onboarding"
+            case .workoutDetail(let id): "workout-\(id)"
+            case .planAdjust: "plan-adjust"
+            case .missedRun(let id): "missed-\(id)"
+            case .generatedWorkoutPreview: "workout-preview"
+            case .planBuilder: "plan-builder"
+            case .coachConnection: "coach-connection"
+            case .watchExport(let id): "watch-export-\(id)"
+            }
+        }
     }
     
-    var activeSheet: ActiveSheet?
+    @Published var activeSheet: ActiveSheet?
     
     // MARK: - Navigation State
     
     var pushPath = NavigationPath()
 }
 
+// MARK: - View Wrapper
+
+struct AppRouterView: View {
+    @StateObject var router = AppRouter()
+    
+    var body: some View {
+        router.body
+    }
+}
+
 // MARK: - Root View
 
 extension AppRouter {
     var body: some View {
-        TabView(selection: $selectedTab) {
-            TodayPlaceholder()
+        TabView(selection: Binding(
+            get: { self.selectedTab },
+            set: { self.selectedTab = $0 }
+        )) {
+            Text("Today Placeholder")
                 .tabItem {
-                    Label("Today", systemImage: Tab.selectedTab.systemImageName)
+                    Label("Today", systemImage: "flag")
                 }
                 .tag(Tab.today)
             
-            PlanPlaceholder()
+            Text("Plan Placeholder")
                 .tabItem {
-                    Label("Plan", systemImage: Tab.plan.systemImageName)
+                    Label("Plan", systemImage: "calendar")
                 }
                 .tag(Tab.plan)
             
-            CoachPlaceholder()
+            Text("Coach Placeholder")
                 .tabItem {
-                    Label("Coach", systemImage: Tab.coach.systemImageName)
+                    Label("Coach", systemImage: "bubble.right")
                 }
                 .tag(Tab.coach)
             
-            ProgressPlaceholder()
+            Text("Progress Placeholder")
                 .tabItem {
-                    Label("Progress", systemImage: Tab.progress.systemImageName)
+                    Label("Progress", systemImage: "chart.bar.fill")
                 }
                 .tag(Tab.progress)
             
-            SettingsPlaceholder()
+            Text("Settings Placeholder")
                 .tabItem {
-                    Label("Settings", systemImage: Tab.settings.systemImageName)
+                    Label("Settings", systemImage: "gear")
                 }
                 .tag(Tab.settings)
         }
-        .sheet(item: $activeSheet) { sheet in
-            switch sheet {
-            case .onboarding:
-                OnboardingPlaceholder()
-            case .workoutDetail(let id):
-                WorkoutDetailPlaceholder(workoutID: id)
-            case .planAdjust:
-                PlanAdjustPlaceholder()
-            case .missedRun(let id):
-                MissedRunPlaceholder(workoutID: id)
-            case .generatedWorkoutPreview(let spec):
-                GeneratedWorkoutPlaceholder(spec: spec)
-            case .planBuilder:
-                PlanBuilderPlaceholder()
-            case .coachConnection:
-                CoachConnectionPlaceholder()
-            case .watchExport(let id):
-                WatchExportPlaceholder(workoutID: id)
-            }
+        .sheet(item: Binding(
+            get: { self.activeSheet },
+            set: { self.activeSheet = $0 }
+        )) { sheet in
+            Text("Sheet Placeholder: \(self.sheetDescription(sheet))")
+        }
+    }
+    
+    private func sheetDescription(_ sheet: ActiveSheet) -> String {
+        switch sheet {
+        case .onboarding: "Onboarding"
+        case .workoutDetail: "Workout Detail"
+        case .planAdjust: "Plan Adjust"
+        case .missedRun: "Missed Run"
+        case .generatedWorkoutPreview: "Workout Preview"
+        case .planBuilder: "Plan Builder"
+        case .coachConnection: "Coach Connection"
+        case .watchExport: "Watch Export"
         }
     }
 }

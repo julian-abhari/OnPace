@@ -18,7 +18,7 @@ struct CalendarDay: Sendable, Equatable {
     let weekday: Int  // 1=Sunday, 2=Monday, ..., 7=Saturday
     
     init(date: Date, timeZoneIdentifier: String) {
-        let calendar = Calendar(identifier: .current)
+        let calendar = Calendar.current
         var components = calendar.dateComponents([.year, .month, .day, .weekday], from: date)
         
         self.date = calendar.startOfDay(for: date)
@@ -31,7 +31,7 @@ struct CalendarDay: Sendable, Equatable {
     
     init(year: Int, month: Int, day: Int, timeZoneIdentifier: String) {
         var components = DateComponents(
-            calendar: Calendar(identifier: .current),
+            calendar: Calendar.current,
             timeZone: TimeZone(identifier: timeZoneIdentifier),
             year: year,
             month: month,
@@ -57,7 +57,7 @@ struct CalendarDay: Sendable, Equatable {
     
     /// The end of this calendar day (just before midnight).
     var endOfDay: Date {
-        let calendar = Calendar(identifier: .current)
+        let calendar = Calendar.current
         var components = DateComponents(day: 1)
         return calendar.date(byAdding: components, to: date) ?? date
     }
@@ -78,7 +78,7 @@ struct CalendarDay: Sendable, Equatable {
     
     /// Get the next calendar day.
     var nextDay: CalendarDay {
-        let calendar = Calendar(identifier: .current)
+        let calendar = Calendar.current
         if let nextDate = calendar.date(byAdding: .day, value: 1, to: date) {
             return CalendarDay(date: nextDate, timeZoneIdentifier: timeZoneIdentifier)
         }
@@ -87,7 +87,7 @@ struct CalendarDay: Sendable, Equatable {
     
     /// Get the previous calendar day.
     var previousDay: CalendarDay {
-        let calendar = Calendar(identifier: .current)
+        let calendar = Calendar.current
         if let prevDate = calendar.date(byAdding: .day, value: -1, to: date) {
             return CalendarDay(date: prevDate, timeZoneIdentifier: timeZoneIdentifier)
         }
@@ -96,7 +96,7 @@ struct CalendarDay: Sendable, Equatable {
     
     /// Get the day offset by specified number of days.
     func dayOffset(_ days: Int) -> CalendarDay {
-        let calendar = Calendar(identifier: .current)
+        let calendar = Calendar.current
         if let offsetDate = calendar.date(byAdding: .day, value: days, to: date) {
             return CalendarDay(date: offsetDate, timeZoneIdentifier: timeZoneIdentifier)
         }
@@ -254,8 +254,9 @@ struct CalendarDayRange {
 enum DSTHelper {
     /// Check if a date falls on a DST transition day.
     static func isDSTTransition(_ date: Date, timeZone: TimeZone = .current) -> Bool {
-        let calendar = Calendar.current
-        let components = calendar.dateComponents([.hour], from: date, in: timeZone)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let components = calendar.dateComponents([.hour], from: date)
         
         // DST transitions typically happen at 2:00 AM
         return components.hour == 2

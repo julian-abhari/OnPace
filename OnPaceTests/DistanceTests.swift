@@ -64,14 +64,14 @@ final class DistanceTests: XCTestCase {
     func testDistanceParsing() throws {
         let kmParsed = Distance.parse("5 km")
         XCTAssertNotNil(kmParsed)
-        XCTAssertEqual(kmParsed?.meters, 5000, accuracy: 0.01)
+        XCTAssertEqual(kmParsed!.meters, 5000, accuracy: 0.01)
         
         let milesParsed = Distance.parse("3.2 mi")
         XCTAssertNotNil(milesParsed)
         
         let metersParsed = Distance.parse("1000m")
         XCTAssertNotNil(metersParsed)
-        XCTAssertEqual(metersParsed?.meters, 1000, accuracy: 0.01)
+        XCTAssertEqual(metersParsed!.meters, 1000, accuracy: 0.01)
     }
     
     func testRoundTripProperty() throws {

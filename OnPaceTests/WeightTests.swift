@@ -51,7 +51,7 @@ final class WeightTests: XCTestCase {
     func testWeightParsing() throws {
         let kgParsed = Weight.parse("70 kg")
         XCTAssertNotNil(kgParsed)
-        XCTAssertEqual(kgParsed?.kg, 70.0, accuracy: 0.01)
+        XCTAssertEqual(kgParsed!.kg, 70.0, accuracy: 0.01)
         
         let lbParsed = Weight.parse("150 lb")
         XCTAssertNotNil(lbParsed)
@@ -60,7 +60,7 @@ final class WeightTests: XCTestCase {
         XCTAssertNotNil(lbsParsed)
     }
     
-    func testBMI Calculation() throws {
+    func testBMICalculation() throws {
         let weight = Weight(kg: 70.0)
         let bmi = weight.bmi(heightMeters: 1.75)
         

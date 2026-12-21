@@ -20,14 +20,14 @@ struct Distance: Sendable, Equatable {
     }
     
     init(miles: Double) {
-        self.meters = miles * MILES_TO_METERS
+        self.meters = miles * Self.MILES_TO_METERS
     }
     
     // MARK: Conversions
     
     var kilometers: Double { meters / 1000 }
     
-    var miles: Double { meters / MILES_TO_METERS }
+    var miles: Double { meters / Self.MILES_TO_METERS }
     
     // MARK: Constants
     
@@ -73,17 +73,17 @@ struct Distance: Sendable, Equatable {
         switch style {
         case .default:
             if km >= 10 {
-                String(format: "%.0f km", km)
+                return String(format: "%.0f km", km)
             } else if km >= 1 {
-                String(format: "%.1f km", km)
+                return String(format: "%.1f km", km)
             } else {
-                String(format: "%.0f m", km * 1000)
+                return String(format: "%.0f m", km * 1000)
             }
         case .precise:
-            String(format: "%.2f km", km)
+            return String(format: "%.2f km", km)
         case .rounded:
             let rounded = (km * 10).rounded() / 10
-            String(format: "%.1f km", rounded)
+            return String(format: "%.1f km", rounded)
         }
     }
     
@@ -92,17 +92,17 @@ struct Distance: Sendable, Equatable {
         switch style {
         case .default:
             if mi >= 10 {
-                String(format: "%.0f mi", mi)
+                return String(format: "%.0f mi", mi)
             } else if mi >= 1 {
-                String(format: "%.1f mi", mi)
+                return String(format: "%.1f mi", mi)
             } else {
-                String(format: "%.0f m", mi * 1609.344)
+                return String(format: "%.0f m", mi * 1609.344)
             }
         case .precise:
-            String(format: "%.2f mi", mi)
+            return String(format: "%.2f mi", mi)
         case .rounded:
             let rounded = (mi * 10).rounded() / 10
-            String(format: "%.1f mi", rounded)
+            return String(format: "%.1f mi", rounded)
         }
     }
     
@@ -115,10 +115,10 @@ struct Distance: Sendable, Equatable {
         
         // Try patterns: "5 km", "3.2mi", "1000m", "5km"
         let patterns: [(pattern: String, factor: Double)] = [
-            #"(?i)^([\d.]+)\s*km$"#, 1000,
-            #"(?i)^([\d.]+)\s*m$"#, 1,  // meters (no decimal expected)
-            #"(?i)^([\d.]+)\s*mi$"#, MILES_TO_METERS,
-            #"(?i)^([\d.]+)\s*miles$"#, MILES_TO_METERS,
+            (pattern: #"(?i)^([\d.]+)\s*km$"#, factor: 1000),
+            (pattern: #"(?i)^([\d.]+)\s*m$"#, factor: 1),  // meters (no decimal expected)
+            (pattern: #"(?i)^([\d.]+)\s*mi$"#, factor: Self.MILES_TO_METERS),
+            (pattern: #"(?i)^([\d.]+)\s*miles$"#, factor: Self.MILES_TO_METERS),
         ]
         
         for (pattern, factor) in patterns {
@@ -139,15 +139,15 @@ struct Distance: Sendable, Equatable {
     /// Verify that converting to miles and back preserves the original value (within tolerance).
     var roundTripMiles: Bool {
         let miles = self.miles
-        let backToMeters = miles * MILES_TO_METERS
-        abs(meters - backToMeters) < 0.001  // Within 1mm
+        let backToMeters = miles * Self.MILES_TO_METERS
+        return abs(meters - backToMeters) < 0.001  // Within 1mm
     }
     
     /// Verify that converting to kilometers and back preserves the original value.
     var roundTripKilometers: Bool {
         let km = self.kilometers
         let backToMeters = km * 1000
-        abs(meters - backToMeters) < 0.001  // Within 1mm
+        return abs(meters - backToMeters) < 0.001  // Within 1mm
     }
 }
 

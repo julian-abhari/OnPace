@@ -43,7 +43,7 @@ final class PaceTests: XCTestCase {
     func testPaceParsingKm() throws {
         let parsed = Pace.parse("5:30/km")
         XCTAssertNotNil(parsed)
-        XCTAssertEqual(parsed?.secPerKm, 330, accuracy: 0.1)
+        XCTAssertEqual(parsed!.secPerKm, 330, accuracy: 0.1)
     }
     
     func testPaceParsingMi() throws {
@@ -54,7 +54,7 @@ final class PaceTests: XCTestCase {
     func testPaceParsingSecPerKm() throws {
         let parsed = Pace.parse("186 sec/km")
         XCTAssertNotNil(parsed)
-        XCTAssertEqual(parsed?.secPerKm, 186, accuracy: 0.1)
+        XCTAssertEqual(parsed!.secPerKm, 186, accuracy: 0.1)
     }
     
     func testPaceRange() throws {

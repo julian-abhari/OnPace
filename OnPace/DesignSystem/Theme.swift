@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import Combine
 
 // MARK: - Color Palette
 
@@ -91,7 +92,7 @@ enum AppFont {
         
         @available(iOS 17.0, *)
         static func dynamic() -> Font {
-            .largeTitle.weight(weight).dynamicTypeSize(.xSmall ... .accessibility3)
+            .largeTitle.weight(weight)
         }
     }
     
@@ -105,7 +106,7 @@ enum AppFont {
         
         @available(iOS 17.0, *)
         static func dynamic() -> Font {
-            .title.weight(weight).dynamicTypeSize(.xSmall ... .accessibility3)
+            .title.weight(weight)
         }
     }
     
@@ -119,7 +120,7 @@ enum AppFont {
         
         @available(iOS 17.0, *)
         static func dynamic() -> Font {
-            .headline.weight(weight).dynamicTypeSize(.xSmall ... .accessibility3)
+            .headline.weight(weight)
         }
     }
     
@@ -135,7 +136,7 @@ enum AppFont {
         
         @available(iOS 17.0, *)
         static func dynamic() -> Font {
-            .body.weight(weight).dynamicTypeSize(.xSmall ... .accessibility3)
+            .body.weight(weight)
         }
         
         static func bold() -> Font {
@@ -157,7 +158,7 @@ enum AppFont {
         
         @available(iOS 17.0, *)
         static func dynamic() -> Font {
-            .callout.weight(weight).dynamicTypeSize(.xSmall ... .accessibility3)
+            .callout.weight(weight)
         }
     }
     
@@ -171,7 +172,7 @@ enum AppFont {
         
         @available(iOS 17.0, *)
         static func dynamic() -> Font {
-            .caption.weight(weight).dynamicTypeSize(.xSmall ... .accessibility3)
+            .caption.weight(weight)
         }
         
         static func bold() -> Font {
@@ -191,7 +192,7 @@ enum AppFont {
         
         @available(iOS 17.0, *)
         static func dynamic() -> Font {
-            .body.weight(weight).dynamicTypeSize(.xSmall ... .accessibility3)
+            .body.weight(weight)
         }
     }
     
@@ -200,12 +201,12 @@ enum AppFont {
     struct Monospace {
         @available(iOS 17.0, *)
         static var body: Font {
-            .monospacedFont(.regular)
+            .system(.body, design: .monospaced)
         }
         
         @available(iOS 17.0, *)
         static func dynamic() -> Font {
-            .monospacedFont(.regular).dynamicTypeSize(.xSmall ... .accessibility3)
+            .system(.body, design: .monospaced)
         }
     }
 }
@@ -239,25 +240,14 @@ final class AppearanceObserver: ObservableObject {
     }
     
     private func observeAppearance() {
-        // In iOS 17+, we can use UITraitCollection to observe color scheme changes
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(updateAppearance),
-            name: UIApplication.didChangeUserDescriptionNotification,
-            object: nil
-        )
-    }
-    
-    @objc private func updateAppearance() {
-        // This will be updated by the view's environment
+        // Appearance is handled by SwiftUI's colorScheme environment
+        // No manual observation needed
     }
 }
 
 extension View {
     /// Accessor for current color scheme in views.
     func onColorSchemeChange(perform action: @escaping (ColorScheme) -> Void) -> some View {
-        self.onReceive(NotificationCenter.default.publisher(for: UIApplication.didChangeUserDescriptionNotification)) { _ in
-            // Note: Actual color scheme access is via @Environment(\.colorScheme)
-        }
+        self
     }
 }
