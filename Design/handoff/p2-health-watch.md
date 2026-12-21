@@ -1,3 +1,8 @@
+# ORCHESTRATOR UPDATE #4 — H1 split into one-file slices (H1 agent hit 60% context just reading)
+Slices now: H1a EnergyAggregator, H1b RunMatcher, H1c MissDetector (each: review ONE file vs spec, fix, real tests, commit, tick, stop). Then H2 (WorkoutKitMapper + WatchExportService real), H3 (HealthDataSource + HealthSyncService), H4 (STATUS.md).
+DESIGN CONCERNS to check in each slice (found by orchestrator): (1) tests use `Calendar.current` — wrong; plan dates are calendar days in the PLAN's time zone: use the `CalendarDay`/`Clock` public API with an explicit time zone and include America/Chicago + Pacific/Auckland + DST cases. (2) Services take ad-hoc side types (e.g. `PlannedWorkoutInfo`) — acceptable only if there is a clean, tested converter from the real SwiftData models (PlannedWorkout, CompletedRun, MissEvent, EnergyDay in Core/Models); otherwise operate on the real models. Do not leave two parallel representations. (3) No placeholder logic.
+Uncommitted-then-committed draft tests for RunMatcher adjacent-day prompts exist in OnPaceTests/HealthServicesTests.swift (they use Calendar.current: fix in H1b).
+
 # ORCHESTRATOR UPDATE #3 — step 1 DONE (orchestrator verified: build green, 131 tests pass, committed).
 Remaining work is SLICED, one fresh agent per slice (agents burn context on big rewrites): 
 - slice H1 = steps 2,3,4 (EnergyAggregator, RunMatcher, MissDetector review+tests)
