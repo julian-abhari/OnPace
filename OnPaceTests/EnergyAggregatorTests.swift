@@ -52,22 +52,20 @@ final class EnergyAggregatorTests: XCTestCase {
         let mockHealthDataSource = MockHealthDataSource()
         let clock = SystemClock()
         let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
-        
+
         // Script intake data for March 15, 2024 (using default America/Chicago time zone)
         let today = testDate(2024, 3, 15)
         mockHealthDataSource.scriptDietaryEnergy(for: today, sourceID: "com.example.foodtracker", kcal: 2000, count: 5)
-        
-        // Script basal samples to represent a full day's worth (1600 kcal)
-        // This simulates complete basal data for the day
-        let fullDayBasal = 1600.0
-        mockHealthDataSource.scriptBasalSamples([EnergySample(date: clock.startOfDay(for: today, in: "America/Chicago"), kcal: fullDayBasal)])
-        
+
+        // Script burned energy (active + basal) so deficit is computable.
+        mockHealthDataSource.scriptEnergy(for: today, activeKcal: 450, basalKcal: 1600)
+
         let energy = await aggregator.dailyEnergy(for: today, preferredSourceID: nil)
-        
+
         // Should have intake and compute deficit
         XCTAssertEqual(energy.intakeKcal, 2000)
         XCTAssertEqual(energy.intakeEntryCount, 5)
-        
+
         // deficit = totalBurned - intake = (450 + 1600) - 2000 = 50
         XCTAssertEqual(energy.deficitKcal, 50)
     }
@@ -79,12 +77,18 @@ final class EnergyAggregatorTests: XCTestCase {
         // Use a MockClock set to March 15, 2024 so that date is "today"
         let clock = MockClock(referenceDate: testDate(2024, 3, 15))
         let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
-        
+
         let today = testDate(2024, 3, 15)
+        // Script burned summary so the read is known; basal samples determine "so far".
+        mockHealthDataSource.scriptEnergy(for: today, activeKcal: 200, basalKcal: 1600)
+        let startOfDay = clock.startOfDay(for: today, in: "America/Chicago")
+        mockHealthDataSource.scriptBasalSamples([EnergySample(date: startOfDay, kcal: 300)])
+
         let energy = await aggregator.dailyEnergy(for: today, preferredSourceID: nil)
-        
-        // Per spec: for "today", basal should be marked as partial (so far)
+
+        // Per spec: for "today", basal should be marked as partial (so far) and use samples.
         XCTAssertTrue(energy.isPartialDay, "Today should be a partial day")
+        XCTAssertEqual(energy.basalKcal, 300, "Today's basal should be the 'so far' sum of samples")
     }
     
     func testEnergyAggregator_basalSoFar_usesActualSamples() async {
@@ -93,20 +97,22 @@ final class EnergyAggregatorTests: XCTestCase {
         let baseDate = testDate(2024, 3, 15)
         let clock = MockClock(referenceDate: baseDate.addingTimeInterval(15 * 3600))  // 3 PM
         let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
-        
+
         let today = testDate(2024, 3, 15)
         let startOfDay = clock.startOfDay(for: today, in: "America/Chicago")
-        
-        // Script actual basal samples for "so far" calculation (all before 3 PM)
+
+        // Script burned summary (active known); basal "so far" comes from samples.
+        mockHealthDataSource.scriptEnergy(for: today, activeKcal: 450, basalKcal: 1600)
         let sample1 = EnergySample(date: startOfDay, kcal: 200)
         let sample2 = EnergySample(date: startOfDay.addingTimeInterval(3600), kcal: 180)
         let sample3 = EnergySample(date: startOfDay.addingTimeInterval(7200), kcal: 175)
         mockHealthDataSource.scriptBasalSamples([sample1, sample2, sample3])
-        
+
         let energy = await aggregator.dailyEnergy(for: today, preferredSourceID: nil)
-        
+
         // Should sum actual samples (200 + 180 + 175 = 555)
         XCTAssertEqual(energy.basalKcal, 555)
+        XCTAssertTrue(energy.isPartialDay)
     }
     
     // MARK: - Multi-Source Intake Tests
@@ -160,23 +166,21 @@ final class EnergyAggregatorTests: XCTestCase {
         mockHealthDataSource.scriptDietaryEnergy(for: day1, sourceID: "com.example.foodtracker", kcal: 2000, count: 5)
         mockHealthDataSource.scriptDietaryEnergy(for: day2, sourceID: "com.example.foodtracker", kcal: 1800, count: 4)
         
-        // Script basal for historical days (full day = 1600 kcal)
-        let startOfDay1 = clock.startOfDay(for: day1, in: "America/Chicago")
-        let startOfDay2 = clock.startOfDay(for: day2, in: "America/Chicago")
-        mockHealthDataSource.scriptBasalSamples([
-            EnergySample(date: startOfDay1, kcal: 1600),
-            EnergySample(date: startOfDay2, kcal: 1600)
-        ])
-        
+        // Script burned for historical (non-today) days.
+        mockHealthDataSource.scriptEnergy(for: day1, activeKcal: 400, basalKcal: 1600)
+        mockHealthDataSource.scriptEnergy(for: day2, activeKcal: 300, basalKcal: 1600)
+
         let energy1 = await aggregator.dailyEnergy(for: day1, preferredSourceID: "com.example.foodtracker")
         let energy2 = await aggregator.dailyEnergy(for: day2, preferredSourceID: "com.example.foodtracker")
-        
+
         // Historical days should not be partial
         XCTAssertFalse(energy1.isPartialDay)
         XCTAssertFalse(energy2.isPartialDay)
-        
+
         XCTAssertEqual(energy1.intakeKcal, 2000)
         XCTAssertEqual(energy2.intakeKcal, 1800)
+        XCTAssertEqual(energy1.basalKcal, 1600)
+        XCTAssertEqual(energy2.basalKcal, 1600)
     }
     
     // MARK: - DST Transition Tests
@@ -225,21 +229,23 @@ final class EnergyAggregatorTests: XCTestCase {
     
     // MARK: - Edge Cases
     
-    func testEnergyAggregator_emptySamplesReturnsZeroBasal() async {
+    func testEnergyAggregator_emptyBasalSamplesForToday_returnsNilUnknown() async {
+        // Spec (M3 / hard rule 7): failed/empty HealthKit read must yield nil/"unknown", never 0.
         let mockHealthDataSource = MockHealthDataSource()
         // Use a MockClock set to March 15, 2024 so that date is "today"
         let clock = MockClock(referenceDate: testDate(2024, 3, 15))
         let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
-        
+
         let today = testDate(2024, 3, 15)
-        
-        // No basal samples - script empty array
-        mockHealthDataSource.scriptBasalSamples([])
-        
+        mockHealthDataSource.scriptEnergy(for: today, activeKcal: 200, basalKcal: 1600)
+        mockHealthDataSource.scriptBasalSamples([]) // empty/unknown "so far" basal
+
         let energy = await aggregator.dailyEnergy(for: today, preferredSourceID: nil)
-        
-        // For partial day with no samples, basal should be 0
-        XCTAssertEqual(energy.basalKcal, 0)
+
+        // Empty basal samples => unknown (nil), never 0.
+        XCTAssertNil(energy.basalKcal, "Empty basal samples must be unknown (nil), never 0")
+        XCTAssertTrue(energy.isPartialDay)
+        XCTAssertNil(energy.totalBurnedKcal, "Unknown basal means total burned is unknown")
     }
     
     func testEnergyAggregator_futureDatesHandledCorrectly() async {
@@ -248,14 +254,68 @@ final class EnergyAggregatorTests: XCTestCase {
         let baseDate = testDate(2024, 3, 15)
         let clock = MockClock(referenceDate: baseDate.addingTimeInterval(15 * 3600))  // March 15 at 3 PM
         let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
-        
-        // Query for a future date (March 18, 2024)
+
+        // Query for a future date (March 18, 2024) with no scripted energy.
         let futureDate = testDate(2024, 3, 18)
         let energy = await aggregator.dailyEnergy(for: futureDate, preferredSourceID: "com.example.foodtracker")
-        
-        // Should have no intake data for future date (no scripted dietary energy)
+
+        // No scripted data => unknown, never 0.
         XCTAssertNil(energy.intakeKcal)
-        // Basal comes from queryEnergy which returns default 1600 for any date
-        XCTAssertEqual(energy.basalKcal, 1600)
+        XCTAssertNil(energy.activeKcal)
+        XCTAssertNil(energy.basalKcal)
+        XCTAssertNil(energy.totalBurnedKcal)
+        XCTAssertNil(energy.deficitKcal)
+    }
+
+    func testEnergyAggregator_queryEnergyFailure_yieldsUnknownNeverZero() async {
+        // Spec (M3 / hard rule 7): a failed/empty HealthKit read must yield nil/"unknown", never 0.
+        let mockHealthDataSource = MockHealthDataSource()
+        let clock = MockClock(referenceDate: testDate(2024, 3, 15))
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+
+        let day = testDate(2024, 3, 15)
+        mockHealthDataSource.shouldThrowOnQueryEnergy = true
+        mockHealthDataSource.scriptDietaryEnergy(for: day, sourceID: "com.example.foodtracker", kcal: 1800, count: 3)
+
+        let energy = await aggregator.dailyEnergy(for: day, preferredSourceID: "com.example.foodtracker")
+
+        XCTAssertNil(energy.activeKcal, "Failed active-energy read must be nil, never 0")
+        XCTAssertNil(energy.basalKcal, "Failed basal read must be nil, never 0")
+        XCTAssertNil(energy.totalBurnedKcal)
+        XCTAssertNil(energy.deficitKcal, "Deficit must not be computed from unknown burned values")
+        XCTAssertEqual(energy.intakeKcal, 1800)
+    }
+
+    func testEnergyAggregator_noEnergyData_yieldsUnknownNeverZero() async {
+        let mockHealthDataSource = MockHealthDataSource()
+        let clock = MockClock(referenceDate: testDate(2024, 3, 15))
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+
+        let day = testDate(2024, 3, 14) // historical, no scripted energy
+        let energy = await aggregator.dailyEnergy(for: day, preferredSourceID: nil)
+
+        XCTAssertNil(energy.activeKcal)
+        XCTAssertNil(energy.basalKcal)
+        XCTAssertNil(energy.totalBurnedKcal)
+        XCTAssertNil(energy.deficitKcal)
+        XCTAssertNil(energy.intakeKcal, "Missing intake must be nil, never 0")
+    }
+
+    func testEnergyAggregator_multipleSourcesWithoutPreference_flagsNeedsChoiceAndNoIntake() async {
+        // Spec 4: if multiple sources and no preferred source, ask once and show warning; don't guess.
+        let mockHealthDataSource = MockHealthDataSource()
+        let clock = MockClock(referenceDate: testDate(2024, 3, 15))
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+
+        let day = testDate(2024, 3, 14)
+        mockHealthDataSource.scriptEnergy(for: day, activeKcal: 300, basalKcal: 1600)
+        mockHealthDataSource.scriptDietaryEnergy(for: day, sourceID: "com.app.a", kcal: 1500, count: 2)
+        mockHealthDataSource.scriptDietaryEnergy(for: day, sourceID: "com.app.b", kcal: 2100, count: 5)
+
+        let energy = await aggregator.dailyEnergy(for: day, preferredSourceID: nil)
+
+        XCTAssertTrue(energy.intakeNeedsSourceChoice)
+        XCTAssertNil(energy.intakeKcal, "No intake must be assumed when source choice is ambiguous")
+        XCTAssertNil(energy.intakeSourceBundleID)
     }
 }

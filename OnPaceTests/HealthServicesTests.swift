@@ -25,6 +25,7 @@ final class HealthServicesTests: XCTestCase {
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
                 matchedRunID: nil
             )
         ]
@@ -61,6 +62,7 @@ final class HealthServicesTests: XCTestCase {
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
                 matchedRunID: nil
             )
         ]
@@ -94,6 +96,7 @@ final class HealthServicesTests: XCTestCase {
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
                 matchedRunID: nil
             )
         ]
@@ -108,7 +111,7 @@ final class HealthServicesTests: XCTestCase {
         
         switch result {
         case .noMatch(reason: let reason):
-            XCTAssertTrue(reason.contains("minimum"))
+            XCTAssertEqual(reason, .belowMinimumDistance)
         default:
             XCTFail("Expected noMatch for sub-minimum distance")
         }
@@ -140,8 +143,8 @@ final class HealthServicesTests: XCTestCase {
         
         let runDate = CalendarDay(date: Date(), timeZoneIdentifier: planTimeZone).date
         let plannedWorkouts = [
-            PlannedWorkoutView(id: UUID(), date: runDate, type: .easy, status: .planned, targetDistanceMeters: 3000, matchedRunID: nil),
-            PlannedWorkoutView(id: UUID(), date: runDate, type: .long, status: .planned, targetDistanceMeters: 10000, matchedRunID: nil)
+            PlannedWorkoutView(id: UUID(), date: runDate, type: .easy, status: .planned, targetDistanceMeters: 3000, targetDurationSeconds: nil, matchedRunID: nil),
+            PlannedWorkoutView(id: UUID(), date: runDate, type: .long, status: .planned, targetDistanceMeters: 10000, targetDurationSeconds: nil, matchedRunID: nil)
         ]
         
         // Run of 5km should match to 3km (closer) rather than 10km
@@ -173,6 +176,7 @@ final class HealthServicesTests: XCTestCase {
                 type: .easy,
                 status: .planned,
                 targetDistanceMeters: 10000,
+                targetDurationSeconds: nil,
                 matchedRunID: nil
             )
         ]
@@ -198,26 +202,32 @@ final class HealthServicesTests: XCTestCase {
     
     func testEnergyAggregator_missingIntakeIsNil() async {
         let mockHealthDataSource = MockHealthDataSource()
-        let clock = SystemClock()
+        let clock = MockClock(referenceDate: CalendarDay(year: 2024, month: 3, day: 15, timeZoneIdentifier: "America/Chicago").date)
         let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
-        
-        let today = Date()
+
+        let today = CalendarDay(year: 2024, month: 3, day: 15, timeZoneIdentifier: "America/Chicago").date
+        mockHealthDataSource.scriptEnergy(for: today, activeKcal: 450, basalKcal: 1600)
         let energy = await aggregator.dailyEnergy(for: today, preferredSourceID: nil)
-        
+
         // Intake should be nil when no data (never 0)
         XCTAssertNil(energy.intakeKcal, "Missing intake should be nil")
     }
-    
+
     func testEnergyAggregator_basalAccruesSoFar() async {
+        let today = CalendarDay(year: 2024, month: 3, day: 15, timeZoneIdentifier: "America/Chicago").date
+        // Clock at 3 PM so "today" has elapsed time and sample falls within [startOfDay, now].
+        let clock = MockClock(referenceDate: today.addingTimeInterval(15 * 3600))
         let mockHealthDataSource = MockHealthDataSource()
-        let clock = SystemClock()
         let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
-        
-        let today = Date()
+
+        mockHealthDataSource.scriptEnergy(for: today, activeKcal: 450, basalKcal: 1600)
+        let startOfDay = clock.startOfDay(for: today, in: "America/Chicago")
+        mockHealthDataSource.scriptBasalSamples([EnergySample(date: startOfDay.addingTimeInterval(3600), kcal: 300)])
         let energy = await aggregator.dailyEnergy(for: today, preferredSourceID: nil)
-        
+
         // For "today", basal should be marked as partial (so far)
         XCTAssertTrue(energy.isPartialDay, "Today should be a partial day")
+        XCTAssertEqual(energy.basalKcal, 300)
     }
     
     func testEnergyAggregator_deficitCalculation() async {
@@ -234,14 +244,15 @@ final class HealthServicesTests: XCTestCase {
             intakeKcal: 2000,
             intakeEntryCount: 3,
             intakeSourceBundleID: "com.example.food",
-            isPartialDay: false
+            isPartialDay: false,
+            intakeNeedsSourceChoice: false
         )
         
         // Note: In a real test, we'd inject this into the aggregator
         // For now, verify the deficit calculation logic
-        let totalBurned = scriptedEnergy.activeKcal + scriptedEnergy.basalKcal
-        let deficit = totalBurned - scriptedEnergy.intakeKcal!
-        
+        let totalBurned = (scriptedEnergy.activeKcal ?? 0) + (scriptedEnergy.basalKcal ?? 0)
+        let deficit = totalBurned - (scriptedEnergy.intakeKcal ?? 0)
+
         XCTAssertEqual(totalBurned, 2100)
         XCTAssertEqual(deficit, 100)  // Small surplus (negative deficit)
     }
@@ -254,7 +265,8 @@ final class HealthServicesTests: XCTestCase {
             intakeKcal: nil,  // No data
             intakeEntryCount: 0,
             intakeSourceBundleID: nil,
-            isPartialDay: false
+            isPartialDay: false,
+            intakeNeedsSourceChoice: false
         )
         
         XCTAssertNil(energy.deficitKcal, "Deficit should be nil when intake is nil")
@@ -284,6 +296,7 @@ final class HealthServicesTests: XCTestCase {
             type: .easy,
             status: .planned,
             targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
             matchedRunID: nil
         )
         
@@ -326,6 +339,7 @@ final class HealthServicesTests: XCTestCase {
             type: .easy,
             status: .planned,
             targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
             matchedRunID: nil
         )
         
@@ -362,6 +376,7 @@ final class HealthServicesTests: XCTestCase {
             type: .easy,
             status: .planned,
             targetDistanceMeters: 5000,
+                targetDurationSeconds: nil,
             matchedRunID: nil
         )
         

@@ -149,8 +149,9 @@ final class UnimplementedHealthDataSource: HealthDataSource, @unchecked Sendable
     }
     
     func queryEnergy(for date: Date, sourceBundleID: String?) async throws -> ActiveEnergySummary {
-        // TODO: Implement HealthKit energy query in M3
-        return ActiveEnergySummary(activeKcal: 0, basalKcal: 0)
+        // TODO: Implement HealthKit energy query in M3/H3. Throw so aggregator reports unknown (nil), not fabricated 0.
+        struct NotImplemented: Error {}
+        throw NotImplemented()
     }
     
     func queryWeight(around date: Date) async throws -> WeightSample? {
@@ -174,50 +175,63 @@ final class UnimplementedHealthDataSource: HealthDataSource, @unchecked Sendable
     }
 }
 
-// Mock implementation for testing
+// Mock implementation for testing (single shared fake for HealthDataSource).
 final class MockHealthDataSource: HealthDataSource, @unchecked Sendable {
+    enum FakeError: Error { case scriptedFailure }
+
     var authorizationStatus: HealthAuthState = .authorizedOrUnknown
-    
+
     private(set) var workouts: [WorkoutSummary] = []
     private(set) var weightSamples: [WeightSample] = []
     private(set) var dietaryEnergyBySource: [Date: [String: (kcal: Double, count: Int)]] = [:]
     private(set) var basalEnergySamples: [EnergySample] = []
-    
+
+    /// Scripted energy summary per day. When nil and no scripted value exists, queryEnergy throws.
+    var scriptedEnergyByDate: [Date: ActiveEnergySummary] = [:]
+    var shouldThrowOnQueryEnergy = false
+
     func requestAuthorization() async -> Bool {
         authorizationStatus = .authorizedOrUnknown
         return true
     }
-    
+
     func queryWorkouts(after: Date, limit: Int) async throws -> [WorkoutSummary] {
         workouts.filter { $0.startDate > after }.prefix(limit).map { $0 }
     }
-    
+
     func queryEnergy(for date: Date, sourceBundleID: String?) async throws -> ActiveEnergySummary {
-        // Return scripted values for testing
-        return ActiveEnergySummary(activeKcal: 450, basalKcal: 1600)
+        if shouldThrowOnQueryEnergy { throw FakeError.scriptedFailure }
+        if let scripted = scriptedEnergyByDate[date] { return scripted }
+        // No scripted value => unknown/empty read. Throw so callers treat as unknown (nil), never 0.
+        throw FakeError.scriptedFailure
     }
-    
+
     func queryWeight(around date: Date) async throws -> WeightSample? {
         weightSamples.last
     }
-    
+
     func queryDietaryEnergyBySource(for date: Date) async -> [String: (kcal: Double, count: Int)] {
         dietaryEnergyBySource[date] ?? [:]
     }
-    
+
     func queryBasalEnergySamples(from: Date, to: Date) async -> [EnergySample] {
         basalEnergySamples.filter { $0.date >= from && $0.date <= to }
     }
-    
+
     func queryWeightSamples(in range: ClosedRange<Date>) async -> [WeightSample] {
         weightSamples.filter { $0.date >= range.lowerBound && $0.date <= range.upperBound }
     }
-    
+
     /// Add a workout for testing
     func addWorkout(_ summary: WorkoutSummary) {
         workouts.append(summary)
     }
-    
+
+    /// Script active/basal energy for a date.
+    func scriptEnergy(for date: Date, activeKcal: Double, basalKcal: Double) {
+        scriptedEnergyByDate[date] = ActiveEnergySummary(activeKcal: activeKcal, basalKcal: basalKcal)
+    }
+
     /// Script dietary energy for a date (for testing multi-source handling).
     func scriptDietaryEnergy(for date: Date, sourceID: String, kcal: Double, count: Int) {
         if dietaryEnergyBySource[date] == nil {
@@ -225,18 +239,25 @@ final class MockHealthDataSource: HealthDataSource, @unchecked Sendable {
         }
         dietaryEnergyBySource[date]?[sourceID] = (kcal, count)
     }
-    
+
     /// Script basal energy samples for testing "so far" calculation.
     func scriptBasalSamples(_ samples: [EnergySample]) {
         basalEnergySamples = samples
     }
-    
+
+    /// Script a weight sample.
+    func scriptWeight(_ sample: WeightSample) {
+        weightSamples.append(sample)
+    }
+
     /// Clear all mocked data
     func clear() {
         workouts.removeAll()
         weightSamples.removeAll()
         dietaryEnergyBySource.removeAll()
         basalEnergySamples.removeAll()
+        scriptedEnergyByDate.removeAll()
+        shouldThrowOnQueryEnergy = false
     }
 }
 
@@ -516,7 +537,8 @@ final class MockEnergyAggregator: EnergyAggregating, @unchecked Sendable {
             intakeKcal: 2000,
             intakeEntryCount: 3,
             intakeSourceBundleID: "com.example.foodtracker",
-            isPartialDay: false
+            isPartialDay: false,
+            intakeNeedsSourceChoice: false
         )
     }
     
@@ -546,18 +568,17 @@ final class MockEnergyAggregator: EnergyAggregating, @unchecked Sendable {
 /// Protocol for run matching (M3).
 protocol RunMatching: Sendable {
     func findMatch(
+        runID: UUID,
         runStartDate: Date,
         runDistanceMeters: Double,
+        runDurationSeconds: Double?,
         plannedWorkouts: [PlannedWorkoutView],
         matchedRunIDs: Set<UUID>,
         planTimeZoneIdentifier: String
     ) -> MatchResult
 }
 
-/// Mock implementation for testing.
-final class MockRunMatcher: RunMatching, @unchecked Sendable {
-    private(set) var scriptedMatches: [(runDate: Date, distance: Double, result: MatchResult)] = []
-    
+extension RunMatching {
     func findMatch(
         runStartDate: Date,
         runDistanceMeters: Double,
@@ -565,31 +586,53 @@ final class MockRunMatcher: RunMatching, @unchecked Sendable {
         matchedRunIDs: Set<UUID>,
         planTimeZoneIdentifier: String
     ) -> MatchResult {
-        // Check for scripted match first (using UTC day comparison)
+        findMatch(
+            runID: UUID(),
+            runStartDate: runStartDate,
+            runDistanceMeters: runDistanceMeters,
+            runDurationSeconds: nil,
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: matchedRunIDs,
+            planTimeZoneIdentifier: planTimeZoneIdentifier
+        )
+    }
+}
+
+/// Mock implementation for testing.
+final class MockRunMatcher: RunMatching, @unchecked Sendable {
+    private(set) var scriptedMatches: [(runDate: Date, distance: Double, result: MatchResult)] = []
+
+    func findMatch(
+        runID: UUID = UUID(),
+        runStartDate: Date,
+        runDistanceMeters: Double,
+        runDurationSeconds: Double? = nil,
+        plannedWorkouts: [PlannedWorkoutView],
+        matchedRunIDs: Set<UUID>,
+        planTimeZoneIdentifier: String
+    ) -> MatchResult {
         if let scripted = scriptedMatches.first(where: {
             Calendar(identifier: .gregorian).isDate($0.runDate, inSameDayAs: runStartDate) &&
             abs($0.distance - runDistanceMeters) < 10
         }) {
             return scripted.result
         }
-        
-        // Default: match to first available workout
+
         guard let workout = plannedWorkouts.first else {
-            return .noMatch(reason: "No planned workouts")
+            return .noMatch(reason: .noPlannedWorkouts)
         }
-        
-        let ratio = min(runDistanceMeters / workout.targetDistanceMeters, 1.0)
-        return ratio >= 0.5 ? 
+
+        let target = workout.targetDistanceMeters > 0 ? workout.targetDistanceMeters : 1
+        let ratio = min(runDistanceMeters / target, 1.0)
+        return ratio >= 0.5 ?
             .matched(plannedWorkoutID: workout.id, completionRatio: ratio) :
             .partialMatch(plannedWorkoutID: workout.id, completionRatio: ratio)
     }
-    
-    /// Script a match result for testing.
+
     func scriptMatch(runDate: Date, distance: Double, result: MatchResult) {
         scriptedMatches.append((runDate, distance, result))
     }
-    
-    /// Clear all scripted matches.
+
     func clear() {
         scriptedMatches.removeAll()
     }

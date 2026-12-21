@@ -10,13 +10,24 @@ final class DependencyContainerTests: XCTestCase {
     
     func testMockHealthDataSource() async throws {
         let mockHealth = MockHealthDataSource()
-        
+
         // Should be authorized by default in mock
         XCTAssertEqual(mockHealth.authorizationStatus, .authorizedOrUnknown)
-        
-        // Should return scripted values
-        let energy = try await mockHealth.queryEnergy(for: Date(), sourceBundleID: nil)
+
+        // Unscripted read is unknown (throws) — never silently returns 0.
+        let unscriptedDate = CalendarDay(year: 2024, month: 3, day: 15, timeZoneIdentifier: "America/Chicago").date
+        do {
+            _ = try await mockHealth.queryEnergy(for: unscriptedDate, sourceBundleID: nil)
+            XCTFail("Unscripted energy read should throw (unknown), not return fabricated zeros")
+        } catch {
+            // expected
+        }
+
+        // Scripted values are returned.
+        mockHealth.scriptEnergy(for: unscriptedDate, activeKcal: 450, basalKcal: 1600)
+        let energy = try await mockHealth.queryEnergy(for: unscriptedDate, sourceBundleID: nil)
         XCTAssertEqual(energy.activeKcal, 450)
+        XCTAssertEqual(energy.basalKcal, 1600)
     }
     
     func testMockHealthDataSourceAddWorkout() async throws {
