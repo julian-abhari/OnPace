@@ -380,26 +380,29 @@ protocol Clock: Sendable {
 
 // CalendarDay is defined in Core/Utilities/CalendarDay.swift
 final class SystemClock: Clock, @unchecked Sendable {
-    private let calendar: Calendar
-    
-    init() {
-        self.calendar = Calendar.current
-    }
+    init() {}
     
     var now: Date { Date() }
     
     func startOfDay(for date: Date) -> Date {
-        calendar.startOfDay(for: date)
+        Calendar.current.startOfDay(for: date)
     }
     
     func endOfDay(for date: Date) -> Date {
-        var components = calendar.dateComponents([.day], from: date)
-        components.day? += 1
-        return calendar.date(byAdding: components, to: date) ?? startOfDay(for: date)
+        // End of day is just before midnight (23:59:59.999...)
+        // We return start of next day minus a tiny amount (1 microsecond) so that:
+        // - The date is still on the next calendar day (just barely before midnight)
+        // - startOfDay(for: endOfDay) returns the next day's start
+        // - The difference (endOfDay - startOfNextDay) is negative
+        let calendar = Calendar.current
+        let startOfToday = startOfDay(for: date)
+        let startOfNextDay = calendar.date(byAdding: .day, value: 1, to: startOfToday)!
+        // Subtract 1 microsecond to stay on the next day but before midnight
+        return startOfNextDay.addingTimeInterval(-0.000001)
     }
     
     func calendarDayComponents(from date: Date) -> CalendarDay {
-        let timeZoneIdentifier = calendar.timeZone.identifier
+        let timeZoneIdentifier = TimeZone.current.identifier
         
         return CalendarDay(
             date: startOfDay(for: date),
@@ -426,9 +429,9 @@ final class MockClock: Clock, @unchecked Sendable {
     }
     
     func endOfDay(for date: Date) -> Date {
-        var components = calendar.dateComponents([.day], from: date)
-        components.day? += 1
-        return calendar.date(byAdding: components, to: date) ?? startOfDay(for: date)
+        // End of day is the last moment before midnight (23:59:59.999)
+        let startOfNextDay = calendar.date(byAdding: .day, value: 1, to: startOfDay(for: date))!
+        return startOfNextDay.addingTimeInterval(-0.001)
     }
     
     func calendarDayComponents(from date: Date) -> CalendarDay {

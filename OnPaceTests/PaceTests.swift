@@ -15,8 +15,9 @@ final class PaceTests: XCTestCase {
     }
     
     func testMinPerMiToSecPerKmConversion() throws {
-        let pace = Pace(secPerKm: 516) // ~8:36/mi converted to sec/km
-        XCTAssertEqual(pace.minPerMi, 8.3, accuracy: 0.1)
+        // 8:36/mi = 516 sec/mi, convert to sec/km: 516 * 0.621371 = 320.6 sec/km
+        let pace = Pace(secPerKm: 320.6)
+        XCTAssertEqual(pace.minPerMi, 8.6, accuracy: 0.1) // ~8:36/mi
     }
     
     func testRoundTripMinPerMi() throws {

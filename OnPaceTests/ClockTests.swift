@@ -25,11 +25,13 @@ final class ClockTests: XCTestCase {
         let now = Date()
         
         let endOfDay = clock.endOfDay(for: now)
-        let startOfNextDay = Calendar.current.startOfDay(for: endOfDay)
+        let startOfToday = Calendar.current.startOfDay(for: endOfDay)
+        let startOfNextDay = Calendar.current.date(byAdding: .day, value: 1, to: startOfToday)!
         
-        // End of day should be just before midnight
+        // End of day should be just before midnight (within 1 second of next day start)
         let difference = endOfDay.timeIntervalSince(startOfNextDay)
         XCTAssertLessThan(difference, 0) // Should be negative (before next day start)
+        XCTAssertGreaterThan(difference, -1.0) // But within 1 second of midnight
     }
     
     func testSystemClockCalendarDayComponents() throws {

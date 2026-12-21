@@ -21,9 +21,14 @@ struct Pace: Sendable, Equatable {
     
     // MARK: Conversions
     
-    /// Convert to minutes per mile.
+    /// Convert to seconds per mile.
+    var secPerMi: Double {
+        secPerKm / Self.KM_TO_MI_FACTOR
+    }
+    
+    /// Convert to minutes per mile (as a Double).
     var minPerMi: Double {
-        secPerKm * Self.KM_TO_MI_FACTOR
+        secPerMi / 60
     }
     
     /// Convert to minutes per kilometer (as a Double).
@@ -43,7 +48,6 @@ struct Pace: Sendable, Equatable {
     
     // MARK: Constants
     
-    private static let SECONDS_PER_KM_TO_MIN_PER_MILE: Double = 0.621371
     private static let KM_TO_MI_FACTOR: Double = 0.621371
     
     // MARK: Arithmetic
@@ -132,29 +136,37 @@ struct Pace: Sendable, Equatable {
         let trimmed = string.trimmingCharacters(in: .whitespaces)
         
         // Pattern 1: "MM:SS/km" or "MM:SS/mi"
-        if let mmssMatch = trimmed.matching(#"^(\d+):(\d+)/([km]+|mi)$"#) {
-            let minutes = Int(mmssMatch[1]) ?? 0
-            let seconds = Int(mmssMatch[2]) ?? 0
-            let unit = mmssMatch[3]
-            
-            if unit.hasPrefix("km") {
-                return Pace(secPerKm: Double(minutes * 60 + seconds))
-            } else {
-                let minPerMi = Double(minutes) + Double(seconds) / 60
-                return Pace(secPerKm: minPerMi / Self.KM_TO_MI_FACTOR)
-            }
+        if let mmssMatch = trimmed.matching(#"^(\d+):(\d+)/km$"#) {
+            guard mmssMatch.count >= 2 else { return nil }
+            let minutes = Int(mmssMatch[0]) ?? 0
+            let seconds = Int(mmssMatch[1]) ?? 0
+            return Pace(secPerKm: Double(minutes * 60 + seconds))
+        }
+        
+        if let mmssMatch = trimmed.matching(#"^(\d+):(\d+)/mi$"#) {
+            guard mmssMatch.count >= 2 else { return nil }
+            let minutes = Int(mmssMatch[0]) ?? 0
+            let seconds = Int(mmssMatch[1]) ?? 0
+            // Parse min/mi and convert to sec/km
+            let minPerMiValue = Double(minutes) + Double(seconds) / 60
+            let secPerMi = minPerMiValue * 60
+            // Convert sec/mi to sec/km: sec/km = sec/mi / KM_TO_MI_FACTOR
+            let secPerKmValue = secPerMi / Self.KM_TO_MI_FACTOR
+            return Pace(secPerKm: secPerKmValue)
         }
         
         // Pattern 2: "NNN sec/km" or "NNNsec/km"
         if let secMatch = trimmed.matching(#"^([\d.]+)\s*sec/km$"#) {
-            if let sec = Double(secMatch[1]) {
+            guard secMatch.count >= 1 else { return nil }
+            if let sec = Double(secMatch[0]) {
                 return Pace(secPerKm: sec)
             }
         }
         
         // Pattern 3: "N.N min/km" or "N.Nmin/km"
         if let minMatch = trimmed.matching(#"^([\d.]+)\s*min/km$"#) {
-            if let min = Double(minMatch[1]) {
+            guard minMatch.count >= 1 else { return nil }
+            if let min = Double(minMatch[0]) {
                 return Pace(secPerKm: min * 60)
             }
         }
@@ -166,8 +178,9 @@ struct Pace: Sendable, Equatable {
     
     /// Verify that converting to min/mi and back preserves the original value (within tolerance).
     var roundTripMinPerMi: Bool {
-        let minPerMi = self.minPerMi
-        let backToSecPerKm = minPerMi / Self.KM_TO_MI_FACTOR
+        let minPerMiValue = self.minPerMi
+        let secPerMiValue = minPerMiValue * 60
+        let backToSecPerKm = secPerMiValue * Self.KM_TO_MI_FACTOR
         return abs(secPerKm - backToSecPerKm) < 0.01  // Within 0.01 sec/km
     }
     
@@ -207,15 +220,17 @@ extension String {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
         
         let nsString = self as NSString
-        guard let match = regex.firstMatch(in: self, range: NSRange(self.startIndex..., in: self)) else {
+        let range = NSRange(location: 0, length: nsString.length)
+        
+        guard let match = regex.firstMatch(in: self, range: range) else {
             return nil
         }
         
         var groups: [String] = []
         for i in 1..<match.numberOfRanges {
-            let range = Range(match.range(at: i), in: self)
-            if let range = range {
-                groups.append(String(self[range]))
+            let matchRange = match.range(at: i)
+            if matchRange.location != NSNotFound {
+                groups.append(nsString.substring(with: matchRange))
             } else {
                 groups.append("")
             }

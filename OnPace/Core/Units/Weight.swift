@@ -81,7 +81,8 @@ struct Weight: Sendable, Equatable {
         let lbs = pounds
         switch style {
         case .default:
-            if lbs >= 200 {
+            // Show whole pounds without decimal when value is a whole number
+            if lbs.truncatingRemainder(dividingBy: 1) == 0 {
                 return String(format: "%.0f lb", lbs)
             } else {
                 return String(format: "%.1f lb", lbs)
