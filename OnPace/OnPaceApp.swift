@@ -2,7 +2,7 @@
 //  OnPaceApp.swift
 //  OnPace
 //
-//  Created by Julian Abhari on 12/20/26.
+//  Next Mile - Keep Moving Forward
 //
 
 import SwiftUI
@@ -11,13 +11,8 @@ import SwiftData
 @main
 struct OnPaceApp: App {
     var sharedModelContainer: ModelContainer = {
-        let schema = Schema([
-            Item.self,
-        ])
-        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
-
         do {
-            return try ModelContainer(for: schema, configurations: [modelConfiguration])
+            return try ModelContainerFactory.makeLiveContainer()
         } catch {
             fatalError("Could not create ModelContainer: \(error)")
         }
@@ -25,8 +20,9 @@ struct OnPaceApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            AppRouterView()
         }
-        .modelContainer(sharedModelContainer)
     }
 }
+
+
