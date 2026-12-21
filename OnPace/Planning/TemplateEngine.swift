@@ -85,9 +85,8 @@ struct TemplateEngine {
         case .base:
             // Base phase: gradual build from baseline, ≤10% weekly growth (G1)
             // Week pattern: B → +5% → +8% (total ~13% over 2 weeks, averaging ≤10%/week)
-            let baseProgression: [Double] = [1.0, 1.05, 1.13]
             let basePhaseIndex = weekIndex % 4  // Within the first 4-week cycle
-            let baseMultiplier = baseProgression[min(basePhaseIndex, 2)]
+            let baseMultiplier = TrainingConstants.Template.baseVolumeProgression[min(basePhaseIndex, 2)]
             return baselineWeeklyMeters * baseMultiplier
             
         case .recovery:
@@ -104,17 +103,15 @@ struct TemplateEngine {
         case .build:
             // Build phase: continue growth from recovery, respecting G1 (≤10% vs last non-recovery)
             // Pattern mirrors base but scaled toward peak
-            let buildProgression: [Double] = [1.15, 1.24, 1.35]
             let buildPhaseIndex = (weekIndex - 4) % 3
-            let buildMultiplier = buildProgression[min(buildPhaseIndex, 2)]
+            let buildMultiplier = TrainingConstants.Template.buildVolumeProgression[min(buildPhaseIndex, 2)]
             return baselineWeeklyMeters * buildMultiplier
             
         case .peak:
             // Peak phase: reach target peak volume, respecting G1 growth limits
             // Pattern builds to the calculated peak (min(1.9×baseline, cap))
-            let peakProgression: [Double] = [1.35, 1.45, 1.55]
             let peakPhaseIndex = (weekIndex - 8) % 3
-            let peakMultiplier = peakProgression[min(peakPhaseIndex, 2)]
+            let peakMultiplier = TrainingConstants.Template.peakVolumeProgression[min(peakPhaseIndex, 2)]
             
             // Cap at target peak volume to ensure we don't exceed min(1.9×baseline, cap)
             let calculatedVolume = baselineWeeklyMeters * peakMultiplier
@@ -174,16 +171,16 @@ struct TemplateEngine {
         
         switch phase {
         case .base:
-            let baseProgression: [Double] = [1.0, 1.05, 1.13]
-            return baselineWeeklyMeters * baseProgression[min(index % 4, 2)]
+            let basePhaseIndex = index % 4
+            return baselineWeeklyMeters * TrainingConstants.Template.baseVolumeProgression[min(basePhaseIndex, 2)]
             
         case .build:
-            let buildProgression: [Double] = [1.15, 1.24, 1.35]
-            return baselineWeeklyMeters * buildProgression[min((index - 4) % 3, 2)]
+            let buildPhaseIndex = (index - 4) % 3
+            return baselineWeeklyMeters * TrainingConstants.Template.buildVolumeProgression[min(buildPhaseIndex, 2)]
             
         case .peak:
-            let peakProgression: [Double] = [1.35, 1.45, 1.55]
-            let calculatedVolume = baselineWeeklyMeters * peakProgression[min((index - 8) % 3, 2)]
+            let peakPhaseIndex = (index - 8) % 3
+            let calculatedVolume = baselineWeeklyMeters * TrainingConstants.Template.peakVolumeProgression[min(peakPhaseIndex, 2)]
             return min(calculatedVolume, targetPeakVolume)
             
         default:
@@ -635,20 +632,14 @@ struct TemplateEngine {
         
         switch phase {
         case .base:
-            // Base phase: strides, relaxed fartlek, easy hill strides
+            // Base phase: strides, relaxed fartlek (6-8 × 1 min on/1 min off by feel), easy hill strides
             switch workoutType {
             case .strides:
                 return WorkoutSpec.strides(repCount: 6, easyRunMinutes: 10)
             case .tempo:
-                // Relaxed fartlek in base phase (6-8 × 1 min on/1 min off by feel)
-                return WorkoutSpec.multiBlockTempo(
-                    warmupMinutes: 5,
-                    tempoBlockCount: 7,
-                    tempoMinutesPerBlock: 1,
-                    recoveryMinutesBetweenBlocks: 1,
-                    cooldownMinutes: 5,
-                    thresholdPaceSecPerKm: easyPaceSecPerKm  // By feel, not paced
-                )
+                // Relaxed fartlek in base phase - NOT a hard tempo session, use strides instead
+                // Per spec section 109: base fartlek is "by feel", not paced tempo
+                return WorkoutSpec.strides(repCount: 7, easyRunMinutes: 10)
             case .hills:
                 return WorkoutSpec.hillRepeats(
                     warmupMinutes: 10,

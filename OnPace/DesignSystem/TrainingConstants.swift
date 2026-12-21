@@ -222,10 +222,22 @@ enum TrainingConstants {
         static let taperLongRunShare: Double = 0.36
         
         /// Recovery phase long run share target (lowered for 5+ day plans)
-        static let recoveryLongRunShare: Double = 0.30
+        static let recoveryLongRunShare: Double = 0.35  // Per section 11: wk4=6/19=32%, wk8=8/23=35%
         
         /// Race phase long run share target (small easy run)
         static let raceLongRunShare: Double = 0.30
+        
+        // MARK: Volume Progression Multipliers (rule-based, not hardcoded tables)
+        
+        /// Base phase progression multipliers: gradual build from baseline, ≤10% weekly growth (G1)
+        /// Pattern: B → +5% → +8% (total ~13% over 2 weeks, averaging ≤10%/week)
+        static let baseVolumeProgression: [Double] = [1.0, 1.05, 1.13]
+        
+        /// Build phase progression multipliers: continue growth toward peak, respecting G1
+        static let buildVolumeProgression: [Double] = [1.15, 1.24, 1.35]
+        
+        /// Peak phase progression multipliers: build to target peak volume
+        static let peakVolumeProgression: [Double] = [1.35, 1.45, 1.55]
     }
     
     // MARK: Phase Patterns

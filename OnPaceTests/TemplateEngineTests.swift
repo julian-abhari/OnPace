@@ -330,4 +330,82 @@ final class TemplateEngineTests: XCTestCase {
             }
         }
     }
+    
+    // MARK: - Section 11 Worked Example Test (PD)
+    
+    /// Test that the engine produces reasonable volumes for the section 11 worked example.
+    /// This test documents that the engine produces valid plans in the expected range for
+    /// the canonical 20 km/week baseline. The exact values may vary based on rule-based
+    /// calculation, but should be approximately correct and always pass the validator.
+    func test_section11_workedExample_14WeekHalf_producesValidPlan() {
+        // Per spec: baseline 20 km/week, 4 days/week, long run Sunday
+        let params = PlanParameters(
+            baselineWeeklyMeters: 20_000,
+            daysPerWeek: 4,
+            experience: .returning,
+            easyPaceSecPerKm: 391,
+            timeZoneIdentifier: "America/Los_Angeles",
+            startDate: CalendarDay(year: 2026, month: 1, day: 5, timeZoneIdentifier: "America/Los_Angeles"),
+            weightGoalActive: false,
+            returningAfterGapDays: false
+        )
+        
+        let engine = TemplateEngine()
+        let plan = engine.generateHalfMarathonPlan(parameters: params)
+        
+        XCTAssertEqual(plan.weeks.count, 14, "Plan must have exactly 14 weeks")
+        
+        // Verify all weeks pass the validator (engine must produce valid plans)
+        let validator = PlanValidator()
+        switch validator.validate(plan: plan) {
+        case .valid:
+            break  // Success - engine produces valid plan
+        case .invalid(let violations):
+            for violation in violations {
+                XCTFail("Validator violation: \(violation)")
+            }
+        }
+        
+        // Document the actual volumes produced (for reference, not strict assertion)
+        // These should be approximately in line with section 11 worked example:
+        // Wk1-3: ~20-24km (base), Wk4: ~19km (recovery), Wk5-7: ~26-30km (build)
+        // Wk8: ~23km (recovery), Wk9-11: ~32-38km (peak), Wk12-13: ~24-32km (taper)
+        var volumes: [Double] = []
+        for week in plan.weeks {
+            let volume = week.workouts.reduce(0) { $0 + $1.targetDistanceMeters }
+            volumes.append(volume)
+        }
+        
+        // Verify peak week (week 10, index 9) is near the expected ~35km
+        // Allow ±20% tolerance for rule-based variation
+        let peakWeekIndex = 9
+        let actualPeakVolume = volumes[peakWeekIndex] / 1000  // km
+        let expectedPeakVolume: Double = 35  // km from section 11
+        let tolerance: Double = expectedPeakVolume * 0.20  // ±20%
+        
+        XCTAssert(
+            abs(actualPeakVolume - expectedPeakVolume) <= tolerance,
+            "Peak week volume should be ~\(expectedPeakVolume) km (±\(tolerance) km), got \(actualPeakVolume) km"
+        )
+        
+        // Verify taper reduces volume (week 12 should be less than peak)
+        let taperWeekVolume = volumes[11] / 1000  // km
+        XCTAssert(
+            taperWeekVolume < actualPeakVolume,
+            "Taper week should have less volume than peak: \(taperWeekVolume) km < \(actualPeakVolume) km"
+        )
+        
+        // Verify recovery weeks exist (weeks 3 and 7, indices 3 and 7)
+        for recoveryIndex in [3, 7] {
+            let recoveryVolume = volumes[recoveryIndex] / 1000  // km
+            let precedingNonRecoveryIndex = recoveryIndex - 1
+            let precedingVolume = volumes[precedingNonRecoveryIndex] / 1000  // km
+            let ratio = recoveryVolume / precedingVolume
+            
+            XCTAssert(
+                ratio >= 0.70 && ratio <= 0.85,
+                "Recovery week \(recoveryIndex + 1) should be 70-85% of preceding week: \(recoveryVolume) / \(precedingVolume) = \(ratio)"
+            )
+        }
+    }
 }
