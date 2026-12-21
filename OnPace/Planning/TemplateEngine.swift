@@ -332,6 +332,161 @@ struct TemplateEngine {
         }
     }
     
+    /// Select appropriate quality session based on phase (per section 6 "Quality sessions by phase").
+    /// - Parameters:
+    ///   - phase: Current training phase
+    ///   - distanceMeters: Target distance for the session
+    ///   - easyPaceSecPerKm: Easy pace reference
+    ///   - workoutType: Specific quality type requested (tempo/intervals/hills)
+    /// - Returns: A validated WorkoutSpec for the quality session
+    private func selectQualitySession(
+        phase: Phase,
+        distanceMeters: Double,
+        easyPaceSecPerKm: Double,
+        workoutType: RunType
+    ) -> WorkoutSpec {
+        // Estimate threshold pace from easy pace (fallback when no race data available)
+        let thresholdPaceSecPerKm = easyPaceSecPerKm / TrainingConstants.PaceZone.easyPaceToThresholdMultiplier
+        
+        switch phase {
+        case .base:
+            // Base phase: strides, relaxed fartlek, easy hill strides
+            switch workoutType {
+            case .strides:
+                return WorkoutSpec.strides(repCount: 6, easyRunMinutes: 10)
+            case .tempo:
+                // Relaxed fartlek in base phase (6-8 × 1 min on/1 min off by feel)
+                return WorkoutSpec.multiBlockTempo(
+                    warmupMinutes: 5,
+                    tempoBlockCount: 7,
+                    tempoMinutesPerBlock: 1,
+                    recoveryMinutesBetweenBlocks: 1,
+                    cooldownMinutes: 5,
+                    thresholdPaceSecPerKm: easyPaceSecPerKm  // By feel, not paced
+                )
+            case .hills:
+                return WorkoutSpec.hillRepeats(
+                    warmupMinutes: 10,
+                    repCount: 6,
+                    repDurationSeconds: 75,
+                    recoveryMinutes: 2,
+                    cooldownMinutes: 10
+                )
+            default:
+                return WorkoutSpec.strides(repCount: 6, easyRunMinutes: 10)
+            }
+            
+        case .build:
+            // Build phase: tempo (2×8→2×10→3×8 min), hills (6-8×60-90s), intervals (5×3 min)
+            switch workoutType {
+            case .tempo:
+                // Progressive tempo blocks
+                return WorkoutSpec.multiBlockTempo(
+                    warmupMinutes: 10,
+                    tempoBlockCount: 2,
+                    tempoMinutesPerBlock: 9,  // Between 8-10 min
+                    recoveryMinutesBetweenBlocks: 2,
+                    cooldownMinutes: 10,
+                    thresholdPaceSecPerKm: thresholdPaceSecPerKm
+                )
+            case .intervals:
+                return WorkoutSpec.intervals(
+                    repCount: 5,
+                    workMinutes: 3,
+                    recoveryMinutes: 2,
+                    thresholdPaceSecPerKm: thresholdPaceSecPerKm
+                )
+            case .hills:
+                return WorkoutSpec.hillRepeats(
+                    warmupMinutes: 15,
+                    repCount: 7,
+                    repDurationSeconds: 75,
+                    recoveryMinutes: 2,
+                    cooldownMinutes: 10
+                )
+            default:
+                return WorkoutSpec.intervals(
+                    repCount: 5,
+                    workMinutes: 3,
+                    recoveryMinutes: 2,
+                    thresholdPaceSecPerKm: thresholdPaceSecPerKm
+                )
+            }
+            
+        case .peak:
+            // Peak phase: continuous tempo 20-25 min, intervals 5×1 km, long run with race pace segments
+            switch workoutType {
+            case .tempo:
+                return WorkoutSpec.tempoRun(
+                    warmupMinutes: 10,
+                    tempoMinutes: 22,
+                    cooldownMinutes: 10,
+                    thresholdPaceSecPerKm: thresholdPaceSecPerKm
+                )
+            case .intervals:
+                return WorkoutSpec.distanceIntervals(
+                    repCount: 5,
+                    distanceMeters: 1000,
+                    recoveryMinutes: 2,
+                    thresholdPaceSecPerKm: thresholdPaceSecPerKm
+                )
+            case .hills:
+                // In peak, hills are less common; use intervals instead
+                return WorkoutSpec.distanceIntervals(
+                    repCount: 5,
+                    distanceMeters: 1000,
+                    recoveryMinutes: 2,
+                    thresholdPaceSecPerKm: thresholdPaceSecPerKm
+                )
+            default:
+                return WorkoutSpec.tempoRun(
+                    warmupMinutes: 10,
+                    tempoMinutes: 22,
+                    cooldownMinutes: 10,
+                    thresholdPaceSecPerKm: thresholdPaceSecPerKm
+                )
+            }
+            
+        case .taper:
+            // Taper: one short quality (e.g., 2×8 min tempo or 4×3 min), cut volume
+            switch workoutType {
+            case .tempo:
+                return WorkoutSpec.multiBlockTempo(
+                    warmupMinutes: 8,
+                    tempoBlockCount: 2,
+                    tempoMinutesPerBlock: 8,
+                    recoveryMinutesBetweenBlocks: 2,
+                    cooldownMinutes: 8,
+                    thresholdPaceSecPerKm: thresholdPaceSecPerKm
+                )
+            case .intervals:
+                return WorkoutSpec.intervals(
+                    repCount: 4,
+                    workMinutes: 3,
+                    recoveryMinutes: 2,
+                    thresholdPaceSecPerKm: thresholdPaceSecPerKm
+                )
+            default:
+                return WorkoutSpec.multiBlockTempo(
+                    warmupMinutes: 8,
+                    tempoBlockCount: 2,
+                    tempoMinutesPerBlock: 8,
+                    recoveryMinutesBetweenBlocks: 2,
+                    cooldownMinutes: 8,
+                    thresholdPaceSecPerKm: thresholdPaceSecPerKm
+                )
+            }
+            
+        case .recovery:
+            // Recovery weeks: strides only, no hard session, or one easy fartlek
+            return WorkoutSpec.strides(repCount: 4, easyRunMinutes: 8)
+            
+        case .race:
+            // Race week: no new stressors; keep strides only
+            return WorkoutSpec.strides(repCount: 4, easyRunMinutes: 8)
+        }
+    }
+    
     /// Build actual workouts from scheduled types with appropriate distances.
     private func buildWorkouts(
         workoutTypes: [(type: RunType, isHardSession: Bool)],
@@ -382,15 +537,20 @@ struct TemplateEngine {
                     spec: WorkoutSpec.recoveryRun(durationMinutes: 25)
                 )
                 
-            case .tempo:
-                // For now, use a simple easy run as placeholder for tempo
-                // Step 3 will add proper quality session selection per phase
+            case .tempo, .intervals, .hills:
+                // Select quality session based on phase (Step 3)
+                let qualitySpec = selectQualitySession(
+                    phase: phase,
+                    distanceMeters: distanceMeters,
+                    easyPaceSecPerKm: easyPaceSecPerKm,
+                    workoutType: workoutInfo.type
+                )
                 workout = WorkoutSnapshot(
                     id: UUID(),
                     date: date,
-                    type: .tempo,
+                    type: workoutInfo.type,
                     targetDistanceMeters: distanceMeters,
-                    spec: WorkoutSpec.easyRun(distanceKm: distanceMeters / 1000)
+                    spec: qualitySpec
                 )
                 
             default:

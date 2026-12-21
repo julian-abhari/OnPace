@@ -256,4 +256,69 @@ final class TemplateEngineTests: XCTestCase {
             XCTAssertNotNil(week.longRun, "Base week \(weekIndex) should have a long run")
         }
     }
+    
+    // MARK: - PlanValidator Integration Tests
+    
+    func test_generateHalfMarathonPlan_allWeeksPassPlanValidator() {
+        let params = PlanParameters(
+            baselineWeeklyKm: 20_000,
+            daysPerWeek: 4,
+            experience: .returning,
+            easyPaceSecPerKm: 391,
+            startDate: Date(),
+            weightGoalActive: false,
+            returningAfterGapDays: false
+        )
+        
+        let engine = TemplateEngine()
+        let plan = engine.generateHalfMarathonPlan(parameters: params)
+        
+        let validator = PlanValidator()
+        let result = validator.validate(plan: plan)
+        
+        switch result {
+        case .valid:
+            break  // Test passes
+        case .invalid(let violations):
+            for violation in violations {
+                XCTFail("Plan violation: \(violation)")
+            }
+        }
+    }
+    
+    func test_generateHalfMarathonPlan_grid_test_parameterSpace() {
+        // Test across the parameter space: different days/week and baseline volumes
+        let daysPerWeekOptions = [3, 4, 5]
+        let baselineOptions = [15_000.0, 20_000.0, 25_000.0]
+        
+        let validator = PlanValidator()
+        
+        for daysPerWeek in daysPerWeekOptions {
+            for baselineKm in baselineOptions {
+                let params = PlanParameters(
+                    baselineWeeklyKm: baselineKm,
+                    daysPerWeek: daysPerWeek,
+                    experience: .returning,
+                    easyPaceSecPerKm: 391,
+                    startDate: Date(),
+                    weightGoalActive: false,
+                    returningAfterGapDays: false
+                )
+                
+                let engine = TemplateEngine()
+                let plan = engine.generateHalfMarathonPlan(parameters: params)
+                
+                let result = validator.validate(plan: plan)
+                
+                switch result {
+                case .valid:
+                    break  // Test passes
+                case .invalid(let violations):
+                    for violation in violations {
+                        XCTFail("Plan violation for days=\(daysPerWeek), baseline=\(Int(baselineKm)): \(violation)")
+                    }
+                }
+            }
+        }
+    }
 }
