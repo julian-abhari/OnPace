@@ -17,13 +17,28 @@ struct CalendarDay: Sendable, Equatable {
     let day: Int
     let weekday: Int  // 1=Sunday, 2=Monday, ..., 7=Saturday
     
+    /// Initialize from a Date using the specified time zone.
+    /// The calendar day is determined by the local date in that time zone.
     init(date: Date, timeZoneIdentifier: String) {
-        // Use UTC calendar to extract components - this gives consistent results
-        // across time zones for the same absolute moment in time
-        var utcCalendar = Calendar(identifier: .gregorian)
-        utcCalendar.timeZone = TimeZone(identifier: "UTC")!
+        guard let timeZone = TimeZone(identifier: timeZoneIdentifier) else {
+            // Fallback to current time zone if invalid
+            let fallback = TimeZone.current.identifier
+            self.timeZoneIdentifier = fallback
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone.current
+            let components = calendar.dateComponents([.year, .month, .day, .weekday], from: date)
+            self.year = components.year ?? 0
+            self.month = components.month ?? 1
+            self.day = components.day ?? 1
+            self.weekday = components.weekday ?? 1
+            self.date = calendar.startOfDay(for: date)
+            return
+        }
         
-        let components = utcCalendar.dateComponents([.year, .month, .day, .weekday], from: date)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        
+        let components = calendar.dateComponents([.year, .month, .day, .weekday], from: date)
         
         self.timeZoneIdentifier = timeZoneIdentifier
         self.year = components.year ?? 0
@@ -31,42 +46,71 @@ struct CalendarDay: Sendable, Equatable {
         self.day = components.day ?? 1
         self.weekday = components.weekday ?? 1
         
-        // Store the start of day in UTC for consistency
-        self.date = utcCalendar.startOfDay(for: date)
+        // Store the start of day in the specified time zone
+        self.date = calendar.startOfDay(for: date)
     }
     
+    /// Initialize a specific calendar date in the specified time zone.
     init(year: Int, month: Int, day: Int, timeZoneIdentifier: String) {
-        let timeZone = TimeZone(identifier: timeZoneIdentifier)
-        var calendar = Calendar.current
-        calendar.timeZone = timeZone ?? .current
+        guard let timeZone = TimeZone(identifier: timeZoneIdentifier) else {
+            // Fallback to current time zone if invalid
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone.current
+            let components = DateComponents(year: year, month: month, day: day)
+            if let date = calendar.date(from: components) {
+                self.date = date
+                self.year = calendar.component(.year, from: date)
+                self.month = calendar.component(.month, from: date)
+                self.day = calendar.component(.day, from: date)
+                self.weekday = calendar.component(.weekday, from: date)
+            } else {
+                // Last resort fallback
+                self.date = Date()
+                self.year = 2024
+                self.month = 1
+                self.day = 1
+                self.weekday = 1
+            }
+            self.timeZoneIdentifier = TimeZone.current.identifier
+            return
+        }
         
-        let components = DateComponents(
-            calendar: calendar,
-            year: year,
-            month: month,
-            day: day
-        )
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        
+        let components = DateComponents(year: year, month: month, day: day)
         
         self.year = year
         self.month = month
         self.day = day
         self.timeZoneIdentifier = timeZoneIdentifier
         
-        // Get weekday from the components
-        if let date = components.date {
+        // Get the date at start of that calendar day in the specified time zone
+        if let date = calendar.date(from: components) {
             self.date = calendar.startOfDay(for: date)
             self.weekday = calendar.component(.weekday, from: date)
         } else {
-            // Fallback - use current calendar
+            // Fallback - should not happen with valid inputs
             self.date = Date()
             self.weekday = 1
         }
     }
     
-    /// The end of this calendar day (just before midnight).
+    /// Helper to get a calendar configured for this day's time zone.
+    var calendar: Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        if let tz = TimeZone(identifier: timeZoneIdentifier) {
+            cal.timeZone = tz
+        }
+        return cal
+    }
+    
+    /// The end of this calendar day (just before midnight in the day's time zone).
+    /// For DST transitions, this correctly handles 23-hour or 25-hour days.
     var endOfDay: Date {
-        let startOfNextDay = Calendar.current.startOfDay(for: date)
-        return startOfNextDay.addingTimeInterval(-0.001)
+        let startOfNextDay = calendar.date(byAdding: .day, value: 1, to: date)!
+        // Subtract 1 microsecond to get the last moment before midnight
+        return startOfNextDay.addingTimeInterval(-0.000001)
     }
     
     /// Check if this day is a specific weekday.
@@ -85,7 +129,6 @@ struct CalendarDay: Sendable, Equatable {
     
     /// Get the next calendar day.
     var nextDay: CalendarDay {
-        let calendar = Calendar.current
         if let nextDate = calendar.date(byAdding: .day, value: 1, to: date) {
             return CalendarDay(date: nextDate, timeZoneIdentifier: timeZoneIdentifier)
         }
@@ -94,7 +137,6 @@ struct CalendarDay: Sendable, Equatable {
     
     /// Get the previous calendar day.
     var previousDay: CalendarDay {
-        let calendar = Calendar.current
         if let prevDate = calendar.date(byAdding: .day, value: -1, to: date) {
             return CalendarDay(date: prevDate, timeZoneIdentifier: timeZoneIdentifier)
         }
@@ -103,7 +145,6 @@ struct CalendarDay: Sendable, Equatable {
     
     /// Get the day offset by specified number of days.
     func dayOffset(_ days: Int) -> CalendarDay {
-        let calendar = Calendar.current
         if let offsetDate = calendar.date(byAdding: .day, value: days, to: date) {
             return CalendarDay(date: offsetDate, timeZoneIdentifier: timeZoneIdentifier)
         }
@@ -129,14 +170,14 @@ struct CalendarDay: Sendable, Equatable {
     var iso8601: String {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"
-        formatter.timeZone = TimeZone(identifier: timeZoneIdentifier)
+        formatter.timeZone = TimeZone(identifier: timeZoneIdentifier) ?? .current
         return formatter.string(from: date)
     }
     
     /// Format for display (e.g., "Sun, Dec 21").
     func formatted(style: CalendarDayFormatStyle = .short) -> String {
         let formatter = DateFormatter()
-        formatter.timeZone = TimeZone(identifier: timeZoneIdentifier)
+        formatter.timeZone = TimeZone(identifier: timeZoneIdentifier) ?? .current
         
         switch style {
         case .short:
@@ -205,12 +246,12 @@ struct CalendarWeek {
     
     /// Get the week number within a year.
     var weekNumber: Int {
-        Calendar.current.component(.weekOfYear, from: startDate.date)
+        startDate.calendar.component(.weekOfYear, from: startDate.date)
     }
     
     /// Get the year of this week.
     var year: Int {
-        Calendar.current.component(.year, from: startDate.date)
+        startDate.calendar.component(.year, from: startDate.date)
     }
 }
 
@@ -241,7 +282,8 @@ struct CalendarDayRange {
     
     /// Get the number of days in the range.
     var count: Int {
-        let dayDifference = Calendar.current.dateComponents([.day], from: start.date, to: end.date).day ?? 0
+        // Use the start day's calendar (which has its time zone) to compute the difference
+        let dayDifference = start.calendar.dateComponents([.day], from: start.date, to: end.date).day ?? 0
         return dayDifference + 1  // Inclusive range
     }
     
@@ -261,7 +303,7 @@ struct CalendarDayRange {
 /// Helper for handling Daylight Saving Time transitions.
 enum DSTHelper {
     /// Check if a date falls on a DST transition day.
-    static func isDSTTransition(_ date: Date, timeZone: TimeZone = .current) -> Bool {
+    static func isDSTTransition(_ date: Date, timeZone: TimeZone) -> Bool {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let components = calendar.dateComponents([.hour], from: date)
@@ -271,18 +313,19 @@ enum DSTHelper {
     }
     
     /// Get the UTC offset for a date in a time zone.
-    static func utcOffset(for date: Date, timeZone: TimeZone = .current) -> Int {
+    static func utcOffset(for date: Date, timeZone: TimeZone) -> Int {
         timeZone.secondsFromGMT(for: date)
     }
     
     /// Check if DST is in effect for a date.
-    static func isDST(_ date: Date, timeZone: TimeZone = .current) -> Bool {
+    static func isDST(_ date: Date, timeZone: TimeZone) -> Bool {
         timeZone.isDaylightSavingTime(for: date)
     }
     
     /// Add days while respecting DST transitions.
-    static func addDays(_ date: Date, _ days: Int, timeZone: TimeZone = .current) -> Date {
-        var calendar = Calendar.current
+    /// Uses noon as the base time to avoid DST transition edge cases.
+    static func addDays(_ date: Date, _ days: Int, timeZone: TimeZone) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         
         // Set the hour to noon to avoid DST transition issues
@@ -314,33 +357,31 @@ extension TimeZone {
 // MARK: - Date Components Helpers
 
 extension Date {
-    /// Get the calendar day components for this date.
-    func calendarDayComponents(calendar: Calendar = .current) -> (year: Int, month: Int, day: Int, weekday: Int) {
-        let components = calendar.dateComponents([.year, .month, .day, .weekday], from: self)
-        return (
-            components.year ?? 0,
-            components.month ?? 1,
-            components.day ?? 1,
-            components.weekday ?? 1
-        )
-    }
-    
-    /// Check if this date is on a specific weekday.
-    func isWeekday(_ weekday: Int, calendar: Calendar = .current) -> Bool {
-        calendar.component(.weekday, from: self) == weekday
+    /// Get the calendar day components for this date in a specific time zone.
+    func calendarDayComponents(in timeZoneIdentifier: String) -> CalendarDay {
+        CalendarDay(date: self, timeZoneIdentifier: timeZoneIdentifier)
     }
     
     /// Get the start of day in a specific time zone.
-    func startOfDay(in timeZone: TimeZone = .current, calendar: Calendar = .current) -> Date {
-        var components = calendar.dateComponents([.year, .month, .day], from: self)
-        components.timeZone = timeZone
-        return calendar.date(from: components) ?? self
+    func startOfDay(in timeZoneIdentifier: String) -> Date {
+        guard let timeZone = TimeZone(identifier: timeZoneIdentifier) else {
+            return Calendar.current.startOfDay(for: self)
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return calendar.startOfDay(for: self)
     }
     
     /// Get the end of day in a specific time zone.
-    func endOfDay(in timeZone: TimeZone = .current, calendar: Calendar = .current) -> Date {
-        let start = startOfDay(in: timeZone, calendar: calendar)
-        let startOfNextDay = calendar.startOfDay(for: start)
-        return startOfNextDay.addingTimeInterval(-0.001)
+    func endOfDay(in timeZoneIdentifier: String) -> Date {
+        let start = startOfDay(in: timeZoneIdentifier)
+        guard let timeZone = TimeZone(identifier: timeZoneIdentifier) else {
+            let startOfNextDay = Calendar.current.date(byAdding: .day, value: 1, to: start)!
+            return startOfNextDay.addingTimeInterval(-0.000001)
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let startOfNextDay = calendar.date(byAdding: .day, value: 1, to: start)!
+        return startOfNextDay.addingTimeInterval(-0.000001)
     }
 }

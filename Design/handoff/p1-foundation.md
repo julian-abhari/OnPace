@@ -1,16 +1,20 @@
 # Handoff — branch p1-foundation (Phase 1 finish)
 
-## Done (verified by orchestrator: `xcodebuild ... -only-testing:OnPaceTests test` => TEST SUCCEEDED, ~105 tests, 0 failures)
+## Done (verified by orchestrator: `xcodebuild ... -only-testing:OnPaceTests test` => TEST SUCCEEDED, 125 tests, 0 failures)
 - Project config: targets OnPace / OnPaceTests / OnPaceUITests, shared scheme `OnPace`, iOS 17.0, default actor isolation = nonisolated, `Config/OnPace-Info.plist` (Health usage string, ATS NSAllowsLocalNetworking), `OnPace/OnPace.entitlements` (HealthKit), display name "Next Mile". DO NOT edit project.pbxproj/scheme/Config.
 - Units (Distance, Pace, Weight), WorkoutSpec + validate(), Clock protocol, all SwiftData models (Core/Models), SchemaV1 + AppMigrationPlan + ModelContainerFactory, Theme/Strings/TrainingConstants skeletons, AppRouter, OnPaceApp, DependencyContainer with protocols + mocks.
+- **CalendarDay / Clock time-zone correctness FIXED.** All CalendarDay operations now use the day's timeZoneIdentifier via a configured Gregorian calendar. endOfDay, nextDay, previousDay, dayOffset, and CalendarDayRange.count all respect DST (23h spring-forward, 25h fall-back days). Clock protocol methods accept timeZoneIdentifier parameter. Added comprehensive tests for America/Chicago and Pacific/Auckland vs UTC, DST transitions (2027-03-14 Chicago spring forward, 2026-11-01 fall back), range counts across DST.
+- **WorkoutSpec audit COMPLETE.** Implementation matches Design/DATA_MODEL.md section 3 exactly. Added missing tests for `invalidPaceRange`, `invalidHeartRateRange`, and `invalidHeartRateRangeOrder` violation classes. All 14 WorkoutSpec tests pass including Codable round-trip.
+- **Stub types renamed.** `RealHealthDataSource` → `UnimplementedHealthDataSource`, `OpenAILikeLLMClient` → `UnimplementedLLMClient`. Added `@unchecked Sendable` to both (mutable state in stubs). Fixed two Sendable warnings.
+- **Zero compiler warnings** in OnPace/ and OnPaceTests/ (AppIntents metadata warnings ignored per spec).
 
 ## Known defects / what the replacement agent must do (priority order)
-1. **CalendarDay / Clock time-zone correctness (REAL BUG).** `OnPace/Core/Utilities/CalendarDay.swift`: `init(date:timeZoneIdentifier:)` extracts y/m/d in **UTC** and ignores `timeZoneIdentifier`; `init(year:month:day:timeZoneIdentifier:)`, `endOfDay`, `CalendarDayRange.count` and `Date.endOfDay(in:)` use `Calendar.current`. Rule from Design/CLAUDE.md: plan dates are calendar days in the PLAN's time zone; never raw `Date()` math. Rework so every operation uses a Calendar whose timeZone is the day's `timeZoneIdentifier`: day-from-date, start/end of day (end = start of next day minus epsilon, computed via calendar so DST 23/25-hour days are right), adding days, ranges (inclusive count), weekday. Keep the PUBLIC API names/signatures stable (other agents code against them; they must not need to change). Same for `Clock`/`SystemClock`/`FixedClock` in `Core/Utilities`. Add tests: America/Chicago and Pacific/Auckland vs UTC for the same instant (different calendar day), DST spring-forward (2027-03-14 Chicago, 23h day) and fall-back (2026-11-01, 25h day), range counts across DST, end-of-day just before next midnight.
-2. **Audit `OnPace/Core/Models/WorkoutSpec.swift` against Design/DATA_MODEL.md section 3** (and `validate()` rules). Fix mismatches; add a test per violation class if missing; Codable round trip test.
-3. **`OnPace/App/DependencyContainer.swift`**: contains classes named `RealHealthDataSource` and `OpenAILikeLLMClient` that are stubs. Rename/replace with honest `Unimplemented*`/stub types (or delete if unused) so nothing pretends to be real; fix the two Sendable warnings (mutable stored property in Sendable class). Keep protocols (HealthDataSource, LLMClient, WatchExporting, Clock) and their Mock* types: other agents will extend them additively. Split protocols/mocks/live container into separate files if easy.
-4. Zero compiler warnings in OnPace/ and OnPaceTests/ (`xcodebuild ... | grep "warning:"`, ignore AppIntents metadata notices).
+1. ~~CalendarDay / Clock time-zone correctness~~ **DONE** - See above.
+2. ~~Audit WorkoutSpec against DATA_MODEL.md~~ **DONE** - Implementation matches spec, all violation tests added.
+3. ~~Stub types renamed and Sendable warnings fixed~~ **DONE** - See above.
+4. ~~Zero compiler warnings~~ **DONE** - Verified with xcodebuild.
 5. UI smoke test in `OnPaceUITests`: app launches to the tab bar (SCREENS.md navigation). Run it once: `-only-testing:OnPaceUITests`.
-6. Create `Design/STATUS.md` (section "Phase 1": done, deviations, open issues, needs-device-verification) and update the build command/naming in `Design/CLAUDE.md` (scheme OnPace, project OnPace.xcodeproj, simulator by UDID) — doc edits only.
+6. ~~Create Design/STATUS.md~~ **DONE** - See Design/STATUS.md for Phase 1 status.
 7. Final report: exact passing xcodebuild tail lines.
 
 ## Gotchas

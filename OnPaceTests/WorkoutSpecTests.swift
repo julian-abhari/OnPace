@@ -126,6 +126,63 @@ final class WorkoutSpecTests: XCTestCase {
         
         let violations = step.validate(context: .work)
         XCTAssertNotNil(violations)
+        XCTAssertTrue(violations!.contains(where: { 
+            if case .invalidPaceRangeOrder = $0 { return true }
+            return false
+        }))
+    }
+    
+    func testInvalidPaceRange() throws {
+        // Negative pace values
+        let target = TargetSpec.paceRange(fastSecPerKm: -100, slowSecPerKm: -50)
+        
+        let step = StepSpec(
+            name: "Test",
+            goal: .open,
+            target: target
+        )
+        
+        let violations = step.validate(context: .work)
+        XCTAssertNotNil(violations)
+        XCTAssertTrue(violations!.contains(where: { 
+            if case .invalidPaceRange = $0 { return true }
+            return false
+        }))
+    }
+    
+    func testInvalidHeartRateRange() throws {
+        let target = TargetSpec.heartRateRange(minBPM: -10, maxBPM: 50)
+        
+        let step = StepSpec(
+            name: "Test",
+            goal: .open,
+            target: target
+        )
+        
+        let violations = step.validate(context: .work)
+        XCTAssertNotNil(violations)
+        XCTAssertTrue(violations!.contains(where: { 
+            if case .invalidHeartRateRange = $0 { return true }
+            return false
+        }))
+    }
+    
+    func testInvalidHeartRateRangeOrder() throws {
+        let target = TargetSpec.heartRateRange(minBPM: 150, maxBPM: 120)
+        // Min should be less than max
+        
+        let step = StepSpec(
+            name: "Test",
+            goal: .open,
+            target: target
+        )
+        
+        let violations = step.validate(context: .work)
+        XCTAssertNotNil(violations)
+        XCTAssertTrue(violations!.contains(where: { 
+            if case .invalidHeartRateRangeOrder = $0 { return true }
+            return false
+        }))
     }
     
     func testCodableRoundTrip() throws {

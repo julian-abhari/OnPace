@@ -35,8 +35,10 @@ actor EnergyAggregator: EnergyAggregating {
     
     private let healthDataSource: HealthDataSource
     private let clock: Clock
+    private let timeZoneIdentifier: String
     
-    init(healthDataSource: HealthDataSource, clock: Clock) {
+    init(healthDataSource: HealthDataSource, clock: Clock, planTimeZoneIdentifier: String = "America/Chicago") {
+        self.timeZoneIdentifier = planTimeZoneIdentifier
         self.healthDataSource = healthDataSource
         self.clock = clock
     }
@@ -44,8 +46,8 @@ actor EnergyAggregator: EnergyAggregating {
     /// Get aggregated energy for a specific date.
     func dailyEnergy(for date: Date, preferredSourceID: String? = nil) async -> DailyEnergy {
         // Use clock's calendar day to determine if this is "today" (partial day)
-        let todayDay = clock.calendarDayComponents(from: clock.now)
-        let dateDay = clock.calendarDayComponents(from: date)
+        let todayDay = clock.calendarDayComponents(from: clock.now, in: timeZoneIdentifier)
+        let dateDay = clock.calendarDayComponents(from: date, in: timeZoneIdentifier)
         let isPartialDay = (todayDay.date == dateDay.date)
         
         // Get active and basal energy from health source
@@ -85,17 +87,15 @@ actor EnergyAggregator: EnergyAggregating {
         var results: [DailyEnergy] = []
         
         // Iterate by calendar day using the clock's startOfDay
-        var current = clock.startOfDay(for: range.lowerBound)
-        let endOfRange = clock.endOfDay(for: range.upperBound)
+        var current = clock.startOfDay(for: range.lowerBound, in: timeZoneIdentifier)
+        let endOfRange = clock.endOfDay(for: range.upperBound, in: timeZoneIdentifier)
         
         while current <= endOfRange {
             let dayEnergy = await dailyEnergy(for: current, preferredSourceID: preferredSourceID)
             results.append(dayEnergy)
             
-            // Move to next calendar day using CalendarDay API (uses system time zone via Clock)
-            let currentDay = clock.calendarDayComponents(from: current)
-            let nextDate = Calendar.current.date(byAdding: .day, value: 1, to: current)!
-            current = clock.startOfDay(for: nextDate)
+            // Next calendar day in the plan time zone (DST-safe via CalendarDay)
+            current = clock.calendarDayComponents(from: current, in: timeZoneIdentifier).dayOffset(1).date
         }
         
         return results
@@ -122,7 +122,7 @@ actor EnergyAggregator: EnergyAggregating {
     private func basalSoFar(for date: Date, fullDayBasal: Double) async -> Double {
         // Query basal energy samples for the portion of today that has elapsed
         let now = clock.now
-        let startOfDay = clock.startOfDay(for: now)
+        let startOfDay = clock.startOfDay(for: now, in: timeZoneIdentifier)
         
         // Get basal samples from start of day until now
         let samples = await healthDataSource.queryBasalEnergySamples(
