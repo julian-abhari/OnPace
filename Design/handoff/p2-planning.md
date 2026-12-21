@@ -1,3 +1,14 @@
+# ORCHESTRATOR UPDATE — REVIEW-DRIVEN QUEUE (supersedes S3b plan; main merged in, CalendarDay is now timezone-correct)
+Source: Design/review/review-planning.md (Sonnet reviewer; root causes already analysed — read it) + Design/ORCHESTRATION.md "Spec decisions". The TemplateEngine in the tree is the OLD approach (hardcoded worked-example tables) and is being REPLACED, not patched. Tests state: 249 pass, 35 engine tests fail.
+Slices (one fresh agent each; commit per step; tick here; stop after your slice):
+- [ ] PA  Validator/params hygiene: (1) PlanValidator.swift ~345 `0..<(sortedRuns.count-1)` crash on 0/1-run weeks + tests for empty/one-run weeks and removeRun-last/pausePlan; (2) rename PlanParameters.baselineWeeklyKm -> baselineWeeklyMeters (it IS meters) everywhere, add `timeZoneIdentifier`, replace `Calendar.current`/`Date()` in weeksAvailable/startDate with CalendarDay + plan zone + Clock; (3) G3 band-by-days per decision 1; cap daysPerWeek at 5 (decision 2); G7 per decision 3; (4) G10 bypass when changeType to same type; (5) WeekSnapshot needs an explicit week start day (stop inferring week membership from min/max workout dates, review MAJOR 7). Tests for each.
+- [ ] PB  New TemplateEngine core: weekday layout first (long run on longRunWeekday, quality >=2 days from long run, <=3 consecutive run days, blockedWeekdays honoured, <=5 run days), THEN volumes from rules in TrainingConstants (<=10% weekly increase, peak = min(1.9 x baseline, cap), recovery every 4th week at 70-80%, taper), long run share by days band, race week per spec. NO hardcoded arrays from the section 11 example. Remove magic numbers (move to TrainingConstants).
+- [ ] PC  Quality sessions/phases: fix G2/G9/G13 root causes (do not type a base fartlek as tempo; one stressor per week; race week adds nothing new); half marathon 14-week plan passes validator for all grid combos.
+- [ ] PD  Section 11 worked example reproduced within rounding; engine tests that assert things (no DEBUG-print "tests").
+- [ ] PE  FeasibilityChecker + PaceZones fixes (review MAJOR 12, 13): all items, plus crash on empty paces / zero distance.
+- [ ] PF  S4: 5K/10K/marathon + goal families + modifiers + return ramps; S5: grid test zero violations, constants audit (review MAJOR 5), STATUS.md "Phase 2-A".
+Never loosen a guardrail to make a test pass. If you pass ~75% context: commit, note the next step here, stop.
+
 # ORCHESTRATOR UPDATE — S3b stuck loop (previous agent spent 2h on G2/G9 without committing)
 WIP committed: TemplateEngine generates a 14-week half plan but 21 engine tests show ~197 failed assertions, mainly validator violations G5, G2, G3, G13. See the brief /private/tmp/claude-501/s/008887128622/scratchpad/slice-s3b3.txt for the method: fix one guardrail class at a time, commit per class, never loosen a guardrail to pass.
 
