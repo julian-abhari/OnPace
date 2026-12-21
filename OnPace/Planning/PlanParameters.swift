@@ -90,9 +90,9 @@ struct PlanParameters {
     // MARK: Runner Profile
 
     /// Average weekly running distance from last 4 weeks (meters).
-    var baselineWeeklyKm: Double
+    var baselineWeeklyMeters: Double
 
-    /// Days per week the runner can train (2-6).
+    /// Days per week the runner can train (2-5, capped at 5 per spec decision).
     var daysPerWeek: Int
 
     /// Preferred day for long run.
@@ -115,12 +115,23 @@ struct PlanParameters {
 
     // MARK: Timeline
 
-    /// Plan start date.
-    var startDate: Date
+    /// Plan time zone identifier (e.g., "America/Los_Angeles").
+    var timeZoneIdentifier: String
+
+    /// Plan start date (calendar day in plan's time zone).
+    var startDate: CalendarDay
 
     /// Number of weeks available until race.
     var weeksAvailable: Int {
-        Calendar.current.dateComponents([.weekOfYear], from: startDate, to: raceDate ?? startDate).weekOfYear ?? 0
+        guard let raceDate = raceDate else { return 0 }
+        let startDay = CalendarDay(date: startDate.date, timeZoneIdentifier: timeZoneIdentifier)
+        let raceDay = CalendarDay(date: raceDate, timeZoneIdentifier: timeZoneIdentifier)
+        // Count full weeks between start and race date.
+        guard let timeZone = TimeZone(identifier: timeZoneIdentifier) else { return 0 }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let components = calendar.dateComponents([.day], from: startDay.date, to: raceDay.date)
+        return max(0, components.day ?? 0) / 7
     }
 
     // MARK: Flags
@@ -135,9 +146,7 @@ struct PlanParameters {
 
     /// Total plan duration in weeks (including taper and race week).
     var totalPlanWeeks: Int {
-        guard let raceDate = raceDistance != nil ? raceDate : nil else {
-            return 0
-        }
+        guard raceDistance != nil else { return 0 }
         return weeksAvailable
     }
 
@@ -147,7 +156,7 @@ struct PlanParameters {
         raceDistance: RaceDistanceType? = nil,
         raceDate: Date? = nil,
         targetTimeSeconds: Double? = nil,
-        baselineWeeklyKm: Double = 20_000,
+        baselineWeeklyMeters: Double = 20_000,
         daysPerWeek: Int = 4,
         longRunWeekday: Weekday? = .sunday,
         blockedWeekdays: Set<Weekday> = [],
@@ -155,7 +164,8 @@ struct PlanParameters {
         easyPaceSecPerKm: Double = 391,
         referenceEffort: ReferenceEffort? = nil,
         maxHeartRate: Double? = nil,
-        startDate: Date = Date(),
+        timeZoneIdentifier: String = TimeZone.current.identifier,
+        startDate: CalendarDay? = nil,
         weightGoalActive: Bool = false,
         returningAfterGapDays: Bool = false
     ) {
@@ -164,15 +174,16 @@ struct PlanParameters {
         self.raceDistance = raceDistance
         self.raceDate = raceDate
         self.targetTimeSeconds = targetTimeSeconds
-        self.baselineWeeklyKm = baselineWeeklyKm
-        self.daysPerWeek = min(max(daysPerWeek, 2), 6)
+        self.baselineWeeklyMeters = baselineWeeklyMeters
+        self.daysPerWeek = min(max(daysPerWeek, 2), 5)
         self.longRunWeekday = longRunWeekday
         self.blockedWeekdays = blockedWeekdays
         self.experience = experience
         self.easyPaceSecPerKm = easyPaceSecPerKm
         self.referenceEffort = referenceEffort
         self.maxHeartRate = maxHeartRate
-        self.startDate = startDate
+        self.timeZoneIdentifier = timeZoneIdentifier
+        self.startDate = startDate ?? CalendarDay(date: Date(), timeZoneIdentifier: timeZoneIdentifier)
         self.weightGoalActive = weightGoalActive
         self.returningAfterGapDays = returningAfterGapDays
     }

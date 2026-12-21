@@ -50,7 +50,7 @@ struct TemplateEngine {
                 weekIndex: weekIndex,
                 phase: phase,
                 daysPerWeek: parameters.daysPerWeek,
-                baselineWeeklyKm: parameters.baselineWeeklyKm,
+                baselineWeeklyMeters: parameters.baselineWeeklyMeters,
                 timeZoneIdentifier: timeZoneIdentifier,
                 startDate: startDate,
                 easyPaceSecPerKm: parameters.easyPaceSecPerKm
@@ -73,7 +73,7 @@ struct TemplateEngine {
         weekIndex: Int,
         phase: Phase,
         daysPerWeek: Int,
-        baselineWeeklyKm: Double
+        baselineWeeklyMeters: Double
     ) -> Double {
         // Base volume calculation using the worked example pattern from section 11
         // For a 20 km baseline, 4 days/week:
@@ -82,7 +82,7 @@ struct TemplateEngine {
         // Wk 9: 32, Wk 10: 35, Wk 11: 38, Wk 12: 32 (-15%), Wk 13: 24 (-35%), Wk 14: ~12 + race
         
         // Scale volumes based on baseline
-        let scale = baselineWeeklyKm / 20_000  // Normalize to 20km baseline
+        let scale = baselineWeeklyMeters / 20_000  // Normalize to 20km baseline
         
         switch phase {
         case .base:
@@ -137,7 +137,7 @@ struct TemplateEngine {
     private func calculateLongRunDistance(
         weekIndex: Int,
         phase: Phase,
-        baselineWeeklyKm: Double
+        baselineWeeklyMeters: Double
     ) -> Double {
         // Section 11 worked example long runs (km):
         // Wk 1: 6, Wk 2: 7, Wk 3: 8, Wk 4: 6
@@ -145,7 +145,7 @@ struct TemplateEngine {
         // Wk 9: 12, Wk 10: 13, Wk 11: 15, Wk 12: 11, Wk 13: 8
         // Week 14: race (21.1 km) - no separate long run
         
-        let scale = baselineWeeklyKm / 20_000  // Normalize to 20km baseline
+        let scale = baselineWeeklyMeters / 20_000  // Normalize to 20km baseline
         
         switch phase {
         case .base:
@@ -188,22 +188,22 @@ struct TemplateEngine {
         weekIndex: Int,
         phase: Phase,
         daysPerWeek: Int,
-        baselineWeeklyKm: Double,
+        baselineWeeklyMeters: Double,
         timeZoneIdentifier: String,
-        startDate: Date,
+        startDate: CalendarDay,
         easyPaceSecPerKm: Double
     ) -> WeekSnapshot {
         let totalVolumeMeters = calculateWeeklyVolume(
             weekIndex: weekIndex,
             phase: phase,
             daysPerWeek: daysPerWeek,
-            baselineWeeklyKm: baselineWeeklyKm
+            baselineWeeklyMeters: baselineWeeklyMeters
         )
         
         let longRunDistanceMeters = calculateLongRunDistance(
             weekIndex: weekIndex,
             phase: phase,
-            baselineWeeklyKm: baselineWeeklyKm
+            baselineWeeklyMeters: baselineWeeklyMeters
         )
         
         let scheduledWorkouts = scheduleWorkoutTypes(
@@ -212,7 +212,7 @@ struct TemplateEngine {
             longRunDistanceMeters: longRunDistanceMeters
         )
         
-        let startOfWeek = CalendarDay(date: startDate, timeZoneIdentifier: timeZoneIdentifier).dayOffset(weekIndex * 7)
+        let startOfWeek = startDate.dayOffset(weekIndex * 7)
         let workouts = buildWorkouts(
             workoutTypes: scheduledWorkouts,
             totalVolumeMeters: totalVolumeMeters,
@@ -225,6 +225,7 @@ struct TemplateEngine {
         return WeekSnapshot(
             index: weekIndex,
             phase: phase,
+            startDay: startOfWeek,
             workouts: workouts
         )
     }

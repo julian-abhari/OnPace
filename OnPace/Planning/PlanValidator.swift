@@ -299,13 +299,22 @@ struct PlanValidator {
         let runDays = week.runDays
         let hardSessions = week.hardSessions
 
-        // G3
+        // G3 - Long run share by band (spec decision: 2 days = 60%, 3 days = 45%, 4 days = 40%, 5+ days = 35%)
         if let longRun = week.longRun, week.totalDistanceMeters > 0 {
             let share = longRun.targetDistanceMeters / week.totalDistanceMeters
             let runDayCount = runDays.count
-            let maxShare = runDayCount >= 5
-                ? TrainingConstants.Guardrail.longRunShareMax5PlusDays
-                : TrainingConstants.Guardrail.longRunShareMax4Days
+            // Band-by-days per spec decision 1
+            let maxShare: Double
+            switch runDayCount {
+            case 2:
+                maxShare = TrainingConstants.Guardrail.longRunShareMax2Days
+            case 3:
+                maxShare = TrainingConstants.Guardrail.longRunShareMax3Days
+            case 4:
+                maxShare = TrainingConstants.Guardrail.longRunShareMax4Days
+            default:  // 5+
+                maxShare = TrainingConstants.Guardrail.longRunShareMax5PlusDays
+            }
             if share > maxShare + 0.0001 {
                 violations.append(.longRunShareExceeded(
                     weekIndex: week.index,
@@ -348,9 +357,8 @@ struct PlanValidator {
             if $0.date.month != $1.date.month { return $0.date.month < $1.date.month }
             return $0.date.day < $1.date.day
         }
-        for i in 0..<(sortedRuns.count - 1) {
-            let first = sortedRuns[i]
-            let second = sortedRuns[i + 1]
+        // Use zip to safely iterate adjacent pairs; handles empty/single-run weeks without crash.
+        for (first, second) in zip(sortedRuns, sortedRuns.dropFirst()) {
             if first.countsAsHardSession && second.countsAsHardSession && areCalendarAdjacent(first.date, second.date) {
                 violations.append(.hardDaysAdjacent(weekIndex: week.index, firstWorkoutID: first.id, secondWorkoutID: second.id))
             }
@@ -547,7 +555,7 @@ struct PlanValidator {
                 violations.append(.operationOnPastDate(workoutID: workoutID, date: toDay))
             }
 
-        case .changeType(let workoutID, _, let newDistanceMeters):
+        case .changeType(let workoutID, let toType, let newDistanceMeters):
             guard let workout = plan.workout(id: workoutID) else {
                 violations.append(.invalidOperation(reason: "changeType missing workout \(workoutID)"))
                 break
@@ -556,7 +564,19 @@ struct PlanValidator {
             if let newDistanceMeters, newDistanceMeters < 0 {
                 violations.append(.invalidOperation(reason: "changeType distance must be >= 0"))
             }
-            // G10: distance change > ±20% is allowed when the type changes (spec §8 G10).
+            // G10: when changing to the same type with a distance change, enforce the ±20% limit.
+            // When changing to a different type, G10 is bypassed (type change justifies distance adjustment).
+            if toType == workout.type, let newDistance = newDistanceMeters {
+                let deltaPercent = abs(newDistance - workout.targetDistanceMeters) / workout.targetDistanceMeters
+                if deltaPercent > TrainingConstants.Guardrail.maxPerRunEditPercent + 0.0001 {
+                    violations.append(.perRunEditExceeded(
+                        workoutID: workoutID,
+                        originalMeters: workout.targetDistanceMeters,
+                        newMeters: newDistance,
+                        maxAllowedPercent: TrainingConstants.Guardrail.maxPerRunEditPercent
+                    ))
+                }
+            }
 
         case .scaleDistance(let workoutID, let factor):
             guard let workout = plan.workout(id: workoutID) else {
@@ -689,21 +709,21 @@ struct PlanValidator {
         if let index = weeks.firstIndex(where: { contains(day: workout.date, in: $0) }) {
             var workouts = weeks[index].workouts
             workouts.append(workout)
-            weeks[index] = WeekSnapshot(index: weeks[index].index, phase: weeks[index].phase, workouts: workouts)
+            weeks[index] = WeekSnapshot(index: weeks[index].index, phase: weeks[index].phase, startDay: weeks[index].startDay, workouts: workouts)
         } else if let index = bestWeekIndex(for: workout.date, in: weeks) {
             var workouts = weeks[index].workouts
             workouts.append(workout)
-            weeks[index] = WeekSnapshot(index: weeks[index].index, phase: weeks[index].phase, workouts: workouts)
+            weeks[index] = WeekSnapshot(index: weeks[index].index, phase: weeks[index].phase, startDay: weeks[index].startDay, workouts: workouts)
         } else {
-            // No weeks exist; create a base week.
-            weeks = [WeekSnapshot(index: 0, phase: .base, workouts: [workout])]
+            // No weeks exist; create a base week starting on the workout's date.
+            weeks = [WeekSnapshot(index: 0, phase: .base, startDay: workout.date, workouts: [workout])]
         }
         return PlanSnapshot(id: plan.id, timeZoneIdentifier: plan.timeZoneIdentifier, raceDistance: plan.raceDistance, weeks: weeks)
     }
 
     private func removing(workoutID: UUID, from plan: PlanSnapshot) -> PlanSnapshot {
         let weeks = plan.weeks.map { week in
-            WeekSnapshot(index: week.index, phase: week.phase, workouts: week.workouts.filter { $0.id != workoutID })
+            WeekSnapshot(index: week.index, phase: week.phase, startDay: week.startDay, workouts: week.workouts.filter { $0.id != workoutID })
         }
         return PlanSnapshot(id: plan.id, timeZoneIdentifier: plan.timeZoneIdentifier, raceDistance: plan.raceDistance, weeks: weeks)
     }
@@ -713,7 +733,7 @@ struct PlanValidator {
             let workouts = week.workouts.map { workout in
                 workout.id == id ? transform(workout) : workout
             }
-            return WeekSnapshot(index: week.index, phase: week.phase, workouts: workouts)
+            return WeekSnapshot(index: week.index, phase: week.phase, startDay: week.startDay, workouts: workouts)
         }
         return PlanSnapshot(id: plan.id, timeZoneIdentifier: plan.timeZoneIdentifier, raceDistance: plan.raceDistance, weeks: weeks)
     }
@@ -733,7 +753,7 @@ struct PlanValidator {
                 status: .planned
             )
         }
-        let newWeek = WeekSnapshot(index: afterWeekIndex + 1, phase: .recovery, workouts: copiedWorkouts)
+        let newWeek = WeekSnapshot(index: afterWeekIndex + 1, phase: .recovery, startDay: anchor.startDay.dayOffset(7), workouts: copiedWorkouts)
 
         var newWeeks: [WeekSnapshot] = []
         var inserted = false
@@ -746,7 +766,7 @@ struct PlanValidator {
             let shiftedWorkouts = week.index > afterWeekIndex
                 ? week.workouts.map { shiftWorkout($0, byDays: 7) }
                 : week.workouts
-            newWeeks.append(WeekSnapshot(index: shiftedIndex, phase: week.phase, workouts: shiftedWorkouts))
+            newWeeks.append(WeekSnapshot(index: shiftedIndex, phase: week.phase, startDay: week.startDay, workouts: shiftedWorkouts))
         }
         if !inserted {
             newWeeks.append(newWeek)
@@ -775,7 +795,7 @@ struct PlanValidator {
                     status: .paused
                 )
             }
-            return WeekSnapshot(index: week.index, phase: week.phase, workouts: workouts)
+            return WeekSnapshot(index: week.index, phase: week.phase, startDay: week.startDay, workouts: workouts)
         }
         return PlanSnapshot(id: plan.id, timeZoneIdentifier: plan.timeZoneIdentifier, raceDistance: plan.raceDistance, weeks: weeks)
     }

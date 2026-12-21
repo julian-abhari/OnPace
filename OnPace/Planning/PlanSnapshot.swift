@@ -51,11 +51,13 @@ struct PlanSnapshot: Equatable {
 struct WeekSnapshot: Equatable {
     let index: Int
     let phase: Phase
+    let startDay: CalendarDay  // Explicit week start day (Monday by convention)
     let workouts: [WorkoutSnapshot]
 
-    init(index: Int, phase: Phase, workouts: [WorkoutSnapshot]) {
+    init(index: Int, phase: Phase, startDay: CalendarDay, workouts: [WorkoutSnapshot]) {
         self.index = index
         self.phase = phase
+        self.startDay = startDay
         self.workouts = workouts.sorted { $0.date.date < $1.date.date }
     }
 

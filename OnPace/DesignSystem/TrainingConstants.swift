@@ -90,9 +90,11 @@ enum TrainingConstants {
         static let recoveryWeekVolumePercentMax: Double = 0.80
         static let minRecoveryWeeksPerFour: Int = 1
         
-        /// G3: Long-run share of weekly volume
-        static let longRunShareMax4Days: Double = 0.40      // ≤ 4 run days
-        static let longRunShareMax5PlusDays: Double = 0.35   // ≥ 5 run days
+        /// G3: Long-run share of weekly volume (band-by-days per spec decision)
+        static let longRunShareMax2Days: Double = 0.60       // 2 run days
+        static let longRunShareMax3Days: Double = 0.45       // 3 run days
+        static let longRunShareMax4Days: Double = 0.40       // 4 run days
+        static let longRunShareMax5PlusDays: Double = 0.35   // 5+ run days
         static let longRunShareMin: Double = 0.25            // ≥ 3 run days
         
         /// G3b: Long-run caps by race type (meters)

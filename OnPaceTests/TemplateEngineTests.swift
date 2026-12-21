@@ -113,11 +113,12 @@ final class TemplateEngineTests: XCTestCase {
     
     func test_generateHalfMarathonPlan_creates14Weeks() {
         let params = PlanParameters(
-            baselineWeeklyKm: 20_000,
+            baselineWeeklyMeters: 20_000,
             daysPerWeek: 4,
             experience: .returning,
             easyPaceSecPerKm: 391,
-            startDate: Date(),
+            timeZoneIdentifier: "America/Los_Angeles",
+            startDate: CalendarDay(year: 2026, month: 1, day: 5, timeZoneIdentifier: "America/Los_Angeles"),
             weightGoalActive: false,
             returningAfterGapDays: false
         )
@@ -130,11 +131,12 @@ final class TemplateEngineTests: XCTestCase {
     
     func test_generateHalfMarathonPlan_weeksHaveCorrectPhases() {
         let params = PlanParameters(
-            baselineWeeklyKm: 20_000,
+            baselineWeeklyMeters: 20_000,
             daysPerWeek: 4,
             experience: .returning,
             easyPaceSecPerKm: 391,
-            startDate: Date(),
+            timeZoneIdentifier: "America/Los_Angeles",
+            startDate: CalendarDay(year: 2026, month: 1, day: 5, timeZoneIdentifier: "America/Los_Angeles"),
             weightGoalActive: false,
             returningAfterGapDays: false
         )
@@ -150,11 +152,12 @@ final class TemplateEngineTests: XCTestCase {
     
     func test_generateHalfMarathonPlan_4DaysPerWeek_hasCorrectWorkoutCount() {
         let params = PlanParameters(
-            baselineWeeklyKm: 20_000,
+            baselineWeeklyMeters: 20_000,
             daysPerWeek: 4,
             experience: .returning,
             easyPaceSecPerKm: 391,
-            startDate: Date(),
+            timeZoneIdentifier: "America/Los_Angeles",
+            startDate: CalendarDay(year: 2026, month: 1, day: 5, timeZoneIdentifier: "America/Los_Angeles"),
             weightGoalActive: false,
             returningAfterGapDays: false
         )
@@ -171,11 +174,12 @@ final class TemplateEngineTests: XCTestCase {
     
     func test_generateHalfMarathonPlan_3DaysPerWeek_hasCorrectWorkoutCount() {
         let params = PlanParameters(
-            baselineWeeklyKm: 18_000,
+            baselineWeeklyMeters: 18_000,
             daysPerWeek: 3,
             experience: .returning,
             easyPaceSecPerKm: 391,
-            startDate: Date(),
+            timeZoneIdentifier: "America/Los_Angeles",
+            startDate: CalendarDay(year: 2026, month: 1, day: 5, timeZoneIdentifier: "America/Los_Angeles"),
             weightGoalActive: false,
             returningAfterGapDays: false
         )
@@ -192,11 +196,12 @@ final class TemplateEngineTests: XCTestCase {
     
     func test_generateHalfMarathonPlan_5DaysPerWeek_hasCorrectWorkoutCount() {
         let params = PlanParameters(
-            baselineWeeklyKm: 25_000,
+            baselineWeeklyMeters: 25_000,
             daysPerWeek: 5,
             experience: .returning,
             easyPaceSecPerKm: 391,
-            startDate: Date(),
+            timeZoneIdentifier: "America/Los_Angeles",
+            startDate: CalendarDay(year: 2026, month: 1, day: 5, timeZoneIdentifier: "America/Los_Angeles"),
             weightGoalActive: false,
             returningAfterGapDays: false
         )
@@ -213,11 +218,12 @@ final class TemplateEngineTests: XCTestCase {
     
     func test_generateHalfMarathonPlan_recoveryWeeks_haveNoHardSessions() {
         let params = PlanParameters(
-            baselineWeeklyKm: 20_000,
+            baselineWeeklyMeters: 20_000,
             daysPerWeek: 4,
             experience: .returning,
             easyPaceSecPerKm: 391,
-            startDate: Date(),
+            timeZoneIdentifier: "America/Los_Angeles",
+            startDate: CalendarDay(year: 2026, month: 1, day: 5, timeZoneIdentifier: "America/Los_Angeles"),
             weightGoalActive: false,
             returningAfterGapDays: false
         )
@@ -236,11 +242,12 @@ final class TemplateEngineTests: XCTestCase {
     
     func test_generateHalfMarathonPlan_baseWeeks_haveAppropriateStructure() {
         let params = PlanParameters(
-            baselineWeeklyKm: 20_000,
+            baselineWeeklyMeters: 20_000,
             daysPerWeek: 4,
             experience: .returning,
             easyPaceSecPerKm: 391,
-            startDate: Date(),
+            timeZoneIdentifier: "America/Los_Angeles",
+            startDate: CalendarDay(year: 2026, month: 1, day: 5, timeZoneIdentifier: "America/Los_Angeles"),
             weightGoalActive: false,
             returningAfterGapDays: false
         )
@@ -261,11 +268,12 @@ final class TemplateEngineTests: XCTestCase {
     
     func test_generateHalfMarathonPlan_allWeeksPassPlanValidator() {
         let params = PlanParameters(
-            baselineWeeklyKm: 20_000,
+            baselineWeeklyMeters: 20_000,
             daysPerWeek: 4,
             experience: .returning,
             easyPaceSecPerKm: 391,
-            startDate: Date(),
+            timeZoneIdentifier: "America/Los_Angeles",
+            startDate: CalendarDay(year: 2026, month: 1, day: 5, timeZoneIdentifier: "America/Los_Angeles"),
             weightGoalActive: false,
             returningAfterGapDays: false
         )
@@ -302,11 +310,12 @@ final class TemplateEngineTests: XCTestCase {
         for daysPerWeek in daysPerWeekOptions {
             for baselineKm in baselineOptions {
                 let params = PlanParameters(
-                    baselineWeeklyKm: baselineKm,
+                    baselineWeeklyMeters: baselineKm,
                     daysPerWeek: daysPerWeek,
                     experience: .returning,
                     easyPaceSecPerKm: 391,
-                    startDate: Date(),
+                    timeZoneIdentifier: "America/Los_Angeles",
+            startDate: CalendarDay(year: 2026, month: 1, day: 5, timeZoneIdentifier: "America/Los_Angeles"),
                     weightGoalActive: false,
                     returningAfterGapDays: false
                 )

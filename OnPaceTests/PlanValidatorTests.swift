@@ -46,8 +46,8 @@ final class PlanValidatorTests: XCTestCase {
         )
     }
 
-    private func week(index: Int, phase: Phase, workouts: [WorkoutSnapshot]) -> WeekSnapshot {
-        WeekSnapshot(index: index, phase: phase, workouts: workouts)
+    private func week(index: Int, phase: Phase, start: String = "2026-01-05", workouts: [WorkoutSnapshot]) -> WeekSnapshot {
+        WeekSnapshot(index: index, phase: phase, startDay: day(start), workouts: workouts)
     }
 
     private func plan(race: RaceDistanceType? = .halfMarathon, weeks: [WeekSnapshot]) -> PlanSnapshot {
@@ -98,7 +98,7 @@ final class PlanValidatorTests: XCTestCase {
             workouts.append(workout(id: UUID(), date: startDay.dayOffset(4).iso8601, type: .rest, km: 0))
             workouts.append(workout(id: UUID(), date: startDay.dayOffset(5).iso8601, type: .rest, km: 0))
         }
-        return WeekSnapshot(index: index, phase: phase, workouts: workouts)
+        return WeekSnapshot(index: index, phase: phase, startDay: startDay, workouts: workouts)
     }
 
     private func tempoSpec(minutes: Int) -> WorkoutSpec {
@@ -572,9 +572,25 @@ final class PlanValidatorTests: XCTestCase {
             workout(date: "2026-01-10", type: .rest, km: 0),
             workout(date: "2026-01-11", type: .long, km: 6)
         ])
-        // Type change with distance change >20% is allowed per G10 spec note.
+        // Type change to different type bypasses G10 (distance edit restriction doesn't apply).
         let result = validator.validate(operations: [.changeType(workoutID: id, to: .easy, newDistanceMeters: 5000)], currentPlan: plan(weeks: [w]), context: context(today: "2026-01-01"))
         XCTAssertFalse(result.violations.contains { if case .perRunEditExceeded = $0 { return true }; if case .operationOnPastDate = $0 { return true }; if case .invalidOperation = $0 { return true }; return false }, "\(result.violations)")
+    }
+
+    func testDiff_changeType_sameTypeEnforcesG10() {
+        let id = UUID()
+        let w = week(index: 0, phase: .base, workouts: [
+            workout(id: id, date: "2026-01-06", type: .easy, km: 8),
+            workout(date: "2026-01-05", type: .rest, km: 0),
+            workout(date: "2026-01-07", type: .easy, km: 5),
+            workout(date: "2026-01-08", type: .rest, km: 0),
+            workout(date: "2026-01-09", type: .easy, km: 4),
+            workout(date: "2026-01-10", type: .rest, km: 0),
+            workout(date: "2026-01-11", type: .long, km: 6)
+        ])
+        // Same-type distance change >20% should trigger G10.
+        let result = validator.validate(operations: [.changeType(workoutID: id, to: .easy, newDistanceMeters: 5000)], currentPlan: plan(weeks: [w]), context: context(today: "2026-01-01"))
+        XCTAssertTrue(result.violations.contains { if case .perRunEditExceeded = $0 { return true }; return false }, "Same-type distance change >20% should violate G10")
     }
 
     func testDiff_scaleDistance_rejectsOver20Percent() {
@@ -614,6 +630,56 @@ final class PlanValidatorTests: XCTestCase {
         let w = makeWeek(index: 0, phase: .build, start: "2026-01-05", easy1Km: 5, qualityKm: 5, easy2Km: 4, longKm: 6)
         let result = validator.validate(operations: [.pausePlan(from: day("2026-01-10").date, until: day("2026-01-17").date)], currentPlan: plan(weeks: [w]), context: context(today: "2026-01-01"))
         XCTAssertFalse(result.violations.contains { if case .invalidOperation = $0 { return true }; if case .operationOnPastDate = $0 { return true }; return false }, "\(result.violations)")
+    }
+
+    // MARK: - PlanValidator crash prevention (empty/one-run weeks)
+
+    /// Empty week (no workouts at all) should not crash and should pass G4/G5 checks.
+    func testValidator_emptyWeekDoesNotCrash() {
+        let emptyWeek = WeekSnapshot(index: 0, phase: .base, startDay: day("2026-01-05"), workouts: [])
+        let result = validator.validate(plan: plan(weeks: [emptyWeek]))
+        // Empty week has 0 run days, so 7 non-run days - should pass G5 (needs >= 2 rest days).
+        // No runs means no G4 violations either.
+        XCTAssertTrue(result.isValid, "Empty week should validate without crash: \(result.violations)")
+    }
+
+    /// Week with exactly one run should not crash in G4 adjacency check.
+    func testValidator_oneRunWeekDoesNotCrash() {
+        let oneRunWeek = WeekSnapshot(
+            index: 0, phase: .base, startDay: day("2026-01-05"), workouts: [
+                workout(id: UUID(), date: "2026-01-05", type: .easy, km: 5)
+            ]
+        )
+        let result = validator.validate(plan: plan(weeks: [oneRunWeek]))
+        // One run means no adjacent hard days possible, should pass.
+        XCTAssertTrue(result.isValid, "One-run week should validate without crash: \(result.violations)")
+    }
+
+    /// Removing the last run in a week (leaving 0 runs) should not crash.
+    func testDiff_removeRun_lastRunInWeekDoesNotCrash() {
+        let w = makeWeek(index: 0, phase: .base, start: "2026-01-05", easy1Km: 5, qualityKm: 5, easy2Km: 4, longKm: 6)
+        // Get the last workout (long run on day 6)
+        let lastWorkout = w.workouts.sorted { $0.date.iso8601 < $1.date.iso8601 }.last!
+        let result = validator.validate(
+            operations: [.removeRun(workoutID: lastWorkout.id)],
+            currentPlan: plan(weeks: [w]),
+            context: context(today: "2026-01-01")
+        )
+        // Should not crash; may or may not be valid depending on remaining workouts.
+        XCTAssertNotNil(result.violations, "removeRun last workout should not crash")
+    }
+
+    /// Pause plan that results in a week with no runs should not crash.
+    func testDiff_pausePlan_resultingEmptyWeekDoesNotCrash() {
+        let w = makeWeek(index: 0, phase: .base, start: "2026-01-05", easy1Km: 5, qualityKm: 5, easy2Km: 4, longKm: 6)
+        // Pause from a date that would leave the week with no runs
+        let result = validator.validate(
+            operations: [.pausePlan(from: day("2026-01-05").date, until: day("2026-01-12").date)],
+            currentPlan: plan(weeks: [w]),
+            context: context(today: "2026-01-01")
+        )
+        // Should not crash
+        XCTAssertNotNil(result.violations, "pausePlan should not crash")
     }
 
     // MARK: - Property-style randomized diff test
