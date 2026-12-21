@@ -1,0 +1,30 @@
+# Build orchestration (read this if you are an implementation agent)
+
+Source of truth for *what* to build: `CLAUDE.md`, `BUILD_PLAN.md` and the other files in `Design/`.
+This file only covers *how the work is split and how agents must behave*.
+
+## Naming decisions (resolve spec drift — these override the spec text)
+- Product name is **Next Mile**; tagline **Keep Moving Forward**. The Xcode project, target, scheme and source folder keep the repo name **OnPace** (`OnPace.xcodeproj`, `OnPace/`). The specs say `NextMile` — read that as `OnPace` for paths/targets/schemes. App *display name* is "Next Mile".
+- Test targets: `OnPaceTests` (unit), `OnPaceUITests` (smoke).
+- Bundle ID stays `julian-abhari.OnPace` (neutral, not company-branded).
+- Min iOS 17.0. Swift language mode 5 with strict concurrency checking enabled (`SWIFT_STRICT_CONCURRENCY = complete`) where practical.
+- Build/test command (simulator, no signing needed):
+  `xcodebuild -project OnPace.xcodeproj -scheme OnPace -destination 'platform=iOS Simulator,name=iPhone 17' test`
+- The Xcode project uses synchronized folder groups: new files under `OnPace/` and `OnPaceTests/` are picked up automatically; do NOT hand-edit `project.pbxproj` except when explicitly told to (M0).
+
+## Rules for every agent
+1. Follow the Hard rules and Conventions in `CLAUDE.md`. If code and spec disagree, prefer the spec; if you must deviate, edit the spec file in the same commit and list it in your final report.
+2. Work ONLY inside your assigned worktree/branch. Stay inside your milestone's files; do not refactor other agents' areas. Shared files (`DependencyContainer.swift`, `AppRouter.swift`, `TrainingConstants.swift`, `Strings.swift`): make minimal additive edits.
+3. No new dependencies (no SPM packages, no Pods). No network calls other than the LLM client.
+4. Every milestone: unit tests for new logic, written and PASSING (`xcodebuild ... test`), zero compiler warnings in your files, no force-unwraps on external data, no TODO stubs in guardrail logic.
+5. Commit in small logical commits on your branch with plain messages. **Do not add any AI/assistant attribution, "Co-Authored-By", or tool-name trailers to commits or files.** Do not push to any remote.
+6. Never fabricate device results. HealthKit/WorkoutKit/LLM-server behaviour that cannot be verified in the simulator must be isolated behind protocols, covered by mocks/fixtures, and listed under "Needs device verification" in your final report and in `Design/STATUS.md`.
+7. Copy/tone: `SCREENS.md` A.2. No calorie prescriptions, no medical advice, no miss-shaming.
+8. Finish by: build green, tests green, `git status` clean, then append a section to `Design/STATUS.md` (what was done, deviations, open issues, device checks) and print a concise final report.
+
+## Phases
+- **Phase 1** (1 agent): M0 + M1 — project setup, models, units, Clock.
+- **Phase 2** (3 agents, parallel worktrees): A = M2 planning engine; B = M3 health sync/matching/misses + M5 WorkoutKit mapper/export service (no UI); C = M7 coach core (LLM client, schemas, prompts, pipeline, fallbacks; no UI).
+- **Phase 3** (3 agents, parallel): A = M4 onboarding/Today/Plan/Workout detail UI; B = M6 adjustments + missed-run logic and sheets, Send-to-Watch UI hooks; C = M7 coach UI/settings + M8 progress/body.
+- **Phase 4** (1 agent): M9 polish, accessibility, export/delete, About/disclaimer, icon/launch.
+- Then: independent code review (Sonnet) → fixes → test pass (Haiku) → fixes.
