@@ -69,7 +69,7 @@ final class DependencyContainer {
     /// Configure live services (called once at app launch)
     func configureLiveServices() {
         healthDataSource = RealHealthDataSource()
-        llmClient = OpenAILikeLLMClient()
+        llmClient = MockLLMClient() // replaced by OpenAICompatibleClient in checklist step 4
         watchExporter = RealWatchExporter()
         clock = SystemClock()
     }
@@ -191,7 +191,7 @@ final class MockHealthDataSource: HealthDataSource, @unchecked Sendable {
 
 // Mock implementation for testing - uses LLMClient protocol from Coach module
 final class MockLLMClient: LLMClient, @unchecked Sendable {
-    var connectionStatus: LLMConnectionStatus = .offline(reason: "Mock client")
+    var connectionStatus: CoachConnectionStatus = .offline(reason: "Mock client")
     
     func testConnection() async -> ConnectionTestResult {
         return ConnectionTestResult(success: false, latencyMs: nil, errorMessage: "Mock client - no real connection", detectedJSONMode: nil)
