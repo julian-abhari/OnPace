@@ -112,6 +112,7 @@ struct RunCommentContext: Sendable {
 
 struct ThreadSummarizationContext: Sendable {
     let messages: [ChatMessage]
+    let rollingSummary: String?
 }
 
 struct PlanPersonalizationContext: Sendable {

@@ -401,7 +401,7 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
     func summarizeThread(context: ThreadSummarizationContext) async throws -> String {
         let messages = PromptBuilder.buildSummarizeThreadPrompt(
             messages: context.messages,
-            rollingSummary: nil
+            rollingSummary: context.rollingSummary
         )
         
         let response = try await callChat(messages: messages, stream: false)
