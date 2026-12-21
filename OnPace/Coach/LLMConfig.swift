@@ -12,7 +12,7 @@ import Observation
 
 /// User-configurable LLM connection settings.
 @Observable
-final class LLMConfig: Codable {
+final class LLMConfig {
     var baseURL: String?          // e.g., "https://host.ts.net/v1" or "http://100.x.y.z:8000/v1"
     var modelName: String?        // Free-text model name
     var contextWindowTokens: Int  // Default 131072
@@ -58,18 +58,6 @@ final class LLMConfig: Codable {
     /// Get the configured temperature for chat
     var chatTemperature: Double {
         0.7  // Higher temperature for creative chat responses
-    }
-    
-    enum CodingKeys: String, CodingKey {
-        case baseURL
-        case modelName
-        case contextWindowTokens
-        case maxOutputTokens
-        case temperature
-        case useJSONSchemaMode
-        case stripThinking
-        case streamChat
-        case extraBodyJSON
     }
 }
 

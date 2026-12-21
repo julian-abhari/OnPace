@@ -11,9 +11,8 @@ import Observation
 
 // MARK: - OpenAICompatibleClient
 
-final class OpenAICompatibleClient: LLMClient {
+final class OpenAICompatibleClient {
     
-    @Observable
     var connectionStatus: CoachConnectionStatus = .notConfigured
     
     private let apiKeyStorage: APIKeyStorage
@@ -233,14 +232,14 @@ final class OpenAICompatibleClient: LLMClient {
         
         // Decode response
         guard let data = jsonStr.data(using: .utf8) else {
-            throw CoachError.parsingError("Failed to convert response to data")
+            throw LLMError.parsingError("Failed to convert response to data")
         }
         
         do {
             let decoder = JSONDecoder()
             return try decoder.decode(T.self, from: data)
         } catch {
-            throw CoachError.parsingError("Failed to decode \(T.self): \(error)")
+            throw LLMError.parsingError("Failed to decode \(T.self): \(error)")
         }
     }
     
@@ -272,7 +271,7 @@ final class OpenAICompatibleClient: LLMClient {
     private func callChat(messages: [ChatMessage], stream: Bool) async throws -> String {
         guard let baseURL = getBaseURL(),
               let modelName = getModelName() else {
-            throw CoachError.notConfigured
+            throw LLMError.notConfigured
         }
         
         let url = URL(string: "\(baseURL)/chat/completions")!
@@ -332,17 +331,17 @@ final class OpenAICompatibleClient: LLMClient {
             case 200..<300:
                 break
             case 401, 403:
-                throw CoachError.networkError("Authentication failed - check API key")
+                throw LLMError.networkError("Authentication failed - check API key")
             case 400:
                 // May indicate JSON schema not supported, downgrade mode
                 if jsonMode == .jsonSchema {
                     jsonMode = .jsonObject  // Try downgrade
                 }
-                throw CoachError.networkError("Bad request - server may not support requested format")
+                throw LLMError.networkError("Bad request - server may not support requested format")
             case 429, 503:
-                throw CoachError.networkError("Server busy - retry recommended")
+                throw LLMError.networkError("Server busy - retry recommended")
             default:
-                throw CoachError.networkError("HTTP \(httpResponse.statusCode)")
+                throw LLMError.networkError("HTTP \(httpResponse.statusCode)")
             }
         }
         
@@ -351,7 +350,7 @@ final class OpenAICompatibleClient: LLMClient {
               let firstChoice = choices.first,
               let message = firstChoice["message"] as? [String: Any],
               let content = message["content"] as? String else {
-            throw CoachError.parsingError("Invalid response format")
+            throw LLMError.parsingError("Invalid response format")
         }
         
         return content
@@ -368,7 +367,7 @@ final class OpenAICompatibleClient: LLMClient {
     ) async throws -> ChatResponse {
         // SSE streaming implementation would go here
         // For now, throw not implemented
-        throw CoachError.networkError("Streaming not yet implemented")
+        throw LLMError.streamingNotImplemented
     }
     
     /// Apply timeout to an async operation.
@@ -386,7 +385,7 @@ final class OpenAICompatibleClient: LLMClient {
             defer { group.cancelAll() }
             
             guard let result = try await group.next() else {
-                throw CoachError.networkError("Unexpected group completion")
+                throw LLMError.networkError("Unexpected group completion")
             }
             
             return result
@@ -398,19 +397,11 @@ final class OpenAICompatibleClient: LLMClient {
 
 struct TimeoutError: Error, Sendable {}
 
-// MARK: - ChatMessage Extension for OpenAICompatibleClient
+// MARK: - LLM Errors
 
-extension OpenAICompatibleClient.ChatMessage {
-    init(role: ChatMessage.MessageRole, content: String) {
-        self.role = role
-        self.content = content
-    }
-}
-
-extension OpenAICompatibleClient.ChatMessage {
-    enum MessageRole: String {
-        case system = "system"
-        case user = "user"
-        case assistant = "assistant"
-    }
+enum LLMError: Error, Sendable {
+    case notConfigured
+    case networkError(String)
+    case parsingError(String)
+    case streamingNotImplemented
 }

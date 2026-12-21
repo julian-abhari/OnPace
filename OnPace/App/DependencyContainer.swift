@@ -9,6 +9,26 @@ import Foundation
 import HealthKit
 import Observation
 
+// MARK: - Shared Chat Types
+
+/// Message role in a chat conversation.
+public enum ChatMessageRole: String, Codable, Sendable {
+    case system = "system"
+    case user = "user"
+    case assistant = "assistant"
+}
+
+/// A chat message for coach communication.
+public struct ChatMessage: Sendable {
+    public let role: ChatMessageRole
+    public let content: String
+    
+    public init(role: ChatMessageRole, content: String) {
+        self.role = role
+        self.content = content
+    }
+}
+
 // MARK: - Dependency Container
 
 /// Central registry for app services. Provides live implementations for production
@@ -169,62 +189,12 @@ final class MockHealthDataSource: HealthDataSource, @unchecked Sendable {
     }
 }
 
-// MARK: - LLMClient Protocol (defined in Coach module)
-
-/// Protocol for LLM communication. Defined in Coach/LLMClient.swift.
-/// This file provides mock implementations for testing.
-protocol LLMClient: Sendable {
-    var connectionStatus: CoachConnectionStatus { get }
-    
-    func testConnection() async -> ConnectionTestResult
-    
-    @available(*, deprecated, message: "Use structured task methods instead")
-    func chat(messages: [ChatMessage]) async throws -> String
-    
-    func generateAdjustmentProposal(
-        context: AdjustmentContext
-    ) async throws -> AdjustmentProposal
-    
-    func generateWorkout(
-        context: WorkoutGenerationContext
-    ) async throws -> GeneratedWorkout
-    
-    func chatStream(
-        messages: [ChatMessage],
-        onChunk: @Sendable (String) -> Void
-    ) async throws -> ChatResponse
-}
-
-// MARK: - Chat Types (shared across app and coach)
-
-/// Message role in a chat conversation.
-public enum ChatMessageRole: String, Codable, Sendable {
-    case system = "system"
-    case user = "user"
-    case assistant = "assistant"
-}
-
-/// A chat message for coach communication.
-public struct ChatMessage: Sendable {
-    public let role: ChatMessageRole
-    public let content: String
-    
-    public init(role: ChatMessageRole, content: String) {
-        self.role = role
-        self.content = content
-    }
-}
-
-// Mock implementation for testing
+// Mock implementation for testing - uses LLMClient protocol from Coach module
 final class MockLLMClient: LLMClient, @unchecked Sendable {
-    var connectionStatus: CoachConnectionStatus = .offline(reason: "Mock client")
+    var connectionStatus: LLMConnectionStatus = .offline(reason: "Mock client")
     
     func testConnection() async -> ConnectionTestResult {
-        return ConnectionTestResult(success: false, latencyMs: nil, errorMessage: "Mock client - no real connection")
-    }
-    
-    func chat(messages: [ChatMessage]) async throws -> String {
-        return "Mock response"
+        return ConnectionTestResult(success: false, latencyMs: nil, errorMessage: "Mock client - no real connection", detectedJSONMode: nil)
     }
     
     func generateAdjustmentProposal(context: AdjustmentContext) async throws -> AdjustmentProposal {
@@ -241,46 +211,30 @@ final class MockLLMClient: LLMClient, @unchecked Sendable {
     ) async throws -> ChatResponse {
         return ChatResponse(text: "Mock stream", structuredPayload: nil)
     }
-}
-
-// Real implementation (requires network)
-final class OpenAILikeLLMClient: LLMClient {
-    var connectionStatus: CoachConnectionStatus = .notConfigured
     
-    func testConnection() async -> ConnectionTestResult {
-        // Implementation in M7
-        return ConnectionTestResult(success: false, latencyMs: nil, errorMessage: "Not configured")
+    func generateWeeklyReview(context: WeeklyReviewContext) async throws -> WeeklyReviewOut {
+        throw MockError.notConfigured
     }
     
-    func chat(messages: [ChatMessage]) async throws -> String {
-        // Implementation in M7
-        throw LLMError.notConfigured
+    func generateTodayRecommendation(context: TodayRecommendationContext) async throws -> TodayRec {
+        throw MockError.notConfigured
     }
     
-    func generateAdjustmentProposal(context: AdjustmentContext) async throws -> AdjustmentProposal {
-        throw LLMError.notConfigured
+    func generateRunComment(context: RunCommentContext) async throws -> RunComment {
+        throw MockError.notConfigured
     }
     
-    func generateWorkout(context: WorkoutGenerationContext) async throws -> GeneratedWorkout {
-        throw LLMError.notConfigured
+    func summarizeThread(context: ThreadSummarizationContext) async throws -> String {
+        throw MockError.notConfigured
     }
     
-    func chatStream(
-        messages: [ChatMessage],
-        onChunk: @Sendable (String) -> Void
-    ) async throws -> ChatResponse {
-        throw LLMError.notConfigured
+    func generatePlanPersonalization(context: PlanPersonalizationContext) async throws -> PlanTweaks {
+        throw MockError.notConfigured
     }
 }
 
 enum MockError: Error, Sendable {
     case notConfigured
-}
-
-enum LLMError: Error, Sendable {
-    case notConfigured
-    case networkError
-    case parsingError
 }
 
 // MARK: - WatchExporting Protocol & Implementations

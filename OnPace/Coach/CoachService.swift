@@ -42,10 +42,9 @@ final class CoachService {
         context: AdjustmentContext,
         schemaJSON: String
     ) async -> Result<AdjustmentProposal, CoachError> {
-        await withTaskCancellationHandler {
-            do {
-                // Step 1: Call LLM
-                let proposal = try await client.generateAdjustmentProposal(context: context)
+        do {
+            // Step 1: Call LLM
+            let proposal = try await client.generateAdjustmentProposal(context: context)
                 
                 // Step 2: Validate operations through PlanValidator
                 let validationResult = validator.validate(proposal.operations)
@@ -121,27 +120,23 @@ final class CoachService {
         context: WorkoutGenerationContext,
         schemaJSON: String
     ) async -> Result<GeneratedWorkout, CoachError> {
-        await withTaskCancellationHandler {
-            do {
-                let workout = try await client.generateWorkout(context: context)
+        do {
+            let workout = try await client.generateWorkout(context: context)
+            return .success(workout)
+            
+        } catch {
+            let repairResult = await attemptRepair(
+                context: context,
+                schemaJSON: schemaJSON,
+                task: .generatedWorkout,
+                originalError: error
+            )
+            
+            if case .success(let workout) = repairResult {
                 return .success(workout)
-                
-            } catch {
-                let repairResult = await attemptRepair(
-                    context: context,
-                    schemaJSON: schemaJSON,
-                    task: .generatedWorkout,
-                    originalError: error
-                )
-                
-                if case .success(let workout) = repairResult {
-                    return .success(workout)
-                } else {
-                    return .failure(.fallbackAvailable("Use template workout for this day"))
-                }
+            } else {
+                return .failure(.fallbackAvailable("Use template workout for this day"))
             }
-        } cancellationHandler: {
-            // Cancel in-progress LLM call
         }
     }
     
@@ -152,27 +147,23 @@ final class CoachService {
         context: WeeklyReviewContext,
         schemaJSON: String
     ) async -> Result<WeeklyReviewOut, CoachError> {
-        await withTaskCancellationHandler {
-            do {
-                let review = try await client.generateWeeklyReview(context: context)
+        do {
+            let review = try await client.generateWeeklyReview(context: context)
+            return .success(review)
+            
+        } catch {
+            let repairResult = await attemptRepair(
+                context: context,
+                schemaJSON: schemaJSON,
+                task: .weeklyReview,
+                originalError: error
+            )
+            
+            if case .success(let review) = repairResult {
                 return .success(review)
-                
-            } catch {
-                let repairResult = await attemptRepair(
-                    context: context,
-                    schemaJSON: schemaJSON,
-                    task: .weeklyReview,
-                    originalError: error
-                )
-                
-                if case .success(let review) = repairResult {
-                    return .success(review)
-                } else {
-                    return .failure(.fallbackAvailable("Use stats-only template review"))
-                }
+            } else {
+                return .failure(.fallbackAvailable("Use stats-only template review"))
             }
-        } cancellationHandler: {
-            // Cancel in-progress LLM call
         }
     }
     
@@ -183,27 +174,23 @@ final class CoachService {
         context: TodayRecommendationContext,
         schemaJSON: String
     ) async -> Result<TodayRec, CoachError> {
-        await withTaskCancellationHandler {
-            do {
-                let rec = try await client.generateTodayRecommendation(context: context)
+        do {
+            let rec = try await client.generateTodayRecommendation(context: context)
+            return .success(rec)
+            
+        } catch {
+            let repairResult = await attemptRepair(
+                context: context,
+                schemaJSON: schemaJSON,
+                task: .todayRecommendation,
+                originalError: error
+            )
+            
+            if case .success(let rec) = repairResult {
                 return .success(rec)
-                
-            } catch {
-                let repairResult = await attemptRepair(
-                    context: context,
-                    schemaJSON: schemaJSON,
-                    task: .todayRecommendation,
-                    originalError: error
-                )
-                
-                if case .success(let rec) = repairResult {
-                    return .success(rec)
-                } else {
-                    return .failure(.fallbackAvailable("Use planned workout rationale"))
-                }
+            } else {
+                return .failure(.fallbackAvailable("Use planned workout rationale"))
             }
-        } cancellationHandler: {
-            // Cancel in-progress LLM call
         }
     }
     
@@ -214,27 +201,23 @@ final class CoachService {
         context: PlanPersonalizationContext,
         schemaJSON: String
     ) async -> Result<PlanTweaks, CoachError> {
-        await withTaskCancellationHandler {
-            do {
-                let tweaks = try await client.generatePlanPersonalization(context: context)
+        do {
+            let tweaks = try await client.generatePlanPersonalization(context: context)
+            return .success(tweaks)
+            
+        } catch {
+            let repairResult = await attemptRepair(
+                context: context,
+                schemaJSON: schemaJSON,
+                task: .planPersonalization,
+                originalError: error
+            )
+            
+            if case .success(let tweaks) = repairResult {
                 return .success(tweaks)
-                
-            } catch {
-                let repairResult = await attemptRepair(
-                    context: context,
-                    schemaJSON: schemaJSON,
-                    task: .planPersonalization,
-                    originalError: error
-                )
-                
-                if case .success(let tweaks) = repairResult {
-                    return .success(tweaks)
-                } else {
-                    return .failure(.fallbackAvailable("Use template plan as-is"))
-                }
+            } else {
+                return .failure(.fallbackAvailable("Use template plan as-is"))
             }
-        } cancellationHandler: {
-            // Cancel in-progress LLM call
         }
     }
     
