@@ -47,14 +47,14 @@ final class EnergyAggregatorTests: XCTestCase {
         let clock = SystemClock()
         let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
         
-        // Script intake data for today
+        // Script intake data for today (using default America/Chicago time zone from EnergyAggregator)
         let today = Date()
         mockHealthDataSource.scriptDietaryEnergy(for: today, sourceID: "com.example.foodtracker", kcal: 2000, count: 5)
         
         // Script basal samples to represent a full day's worth (1600 kcal)
         // This simulates complete basal data for the day
         let fullDayBasal = 1600.0
-        mockHealthDataSource.scriptBasalSamples([EnergySample(date: clock.startOfDay(for: today), kcal: fullDayBasal)])
+        mockHealthDataSource.scriptBasalSamples([EnergySample(date: clock.startOfDay(for: today, in: "America/Chicago"), kcal: fullDayBasal)])
         
         let energy = await aggregator.dailyEnergy(for: today, preferredSourceID: nil)
         
@@ -86,7 +86,7 @@ final class EnergyAggregatorTests: XCTestCase {
         let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
         
         let now = Date()
-        let startOfDay = clock.startOfDay(for: now)
+        let startOfDay = clock.startOfDay(for: now, in: "America/Chicago")
         
         // Script actual basal samples for "so far" calculation
         let sample1 = EnergySample(date: startOfDay, kcal: 200)
@@ -124,11 +124,11 @@ final class EnergyAggregatorTests: XCTestCase {
         let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: mockClock)
         
         // Query for a past day (relative to the mock clock's "now")
-        let pastDay = mockClock.startOfDay(for: Date()) // This is 2 days ago relative to mock clock
+        let pastDay = mockClock.startOfDay(for: Date(), in: "America/Chicago") // This is 2 days ago relative to mock clock
         
         // Script basal samples for the past day (simulating complete historical data)
         let fullDayBasal = 1500.0
-        mockHealthDataSource.scriptBasalSamples([EnergySample(date: mockClock.startOfDay(for: pastDay), kcal: fullDayBasal)])
+        mockHealthDataSource.scriptBasalSamples([EnergySample(date: mockClock.startOfDay(for: pastDay, in: "America/Chicago"), kcal: fullDayBasal)])
         
         let energy = await aggregator.dailyEnergy(for: pastDay, preferredSourceID: nil)
         
@@ -146,7 +146,7 @@ final class EnergyAggregatorTests: XCTestCase {
         
         // Script energy for specific days (use CalendarDay to properly create consecutive days)
         let baseDate = Date()
-        let day1 = clock.startOfDay(for: baseDate)
+        let day1 = clock.startOfDay(for: baseDate, in: "America/Chicago")
         let day2 = Calendar.current.date(byAdding: .day, value: 1, to: day1)!
         let day3 = Calendar.current.date(byAdding: .day, value: 2, to: day1)!
         

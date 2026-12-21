@@ -145,4 +145,22 @@ final class FakeHealthDataSource: HealthDataSource, @unchecked Sendable {
         utcCalendar.timeZone = TimeZone(identifier: "UTC")!
         return utcCalendar.isDate(date1, inSameDayAs: date2)
     }
+    
+    // MARK: - Protocol Extensions (required by HealthDataSource)
+    
+    func queryDietaryEnergyBySource(for date: Date) async -> [String: (kcal: Double, count: Int)] {
+        let dayKey = dateKey(for: date)
+        // Return what we have stored (currently just kcal, no count tracking in fake)
+        guard let sources = dietaryEnergyByDateAndSource[dayKey] else { return [:] }
+        return sources.mapValues { ($0, 1) }
+    }
+    
+    func queryBasalEnergySamples(from: Date, to: Date) async -> [EnergySample] {
+        // For testing, return empty - tests should script basal samples via scriptBasalSamples()
+        []
+    }
+    
+    func queryWeightSamples(in range: ClosedRange<Date>) async -> [WeightSample] {
+        weightSamples.filter { range.contains($0.date) }
+    }
 }
