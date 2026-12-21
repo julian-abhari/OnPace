@@ -22,6 +22,7 @@ final class HealthServicesTests: XCTestCase {
                 id: UUID(),
                 date: runDate,
                 type: .easy,
+                status: .planned,
                 targetDistanceMeters: 5000,
                 matchedRunID: nil
             )
@@ -55,6 +56,7 @@ final class HealthServicesTests: XCTestCase {
                 id: UUID(),
                 date: dayD,
                 type: .easy,
+                status: .planned,
                 targetDistanceMeters: 5000,
                 matchedRunID: nil
             )
@@ -85,6 +87,7 @@ final class HealthServicesTests: XCTestCase {
                 id: UUID(),
                 date: runDate,
                 type: .easy,
+                status: .planned,
                 targetDistanceMeters: 5000,
                 matchedRunID: nil
             )
@@ -131,8 +134,8 @@ final class HealthServicesTests: XCTestCase {
         
         let runDate = Calendar.current.startOfDay(for: Date())
         let plannedWorkouts = [
-            PlannedWorkoutInfo(id: UUID(), date: runDate, type: .easy, targetDistanceMeters: 3000, matchedRunID: nil),
-            PlannedWorkoutInfo(id: UUID(), date: runDate, type: .long, targetDistanceMeters: 10000, matchedRunID: nil)
+            PlannedWorkoutInfo(id: UUID(), date: runDate, type: .easy, status: .planned, targetDistanceMeters: 3000, matchedRunID: nil),
+            PlannedWorkoutInfo(id: UUID(), date: runDate, type: .long, status: .planned, targetDistanceMeters: 10000, matchedRunID: nil)
         ]
         
         // Run of 5km should match to 3km (closer) rather than 10km
@@ -160,6 +163,7 @@ final class HealthServicesTests: XCTestCase {
                 id: UUID(),
                 date: runDate,
                 type: .easy,
+                status: .planned,
                 targetDistanceMeters: 10000,
                 matchedRunID: nil
             )
@@ -197,6 +201,7 @@ final class HealthServicesTests: XCTestCase {
                 date: workoutDate,
                 type: .easy,
                 status: .planned,
+                targetDistanceMeters: 5000,
                 matchedRunID: nil  // Not matched = missed
             )
         ]
@@ -228,6 +233,7 @@ final class HealthServicesTests: XCTestCase {
                 date: Calendar.current.startOfDay(for: Date()).addingTimeInterval(-2 * 24 * 3600),
                 type: .easy,
                 status: .planned,
+                targetDistanceMeters: 5000,
                 matchedRunID: nil
             )
         ]
@@ -255,6 +261,7 @@ final class HealthServicesTests: XCTestCase {
                 date: workoutDate,
                 type: .easy,
                 status: .planned,
+                targetDistanceMeters: 5000,
                 matchedRunID: nil
             )
         ]
@@ -270,16 +277,17 @@ final class HealthServicesTests: XCTestCase {
     }
     
     func testMissDetector_consecutiveMissThreshold() async {
-        let detector = MissDetector()
+        let clock = MockClock(referenceDate: Date())
+        let detector = MissDetector(clock: clock)
         
         // Test that 2 consecutive misses triggers adjustment
-        XCTAssertTrue(detector.shouldTriggerAdjustment(consecutiveCount: 2))
+        XCTAssertTrue(await detector.shouldTriggerAdjustment(consecutiveCount: 2))
         
         // Test that 1 miss does not trigger
-        XCTAssertFalse(detector.shouldTriggerAdjustment(consecutiveCount: 1))
+        XCTAssertFalse(await detector.shouldTriggerAdjustment(consecutiveCount: 1))
         
         // Test that 0 misses does not trigger
-        XCTAssertFalse(detector.shouldTriggerAdjustment(consecutiveCount: 0))
+        XCTAssertFalse(await detector.shouldTriggerAdjustment(consecutiveCount: 0))
     }
     
     // MARK: - EnergyAggregator Tests

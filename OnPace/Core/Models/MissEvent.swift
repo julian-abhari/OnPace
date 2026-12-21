@@ -9,7 +9,7 @@ import Foundation
 import SwiftData
 
 @Model
-final class MissEvent {
+final class MissEvent: @unchecked Sendable {
     @Attribute(.unique) var id: UUID
     var plannedWorkoutID: UUID
     var detectedAt: Date

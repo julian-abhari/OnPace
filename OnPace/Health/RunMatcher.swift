@@ -18,7 +18,7 @@ enum MatchResult: Sendable {
 }
 
 /// Matches completed runs to planned workouts based on calendar day and distance.
-struct RunMatcher: Sendable {
+struct RunMatcher: RunMatching {
     
     /// Configuration for matching behavior.
     struct Config {

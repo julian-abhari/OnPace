@@ -39,6 +39,9 @@ enum WorkoutKitTypes {
         let activity: String
         let location: String
         let displayName: String
+        let warmup: [WorkoutStep]?
+        let blocks: [IntervalBlock]
+        let cooldown: [WorkoutStep]?
     }
     
     struct WorkoutPlan: Sendable {
@@ -52,7 +55,12 @@ enum WorkoutKitTypes {
     }
     
     struct IntervalBlock: Sendable {
-        init(steps: [WorkoutStep], iterations: Int) {}
+        let steps: [WorkoutStep]
+        let iterations: Int
+        init(steps: [WorkoutStep], iterations: Int) {
+            self.steps = steps
+            self.iterations = iterations
+        }
     }
 }
 
@@ -73,11 +81,53 @@ struct WorkoutKitMapper: Sendable {
             throw WorkoutKitMapperError.validationFailed(violations)
         }
         
+        // Map activity type
+        let activity = mapActivityType(spec.activity)
+        
+        // Map location
+        let location = mapLocationType(spec.location, activity: spec.activity)
+        
+        // Map warmup
+        let warmupSteps = spec.warmup.map { buildWorkoutSteps(from: [$0]) } ?? []
+        
+        // Map blocks
+        let blocks = spec.blocks.map { buildIntervalBlock(from: $0) }
+        
+        // Map cooldown
+        let cooldownSteps = spec.cooldown.map { buildWorkoutSteps(from: [$0]) } ?? []
+        
         return WorkoutKitTypes.CustomWorkout(
-            activity: "running",
-            location: spec.location == .outdoor ? "outdoor" : "indoor",
-            displayName: spec.displayName
+            activity: activity,
+            location: location,
+            displayName: spec.displayName,
+            warmup: warmupSteps.isEmpty ? nil : warmupSteps,
+            blocks: blocks,
+            cooldown: cooldownSteps.isEmpty ? nil : cooldownSteps
         )
+    }
+    
+    // MARK: - Private Mapping Helpers
+    
+    private func mapActivityType(_ activity: Activity) -> String {
+        switch activity {
+        case .running: return "running"
+        }
+    }
+    
+    private func mapLocationType(_ location: Location, activity: Activity) -> String {
+        switch location {
+        case .outdoor: return "outdoor"
+        case .indoor: return "indoor"
+        }
+    }
+    
+    private func buildWorkoutSteps(from stepSpecs: [StepSpec]) -> [WorkoutKitTypes.WorkoutStep] {
+        stepSpecs.map { _ in WorkoutKitTypes.WorkoutStep(goal: "open", alerts: []) }
+    }
+    
+    private func buildIntervalBlock(from blockSpec: BlockSpec) -> WorkoutKitTypes.IntervalBlock {
+        let steps = blockSpec.steps.map { _ in WorkoutKitTypes.WorkoutStep(goal: "open", alerts: []) }
+        return WorkoutKitTypes.IntervalBlock(steps: steps, iterations: blockSpec.iterations)
     }
     
     /// Map a WorkoutSpec to a WorkoutPlan for scheduling.
@@ -111,24 +161,21 @@ extension WorkoutKitMapper {
         
         // Check warmup/cooldown
         if let expected = hasWarmup {
-            precondition(spec.warmup != nil == expected, "Warmup presence mismatch")
+            precondition((spec.warmup != nil) == expected, "Warmup presence mismatch")
         }
         
         if let expected = hasCooldown {
-            precondition(spec.cooldown != nil == expected, "Cooldown presence mismatch")
+            precondition((spec.cooldown != nil) == expected, "Cooldown presence mismatch")
         }
         
         // Calculate total steps
-        let totalSteps = spec.warmup.map { countSteps(in: $0) } ?? 0
-            + spec.blocks.reduce(0) { $0 + countSteps(in: $1.steps) * $1.iterations }
-            + spec.cooldown.map { countSteps(in: $0) } ?? 0
+        let warmupSteps = spec.warmup != nil ? 1 : 0
+        let blockSteps = spec.blocks.reduce(0) { $0 + $1.steps.count * $1.iterations }
+        let cooldownSteps = spec.cooldown != nil ? 1 : 0
+        let totalSteps = warmupSteps + blockSteps + cooldownSteps
         
         if let expected = expectedTotalSteps {
             precondition(totalSteps == expected, "Expected \(expected) total steps, got \(totalSteps)")
         }
-    }
-    
-    private func countSteps(in intervalSteps: [IntervalStepSpec]) -> Int {
-        intervalSteps.count
     }
 }

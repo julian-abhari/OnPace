@@ -17,7 +17,7 @@ enum MissDetectionResult: Sendable {
 }
 
 /// Tracks consecutive missed workouts and detects new misses.
-actor MissDetector {
+actor MissDetector: MissDetecting {
     
     /// Configuration for miss detection.
     struct Config {

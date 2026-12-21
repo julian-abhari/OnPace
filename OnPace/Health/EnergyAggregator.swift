@@ -29,7 +29,7 @@ struct DailyEnergy: Sendable {
 }
 
 /// Aggregates energy data from health sources.
-actor EnergyAggregator {
+actor EnergyAggregator: EnergyAggregating {
     
     private let healthDataSource: HealthDataSource
     private let clock: Clock

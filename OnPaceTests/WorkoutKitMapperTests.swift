@@ -25,8 +25,8 @@ final class WorkoutKitMapperTests: XCTestCase {
         let customWorkout = try mapper.map(spec: spec)
         
         XCTAssertEqual(customWorkout.displayName, "Easy Run")
-        XCTAssertEqual(customWorkout.activity, .running)
-        XCTAssertEqual(customWorkout.location, .outdoor)
+        XCTAssertEqual(customWorkout.activity, "running")
+        XCTAssertEqual(customWorkout.location, "outdoor")
         
         // Should have one block with one step
         XCTAssertEqual(customWorkout.blocks.count, 1)
@@ -370,6 +370,6 @@ final class WorkoutKitMapperTests: XCTestCase {
         XCTAssertNil(spec.validate())
         
         let customWorkout = try mapper.map(spec: spec)
-        XCTAssertEqual(customWorkout.location, .indoor)
+        XCTAssertEqual(customWorkout.location, "indoor")
     }
 }
