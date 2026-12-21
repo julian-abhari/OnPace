@@ -92,9 +92,10 @@ actor EnergyAggregator: EnergyAggregating {
             let dayEnergy = await dailyEnergy(for: current, preferredSourceID: preferredSourceID)
             results.append(dayEnergy)
             
-            // Move to next calendar day by adding 1 day to current, then getting start of that day
-            let nextDay = Calendar.current.date(byAdding: .day, value: 1, to: current)!
-            current = clock.startOfDay(for: nextDay)
+            // Move to next calendar day using CalendarDay API (uses system time zone via Clock)
+            let currentDay = clock.calendarDayComponents(from: current)
+            let nextDate = Calendar.current.date(byAdding: .day, value: 1, to: current)!
+            current = clock.startOfDay(for: nextDate)
         }
         
         return results

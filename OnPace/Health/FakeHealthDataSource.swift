@@ -140,7 +140,9 @@ final class FakeHealthDataSource: HealthDataSource, @unchecked Sendable {
             calendar.timeZone = timeZone
             return calendar.isDate(date1, inSameDayAs: date2)
         }
-        // Default to system calendar if no time zone specified
-        return Calendar.current.isDate(date1, inSameDayAs: date2)
+        // Default to UTC calendar for consistent day comparison when no time zone specified
+        var utcCalendar = Calendar(identifier: .gregorian)
+        utcCalendar.timeZone = TimeZone(identifier: "UTC")!
+        return utcCalendar.isDate(date1, inSameDayAs: date2)
     }
 }
