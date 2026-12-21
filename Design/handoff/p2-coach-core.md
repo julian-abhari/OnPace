@@ -1,3 +1,11 @@
+# ORCHESTRATOR UPDATE — C2 in progress (agent hit ~70% context)
+WIP committed: Coach/OpenAICompatibleClient.swift (757 lines, compiles) + OnPaceTests/OpenAICompatibleClientTests.swift (656 lines, DOES NOT COMPILE: lines ~163,166 `var config = self.config` is Optional (the test property is `LLMConfig!`) -> write `var config: LLMConfig = self.config!`; lines ~532-539 reach into the client's private `config`).
+QUALITY PROBLEMS the orchestrator found in those tests — fix them, do not paper over:
+ 1. `buildRequestForClient(...)` in the test file RE-IMPLEMENTS request building (hardcoded temperature 0.3, always json_schema, ignores extra body) instead of calling the client. All `test_buildChatRequest_*` tests therefore test the helper, not the product. Delete the helper; make the client's `buildChatRequest(messages:modelName:stream:jsonMode:schema:)` internal (drop `private`) and call it directly. Assert: URL ends /chat/completions, headers (Content-Type; Authorization Bearer only when a key exists; key never in URL), model, messages, temperature (chat vs structured from config), max_tokens, stream flag, response_format per JSONMode (json_schema with schema / json_object / none for promptOnly), extra body JSON merged (chat_template_kwargs...).
+ 2. Some tests are EMPTY (e.g. test_buildChatRequest_includesHeaders, test_buildChatRequest_jsonObjectMode have no assertions). Every test must assert something or be deleted.
+ 3. Check the mode-ladder, SSE (split chunks, [DONE], malformed lines), cancellation-keeps-partial-text, timeout, HTTP error mapping, and "API key never logged" tests actually exercise client code through MockTransport (no copies of logic in tests).
+Also check `withTimeout` is defined once (it appears at lines ~39 and ~615 in the client — one in the transport, one in the client; keep both only if both are used). Then: commit, wire the real client in App/DependencyContainer.swift configureLiveServices() (still MockLLMClient() — verify), run the full suite, tick C2, stop.
+
 # Handoff — branch p2-coach-core (Phase 2-C: Coach core, no UI)
 
 ## State (orchestrator-verified: build green, 104 unit tests pass)
