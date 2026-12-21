@@ -31,3 +31,15 @@ This file only covers *how the work is split and how agents must behave*.
 - **Phase 3** (3 agents, parallel): A = M4 onboarding/Today/Plan/Workout detail UI; B = M6 adjustments + missed-run logic and sheets, Send-to-Watch UI hooks; C = M7 coach UI/settings + M8 progress/body.
 - **Phase 4** (1 agent): M9 polish, accessibility, export/delete, About/disclaimer, icon/launch.
 - Then: independent code review (Sonnet) → fixes → test pass (Haiku) → fixes.
+
+## Spec decisions (orchestrator, Dec 21 2026) — resolve reviewer-found spec conflicts
+The owner is unavailable; these keep the stricter/safer reading. Spec files are updated to match when the relevant slice lands.
+1. **G3 long-run share:** ≤ 40% applies for 4+ run days. For 2 run days the long run is ≤ 60% and for 3 run days ≤ 45% (TRAINING_TEMPLATES §5 layouts are authoritative). The validator must implement this band-by-days rule; do not loosen anything else.
+2. **Run days per week:** v1 caps `daysPerWeek` at 5 (G5 needs ≥ 2 non-run days). Update §2 and the onboarding UI range accordingly.
+3. **G7 weight rate:** ≤ 0.5%/week is the default; 0.5–1.0% is allowed only as an explicit user-confirmed aggressive choice and shown with a warning (never auto-proposed); > 1.0% is rejected. No calorie targets ever (hard rule 5).
+4. **FeasibilityChecker:** follow §4 exactly (D2/D1 > 4 → low confidence; 8-week effort window with dated efforts; best = fastest Riegel-equivalent; round to 5 s/mi; no-data → T-derived estimate with low confidence + "do a time trial" prompt, never a bare "unlikely").
+5. **Plan time zone** is an explicit field on `PlanParameters`/`TrainingPlan`; never `TimeZone.current`/`Calendar.current` for plan days.
+6. **WorkoutKit stub must never report success:** until the real mapper/exporter exists the stub returns a failure ("WorkoutKit unavailable"), never `.scheduled`.
+
+## Reviewer findings (Sonnet 5.5, Dec 21): Design/review/review-{planning,health,coach}.md
+Blockers/majors are mandatory work items; each branch's handoff lists them. Reviews were taken against branch snapshots that predate the Phase 1 CalendarDay fix — re-verify against merged code (merge `main` into the branch before starting).
