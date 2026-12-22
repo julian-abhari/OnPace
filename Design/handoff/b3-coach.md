@@ -14,13 +14,14 @@ Test commands (scripts live in the session scratchpad; re-create if gone):
 
 - M13 stream: consumer-cancel returns wasCancelled (no false "connected"), transport cancels HTTP body on termination, HTTP status kept on stream (401/404/5xx), one retry before first text, `data:` without space; T1/T2 tests via real cancel + URLProtocol stub (RealStreamPathTests)
 - M12 chat reply guard (calorie + medical patterns -> withheld note `Strings.CoachUI.replyWithheld`); M14 session guard in CoachService.sendChat + VM turn id; M2 chat VM resolves service per use (`serviceProvider`) and budget per use. Tests: CoachChatGuardTests, CoachChatViewModelTests additions.
+- m6 orphan </think> stripped (ThinkingStripper); T3 hollow client tests replaced with real ones (json ladder + remembered mode, transport timeout -> offline + 1 retry, think strip incl. orphan)
 
 ## In progress
 - (nothing uncommitted)
 
 ## Next
 2. Surfaces: Plan Adjust "Ask coach", Today note, Run Detail comment, plan personalization, onboarding coach step
-3. m6, T3 (hollow client tests), T6, T7, ui-a11y M5 (status probe)
+3. ui-a11y M5 (status probe), then STATUS.md + final full test run
 
 ## Gotchas / decisions
 - Units for task prompts come from the snapshot's `"units"` field (`PromptBuilder.units(fromSnapshot:)`), not a service default.

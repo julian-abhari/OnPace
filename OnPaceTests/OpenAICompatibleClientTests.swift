@@ -316,20 +316,34 @@ final class OpenAICompatibleClientTests: XCTestCase {
     
     // MARK: - JSON Mode Ladder Tests
     
-    func test_jsonModeDowngrade_schemaToObject() {
+    func test_unconfiguredClient_reportsNotConfigured_configuredOneReportsUnknown() {
         mockTransport = MockTransport()
-        mockTransport.simulateJSONSchemaFailure = true
-        
-        let client = OpenAICompatibleClient(
-            config: config,
-            apiKeyStorage: apiKeyStorage,
-            transport: mockTransport
-        )
-        
-        // The client should handle mode downgrade internally
-        XCTAssertEqual(client.connectionStatus, .unknown, "configured but not yet contacted must not claim notConfigured")
+        XCTAssertEqual(OpenAICompatibleClient(config: config, apiKeyStorage: apiKeyStorage, transport: mockTransport).connectionStatus, .unknown)
         XCTAssertEqual(OpenAICompatibleClient(config: LLMConfig(), apiKeyStorage: apiKeyStorage, transport: mockTransport).connectionStatus,
                        .notConfigured)
+    }
+    
+    func test_jsonSchema400_downgradesToObjectOnce_andTheWorkingModeIsRemembered() async throws {
+        let body = """
+        {
+            "choices": [{
+                "message": {
+                    "content": "{\\"schemaVersion\\":1,\\"headline\\":\\"Test\\",\\"rationale\\":\\"Because\\",\\"operations\\":[],\\"safetyFlags\\":[\\"none\\"]}"
+                }
+            }]
+        }
+        """
+        mockTransport = MockTransport(responseBody: body, responseFormat400: true)
+        let client = OpenAICompatibleClient(config: LLMConfig(baseURL: config.baseURL, modelName: config.modelName, useJSONSchemaMode: true),
+                                            apiKeyStorage: apiKeyStorage, transport: mockTransport)
+        _ = try await client.rawStructuredCompletion(task: .adjustmentProposal, snapshot: "{}", repair: nil)
+        XCTAssertEqual(mockTransport.requestCount, 2, "json_schema (400) then json_object")
+        XCTAssertTrue(mockTransport.wasJSONObjectModeUsed)
+        
+        mockTransport.requestCount = 0
+        _ = try await client.rawStructuredCompletion(task: .adjustmentProposal, snapshot: "{}", repair: nil)
+        XCTAssertEqual(mockTransport.requestCount, 1, "the next task starts at json_object, not json_schema again")
+        XCTAssertTrue(mockTransport.wasJSONObjectModeUsed)
     }
     
     func test_jsonModeDowngrade_onHTTP400_responseFormat() async throws {
@@ -427,47 +441,21 @@ final class OpenAICompatibleClientTests: XCTestCase {
     
     // MARK: - Timeout Tests
     
-    func test_timeout_throwsOnSlowResponse() async {
-        // For practical testing, use a short delay with proper response body
-        // Full timeout test would require 120+ second delay which is impractical in unit tests
-        mockTransport = MockTransport(
-            responseBody: """
-            {
-                "choices": [{
-                    "message": {
-                        "content": "{\\"schemaVersion\\":1,\\"headline\\":\\"Test\\",\\"rationale\\":\\"Because\\",\\"operations\\":[],\\"safetyFlags\\":[\\"none\\"]}"
-                    }
-                }]
-            }
-            """,
-            simulateDelay: 0.1  // Short delay for practical testing
-        )
-        
-        let client = OpenAICompatibleClient(
-            config: config,
-            apiKeyStorage: apiKeyStorage,
-            transport: mockTransport
-        )
-        
-        // Note: Full timeout test requires 120+ second delay which is impractical in unit tests
-        // The timeout mechanism is verified through code review of withTimeout usage
-        let context = AdjustmentContext(snapshot: "{}")
-        
+    func test_transportTimeout_isReportedAsOffline_afterTheContractsOneRetry() async {
+        // `URLSessionTransport` raises `TimeoutError` when a request exceeds its limit (covered in RealStreamPathTests).
+        // The client treats it as "can't reach your coach": one retry after 1 s, then an offline status.
+        let transport = OfflineMockTransport(simulatedError: TimeoutError())
+        let sleeper = RecordingSleeper()
+        let client = OpenAICompatibleClient(config: config, apiKeyStorage: apiKeyStorage, transport: transport, sleeper: sleeper)
         do {
-            let result = try await client.generateAdjustmentProposal(context: context)
-            // With short delay, should succeed (timeout not triggered)
-            XCTAssertNotNil(result)
-        } catch let error as LLMError {
-            // If we get a timeout, that's also acceptable (proves timeout path exists)
-            switch error {
-            case .timeout:
-                break  // Expected if delay exceeded timeout
-            default:
-                XCTFail("Unexpected error: \(error)")
-            }
-        } catch {
-            XCTFail("Expected LLMError, got \(error)")
-        }
+            _ = try await client.rawStructuredCompletion(task: .adjustmentProposal, snapshot: "{}", repair: nil)
+            XCTFail("must throw")
+        } catch LLMError.unreachable(let message) {
+            XCTAssertEqual(message, "Can't reach your coach. Is Tailscale on?")
+        } catch { XCTFail("\(error)") }
+        XCTAssertEqual(transport.requestCount, 2)
+        XCTAssertEqual(sleeper.recordedDelays, [1.0])
+        XCTAssertEqual(client.connectionStatus, .offline(reason: "Can't reach your coach. Is Tailscale on?"))
     }
     
     // MARK: - Error Mapping Tests
@@ -1037,31 +1025,25 @@ final class OpenAICompatibleClientTests: XCTestCase {
     
     // MARK: - Thinking Strip Tests
     
-    func test_thinkingStrippedFromResponse() async {
-        mockTransport = MockTransport(responseBody: """
-        {
-            "choices": [{
-                "message": {
-                    "content": "<thinking>Let me think about this...</thinking>{\\"schemaVersion\\":1,\\"headline\\":\\"Test headline\\",\\"rationale\\":\\"Because of reasons\\",\\"operations\\":[],\\"safetyFlags\\":[\\"none\\"]}"
-                }
-            }]
-        }
-        """)
-        
-        let client = OpenAICompatibleClient(
-            config: config,
-            apiKeyStorage: apiKeyStorage,
-            transport: mockTransport
-        )
-        
-        // This would test the full pipeline - thinking tags should be stripped
-        let context = AdjustmentContext(snapshot: "{}")
-        
+    func test_thinkTagsAreStrippedBeforeDecoding_matchedAndOrphan() async throws {
         do {
-            let result = try await client.generateAdjustmentProposal(context: context)
-            XCTAssertNotNil(result)
-        } catch {
-            XCTFail("Unexpected error: \(error)")
+        mockTransport = MockTransport(responseBody: """
+        {"choices": [{"message": {"content": "<think>The headline could be (x)...</think>{\\"schemaVersion\\":1,\\"headline\\":\\"Test headline\\",\\"rationale\\":\\"Because of reasons\\",\\"operations\\":[],\\"safetyFlags\\":[\\"none\\"]}"}}]}
+        """)
+        let client = OpenAICompatibleClient(config: config, apiKeyStorage: apiKeyStorage, transport: mockTransport)
+        let result = try await client.generateAdjustmentProposal(context: AdjustmentContext(snapshot: "{}"))
+        XCTAssertEqual(result.headline, "Test headline")
+        XCTAssertEqual(result.rationale, "Because of reasons")
+        // Templates that prefill <think> return the reasoning and a lone </think>.
+        }
+        do {
+        mockTransport = MockTransport(responseBody: """
+        {"choices": [{"message": {"content": "Reasoning with a draft (headline: Draft)</think>{\\"schemaVersion\\":1,\\"headline\\":\\"Test headline\\",\\"rationale\\":\\"Because of reasons\\",\\"operations\\":[],\\"safetyFlags\\":[\\"none\\"]}"}}]}
+        """)
+        let client = OpenAICompatibleClient(config: config, apiKeyStorage: apiKeyStorage, transport: mockTransport)
+        let result = try await client.generateAdjustmentProposal(context: AdjustmentContext(snapshot: "{}"))
+        XCTAssertEqual(result.headline, "Test headline")
+        XCTAssertEqual(result.rationale, "Because of reasons")
         }
     }
     

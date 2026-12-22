@@ -369,4 +369,27 @@ final class ThinkingStripperReviewTests: XCTestCase {
         let json = ThinkingStripper.extractJSON("{\"s\":\"say \\\"}\\\" ok\"}")
         XCTAssertEqual(json, "{\"s\":\"say \\\"}\\\" ok\"}")
     }
+
+    // MARK: Orphan closing tag (m6)
+
+    func test_orphanCloseTag_dropsTheReasoningBeforeIt() {
+        let result = ThinkingStripper.stripThinking("The user wants a plan. {\"draft\": 1}\n</think>\n{\"schemaVersion\":1,\"final\":true}")
+        XCTAssertEqual(result.cleaned, "{\"schemaVersion\":1,\"final\":true}")
+        XCTAssertFalse(result.truncated)
+        XCTAssertEqual(ThinkingStripper.extractJSON(result.cleaned), "{\"schemaVersion\":1,\"final\":true}", "the draft inside the reasoning is not picked")
+    }
+
+    func test_orphanCloseTag_thinkingVariantAndCase() {
+        XCTAssertEqual(ThinkingStripper.stripThinking("reasoning here</THINKING>Keep it easy.").cleaned, "Keep it easy.")
+    }
+
+    func test_matchedPairs_stillWork_andAnOrphanAfterThemIsHandled() {
+        XCTAssertEqual(ThinkingStripper.stripThinking("<think>plan</think>Answer").cleaned, "Answer")
+        XCTAssertEqual(ThinkingStripper.stripThinking("a<think>x</think>b</think>c").cleaned, "c",
+                       "after a closed pair, a stray closer still means the text before it was reasoning")
+    }
+
+    func test_noTags_isUnchanged() {
+        XCTAssertEqual(ThinkingStripper.stripThinking("Plain reply.").cleaned, "Plain reply.")
+    }
 }
