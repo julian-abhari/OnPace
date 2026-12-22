@@ -9,8 +9,9 @@
 import SwiftUI
 
 extension ScreenRegistry {
-    /// Progress tab root (shell default: empty state / two metric tiles).
-    @ViewBuilder static func progressRoot() -> some View { ProgressShellRoot() }
+    /// Progress tab root: Training | Body segments.
+    @ViewBuilder static func progressRoot() -> some View { ProgressRootView() }
 
-    @ViewBuilder static func runDetail(id: UUID) -> some View { ScreenPlaceholder(title: Strings.Progress.training) }
+    /// Run Detail (pushed from Progress and Today).
+    @ViewBuilder static func runDetail(id: UUID) -> some View { RunDetailScreen(runID: id) }
 }
