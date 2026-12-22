@@ -14,6 +14,16 @@ enum CoachSnapshotBuilder {
         snapshot(plan: plan, profile: profile, goals: goals, runs: runs, today: today, input: input).toJSON() ?? "{}"
     }
 
+    /// The snapshot with extra aggregate fields merged at the top level (e.g. the run being commented on, the reasons
+    /// the athlete picked). Keys are additive; the schema version and everything else stay as built.
+    static func adding(_ extra: [String: Any], to json: String) -> String {
+        guard var object = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] else { return json }
+        for (key, value) in extra { object[key] = value }
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
+              let text = String(data: data, encoding: .utf8) else { return json }
+        return text
+    }
+
     /// Short refs ("W3-D2") the snapshot shows -> workout ids, for this week and next. Operations may only use these.
     static func environment(plan: TrainingPlan?, today: CalendarDay) -> ProposalEnvironment {
         var refs: [String: UUID] = [:]

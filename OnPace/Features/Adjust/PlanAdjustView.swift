@@ -102,7 +102,31 @@ struct PlanAdjustContent: View {
         }
     }
 
+    @ViewBuilder private var askCoachSection: some View {
+        if model.coachIsConnected {
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                Button { Task { await model.askCoach() } } label: {
+                    if model.isAskingCoach {
+                        HStack(spacing: Spacing.sm) { ProgressView(); Text(Strings.PlanAdjust.coachThinking) }
+                    } else {
+                        Label(model.proposal?.source == .coach ? Strings.PlanAdjust.askCoachAgain : Strings.PlanAdjust.askCoach, systemImage: "sparkles")
+                    }
+                }
+                .buttonStyle(.secondary)
+                .disabled(!(model.canAskCoach || model.canAskCoachAgain))
+                if let note = model.coachNoChange {
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
+                        Text(Strings.PlanAdjust.coachNoChangeTitle).font(AppFont.headline)
+                        Text(note.rationale).font(AppFont.callout).foregroundStyle(ThemeColors.textSecondary)
+                    }
+                    .padding(Spacing.md).frame(maxWidth: .infinity, alignment: .leading).card()
+                }
+            }
+        }
+    }
+
     @ViewBuilder private var proposalOrAdvice: some View {
+        askCoachSection
         if model.proposal != nil {
             ProposalSection(model: model, onDone: onDone, onToast: onToast)
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))

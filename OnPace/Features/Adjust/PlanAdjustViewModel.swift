@@ -61,6 +61,9 @@ final class PlanAdjustViewModel {
     private(set) var notice: String?
     private(set) var isWorking = false
     private(set) var coachIsConnected = false
+    private(set) var isAskingCoach = false
+    /// A coach answer with no operations ("no change needed"): shown with its rationale, nothing to apply.
+    private(set) var coachNoChange: (headline: String, rationale: String)?
     var selectedReasons: Set<Strings.Adjustment.ReasonOption> = []
     private(set) var units: UnitSystem = .imperial
 
@@ -89,7 +92,9 @@ final class PlanAdjustViewModel {
     var showsRulesNote: Bool { !coachIsConnected && proposal?.source != .coach }
     var selectedCount: Int { proposal?.items.filter(\.isSelected).count ?? 0 }
     var allSelected: Bool { proposal.map { $0.items.allSatisfy(\.isSelected) } ?? false }
-    var canAskAgain: Bool { queue.count > 1 }
+    var canAskAgain: Bool { queue.count > 1 || canAskCoachAgain }
+    var canAskCoachAgain: Bool { coachIsConnected && proposal?.source == .coach }
+    var canAskCoach: Bool { coachIsConnected && phase == .ready && !isAskingCoach }
     var applyTitle: String { allSelected ? Strings.PlanAdjust.applyAll : Strings.PlanAdjust.applySome }
 
     // MARK: Load
@@ -132,11 +137,60 @@ final class PlanAdjustViewModel {
         } catch { phase = .error }
     }
 
-    /// Next option from the rules ("See another option").
+    /// Next option from the rules ("See another option"); for a coach proposal, "Ask again" regenerates it.
     func askAgain() {
+        if canAskCoachAgain { Task { await askCoach() }; return }
         guard queue.count > 1 else { return }
         queueIndex = (queueIndex + 1) % queue.count
         try? show(queue[queueIndex])
+    }
+
+    /// "Ask coach" (E3): the model proposes, `CoachService` converts and validates with the real gate over a plan
+    /// snapshot and context built right now, and only then is it shown. Offline, unavailable or invalid answers
+    /// leave the rule-based suggestion in place (hard rules 1 and 2).
+    func askCoach() async {
+        guard let plan, canAskCoach || canAskCoachAgain, !isAskingCoach else { return }
+        isAskingCoach = true
+        notice = nil
+        coachNoChange = nil
+        defer { isAskingCoach = false }
+        guard let input = try? makeInput(plan: plan) else { notice = Strings.PlanAdjust.coachUnavailable; return }
+        currentInput = input
+        // Hard rule 6: with pain or illness flagged there is no coach proposal to make, only rest guidance.
+        if input.painOrIllness { notice = Strings.PlanAdjust.coachPainNote; return }
+
+        let loader = CoachContextLoader(context: context, clock: deps.clock, missDetector: deps.missDetector)
+        let reasons = selectedReasons.map(\.displayName).sorted()
+        let snapshot = CoachSnapshotBuilder.adding(reasons.isEmpty ? [:] : ["reasons": reasons], to: loader.snapshotJSON())
+        guard let env = loader.environment() else { notice = Strings.PlanAdjust.coachUnavailable; return }
+        let validator = PlanGateValidator(plan: input.plan, context: input.validation)
+        let result: CoachResult<CoachProposal>
+        do {
+            result = try await deps.coachService.adjustmentProposal(snapshot: snapshot, env: env, validator: validator, fallback: { nil })
+        } catch { return }   // cancelled (sheet closed)
+        deps.coachStatusDidChange()
+        switch result {
+        case .coach(let p, _):
+            if p.operations.isEmpty {
+                coachNoChange = (p.headline, p.rationale)
+                proposal = nil
+                return
+            }
+            let changes = AdjustmentChangeBuilder.changes(for: p.operations, in: input.plan)
+            guard changes.count == p.operations.count, let data = try? JSONEncoder().encode(p.operations) else {
+                notice = Strings.PlanAdjust.coachUnavailable; return
+            }
+            let record = PlanAdjustment(trigger: trigger, source: .coach, headline: p.headline, rationale: p.rationale,
+                                        signalsJSON: (try? JSONEncoder().encode(input.signals)) ?? Data(),
+                                        operationsJSON: data, status: .proposed)
+            context.insert(record)
+            try? context.save()
+            proposal = ProposalState(
+                adjustmentID: record.id, source: .coach, headline: p.headline, rationale: p.rationale,
+                items: changes.map { .init(opIndex: $0.opIndex, text: AdjustmentRowFormatter.text($0, units: units), isSelected: true) })
+        case .fallback, .unavailable:
+            notice = Strings.PlanAdjust.coachUnavailable
+        }
     }
 
     func toggle(_ opIndex: Int) {

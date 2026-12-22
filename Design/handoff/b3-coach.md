@@ -15,12 +15,13 @@ Test commands (scripts live in the session scratchpad; re-create if gone):
 - M13 stream: consumer-cancel returns wasCancelled (no false "connected"), transport cancels HTTP body on termination, HTTP status kept on stream (401/404/5xx), one retry before first text, `data:` without space; T1/T2 tests via real cancel + URLProtocol stub (RealStreamPathTests)
 - M12 chat reply guard (calorie + medical patterns -> withheld note `Strings.CoachUI.replyWithheld`); M14 session guard in CoachService.sendChat + VM turn id; M2 chat VM resolves service per use (`serviceProvider`) and budget per use. Tests: CoachChatGuardTests, CoachChatViewModelTests additions.
 - m6 orphan </think> stripped (ThinkingStripper); T3 hollow client tests replaced with real ones (json ladder + remembered mode, transport timeout -> offline + 1 retry, think strip incl. orphan)
+- Surface 1: Plan Adjust "Ask coach" / "Ask coach again" (PlanAdjustViewModel.askCoach; stores a `.coach` PlanAdjustment only after the gate; pain/illness never calls the coach; offline keeps the rules proposal). Tests: PlanAdjustCoachTests.
 
 ## In progress
 - (nothing uncommitted)
 
 ## Next
-2. Surfaces: Plan Adjust "Ask coach", Today note, Run Detail comment, plan personalization, onboarding coach step
+2. Surfaces left: Today note (cache per day, write PlanAdjustment if ops), Run Detail comment (on demand, cache in run.coachComment, helper CoachSnapshotBuilder.adding), plan personalization note in plan preview (ops NOT applied: preview has no saved refs; report), onboarding coach step (inline form reusing CoachConnectionViewModel)
 3. ui-a11y M5 (status probe), then STATUS.md + final full test run
 
 ## Gotchas / decisions
