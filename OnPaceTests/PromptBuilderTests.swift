@@ -84,7 +84,7 @@ final class PromptBuilderTests: XCTestCase {
                 longRunDay: "Sun"
             ),
             goals: [],
-            plan: PlanSnapshot(
+            plan: CoachPlanSnapshot(
                 name: "Half Marathon — Mar 14",
                 version: 3,
                 week: 6,
@@ -123,7 +123,7 @@ final class PromptBuilderTests: XCTestCase {
                 longRunDay: "Sun"
             ),
             goals: [],
-            plan: PlanSnapshot(
+            plan: CoachPlanSnapshot(
                 name: "Half Marathon — Mar 14",
                 version: 3,
                 week: 6,
@@ -226,7 +226,7 @@ final class PromptBuilderTests: XCTestCase {
                 longRunDay: "Sun"
             ),
             goals: [],
-            plan: PlanSnapshot(
+            plan: CoachPlanSnapshot(
                 name: "Half Marathon — Mar 14",
                 version: 3,
                 week: 6,
@@ -320,7 +320,7 @@ final class PromptBuilderTests: XCTestCase {
                 longRunDay: "Sun"
             ),
             goals: [],
-            plan: PlanSnapshot(
+            plan: CoachPlanSnapshot(
                 name: "Half Marathon — Mar 14",
                 version: 3,
                 week: 6,
@@ -370,7 +370,7 @@ final class PromptBuilderTests: XCTestCase {
                 targetKg: 66.0,
                 feasibility: "ambitious"
             )],
-            plan: PlanSnapshot(
+            plan: CoachPlanSnapshot(
                 name: "Half Marathon — Mar 14",
                 version: 3,
                 week: 6,

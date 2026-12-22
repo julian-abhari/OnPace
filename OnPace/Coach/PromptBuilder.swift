@@ -58,7 +58,7 @@ You must follow these rules:
         units: String,
         profile: ProfileSummary,
         goals: [GoalSummary],
-        plan: PlanSnapshot,
+        plan: CoachPlanSnapshot,
         signals: AdjustmentSignalsDTO,
         constraints: ConstraintSummary,
         recentRuns: [RunSummary] = []
@@ -82,7 +82,7 @@ You must follow these rules:
         units: String,
         profile: ProfileSummary,
         goals: [GoalSummary],
-        plan: PlanSnapshot,
+        plan: CoachPlanSnapshot,
         signals: AdjustmentSignalsDTO,
         constraints: ConstraintSummary,
         recentRuns: [RunSummary] = []
@@ -319,7 +319,7 @@ struct Snapshot: Codable {
     let units: String
     let profile: ProfileSummary
     let goals: [GoalSummary]
-    let plan: PlanSnapshot
+    let plan: CoachPlanSnapshot
     let signals: AdjustmentSignalsDTO
     let constraints: ConstraintSummary
     let recentRuns: [RunSummary]
@@ -351,7 +351,7 @@ struct GoalSummary: Codable {
 }
 
 /// Plan snapshot (short refs only).
-struct PlanSnapshot: Codable {
+struct CoachPlanSnapshot: Codable {
     let name: String
     let version: Int
     let week: Int

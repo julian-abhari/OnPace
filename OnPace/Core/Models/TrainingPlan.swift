@@ -111,6 +111,31 @@ enum Phase: String, Codable, Equatable {
     case taper = "taper"
     case recovery = "recovery"
     case race = "race"
+
+    /// Whether this phase is a recovery week.
+    var isRecovery: Bool {
+        self == .recovery
+    }
+
+    /// Whether this phase is a taper.
+    var isTaper: Bool {
+        self == .taper
+    }
+
+    /// Whether this phase is the race week.
+    var isRace: Bool {
+        self == .race
+    }
+
+    /// Whether this phase allows intensity work.
+    var allowsIntensity: Bool {
+        switch self {
+        case .base, .build, .peak:
+            true
+        case .recovery, .taper, .race:
+            false
+        }
+    }
 }
 
 // MARK: - Planned Workout
@@ -183,6 +208,36 @@ enum RunType: String, Codable, Equatable {
     case strides = "strides"
     case race = "race"
     case rest = "rest"
+
+    /// Whether this run type counts as a "hard" session.
+    var isHardSession: Bool {
+        switch self {
+        case .tempo, .intervals, .hills, .race:
+            true
+        case .easy, .long, .recovery, .strides, .rest:
+            false
+        }
+    }
+
+    /// Whether this is a running day (not rest).
+    var isRunningDay: Bool {
+        self != .rest
+    }
+
+    /// Default title for this run type.
+    var defaultTitle: String {
+        switch self {
+        case .easy: "Easy Run"
+        case .long: "Long Run"
+        case .tempo: "Tempo Run"
+        case .intervals: "Intervals"
+        case .hills: "Hill Repeats"
+        case .recovery: "Recovery Run"
+        case .strides: "Strides"
+        case .race: "Race Day"
+        case .rest: "Rest Day"
+        }
+    }
 }
 
 // MARK: - Workout Status

@@ -523,4 +523,144 @@ extension WorkoutSpec {
             )
         )
     }
+
+    /// Create a hill repeats workout.
+    static func hillRepeats(warmupMinutes: Int, repCount: Int, repDurationSeconds: Int, recoveryMinutes: Int) -> WorkoutSpec {
+        WorkoutSpec(
+            displayName: "Hill Repeats",
+            activity: .running,
+            location: .outdoor,
+            warmup: StepSpec(
+                name: "Warm-up",
+                goal: .time(seconds: warmupMinutes * 60),
+                target: nil
+            ),
+            blocks: [
+                BlockSpec(
+                    iterations: repCount,
+                    steps: [
+                        IntervalStepSpec(
+                            purpose: .work,
+                            step: StepSpec(
+                                name: "Hill Repeat",
+                                goal: .time(seconds: repDurationSeconds),
+                                target: nil  // Effort-based for hills
+                            )
+                        ),
+                        IntervalStepSpec(
+                            purpose: .recovery,
+                            step: StepSpec(
+                                name: "Jog Down",
+                                goal: .time(seconds: recoveryMinutes * 60),
+                                target: nil
+                            )
+                        )
+                    ]
+                )
+            ],
+            cooldown: StepSpec(
+                name: "Cool-down",
+                goal: .time(seconds: 10 * 60),
+                target: nil
+            )
+        )
+    }
+
+    /// Create a strides workout.
+    static func strides(repCount: Int, strideDurationSeconds: Int, recoverySeconds: Int) -> WorkoutSpec {
+        WorkoutSpec(
+            displayName: "Strides",
+            activity: .running,
+            location: .outdoor,
+            warmup: StepSpec(
+                name: "Easy Run",
+                goal: .time(seconds: 10 * 60),
+                target: nil
+            ),
+            blocks: [
+                BlockSpec(
+                    iterations: repCount,
+                    steps: [
+                        IntervalStepSpec(
+                            purpose: .work,
+                            step: StepSpec(
+                                name: "Stride",
+                                goal: .time(seconds: strideDurationSeconds),
+                                target: nil  // Effort-based "fast but relaxed"
+                            )
+                        ),
+                        IntervalStepSpec(
+                            purpose: .recovery,
+                            step: StepSpec(
+                                name: "Recovery",
+                                goal: .time(seconds: recoverySeconds),
+                                target: nil
+                            )
+                        )
+                    ]
+                )
+            ],
+            cooldown: nil
+        )
+    }
+
+    /// Create a race day workout.
+    static func raceDay(distanceMeters: Double) -> WorkoutSpec {
+        WorkoutSpec(
+            displayName: "Race Day",
+            activity: .running,
+            location: .outdoor,
+            warmup: StepSpec(
+                name: "Race Warm-up",
+                goal: .time(seconds: 15 * 60),
+                target: nil
+            ),
+            blocks: [
+                BlockSpec(
+                    iterations: 1,
+                    steps: [
+                        IntervalStepSpec(
+                            purpose: .work,
+                            step: StepSpec(
+                                name: "Race",
+                                goal: .distance(meters: distanceMeters),
+                                target: nil  // Race pace by feel/goal
+                            )
+                        )
+                    ]
+                )
+            ],
+            cooldown: StepSpec(
+                name: "Cool Down",
+                goal: .time(seconds: 10 * 60),
+                target: nil
+            )
+        )
+    }
+
+    /// Create a rest day workout.
+    static func restDay() -> WorkoutSpec {
+        WorkoutSpec(
+            displayName: "Rest Day",
+            activity: .running,
+            location: .outdoor,
+            warmup: nil,
+            blocks: [
+                BlockSpec(
+                    iterations: 1,
+                    steps: [
+                        IntervalStepSpec(
+                            purpose: .work,
+                            step: StepSpec(
+                                name: "Rest",
+                                goal: .open,
+                                target: nil
+                            )
+                        )
+                    ]
+                )
+            ],
+            cooldown: nil
+        )
+    }
 }
