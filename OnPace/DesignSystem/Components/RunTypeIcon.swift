@@ -51,7 +51,7 @@ struct RunTypeIcon: View {
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
     var body: some View {
-        let side = max(size * scale, Spacing.minTap * 0.8)
+        let side = max(size * min(scale, 1.4), Spacing.minTap * 0.8)
         let tint = type.isQuality ? ThemeColors.accent : ThemeColors.info
         Image(systemName: type.symbolName)
             .font(.system(size: side * 0.42, weight: .semibold))

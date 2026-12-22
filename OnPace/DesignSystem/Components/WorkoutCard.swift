@@ -81,7 +81,8 @@ struct WorkoutCard: View {
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: Spacing.md) {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.sm)) : AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.md))
+        return layout {
             RunTypeIcon(type: model.type)
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 if let date = model.dateText {

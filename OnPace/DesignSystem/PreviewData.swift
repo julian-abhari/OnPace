@@ -106,8 +106,8 @@ enum PreviewData {
                                      reason: .busy, resolution: nil, consecutiveCount: 1))
         }
 
-        // One proposal: lighten Wednesday's quality session.
-        if let wednesday = workoutsByWeek[2].first(where: { $0.type == .tempo || $0.type == .intervals || $0.type == .hills }) {
+        // One proposal: make Wednesday's session an easy run.
+        if let wednesday = workoutsByWeek[2].first(where: { $0.type != .easy && $0.type != .long }) {
             let operations: [PlanOperation] = [
                 .changeType(workoutID: wednesday.id, to: .easy, newDistanceMeters: wednesday.targetDistanceMeters * 0.85)
             ]
@@ -126,7 +126,7 @@ enum PreviewData {
         context.insert(CoachMessage(threadID: thread.id, role: .assistant,
                                     text: "Solid start. You're on track. Keep today easy and we'll decide on Wednesday.",
                                     createdAt: today.date))
-        try? context.save()
+        do { try context.save() } catch { assertionFailure("PreviewData save failed: \(error)") }
     }
 
     /// Four runs a week: Mon easy, Wed quality, Fri easy, Sun long. Race week ends in the race.

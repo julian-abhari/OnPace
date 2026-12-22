@@ -21,20 +21,18 @@ private struct ShellRootScaffold<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.lg) { content }
+            VStack(alignment: .leading, spacing: Spacing.lg) {
+                if showsCoachChip {
+                    CoachStatusChip(status: deps.llmClient.connectionStatus) { router.open(.coachConnection) }
+                }
+                content
+            }
                 .padding(.horizontal, Spacing.screenMargin)
                 .padding(.vertical, Spacing.md)
                 .frame(maxWidth: .infinity)
         }
         .screenBackground()
         .navigationTitle(title)
-        .toolbar {
-            if showsCoachChip {
-                ToolbarItem(placement: .topBarTrailing) {
-                    CoachStatusChip(status: deps.llmClient.connectionStatus) { router.open(.coachConnection) }
-                }
-            }
-        }
     }
 }
 
@@ -87,7 +85,7 @@ struct PlanShellRoot: View {
         ShellRootScaffold(title: Strings.Tab.plan) {
             if let plan = context.plan {
                 let currentWeek = context.today.flatMap { plan.week(containing: $0) }
-                SectionHeader(title: plan.name, subtitle: Strings.Shell.weeksCount(plan.weeks.count))
+                SectionHeader(title: plan.name)
                 ForEach(plan.weeks.sorted { $0.index < $1.index }, id: \.index) { week in
                     PlanWeekRow(week: week, units: context.units, isCurrent: week.index == currentWeek?.index)
                 }
@@ -106,13 +104,15 @@ private struct PlanWeekRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.sm)) : AnyLayout(HStackLayout(spacing: Spacing.md))
-        layout {
-            Text(Strings.Shell.weekNumber(week.index + 1)).font(AppFont.headline)
-            PhasePill(phase: week.phase)
-            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-            Text(Formatting.distance(meters: week.targetDistanceMeters, units: units)).numeral(.body, weight: .medium)
-                .foregroundStyle(ThemeColors.textSecondary)
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.sm)) : AnyLayout(HStackLayout(spacing: Spacing.md))
+            layout {
+                Text(Strings.Shell.weekNumber(week.index + 1)).font(AppFont.headline)
+                PhasePill(phase: week.phase)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                Text(Formatting.distance(meters: week.targetDistanceMeters, units: units)).numeral(.body, weight: .medium)
+                    .foregroundStyle(ThemeColors.textSecondary)
+            }
             if isCurrent {
                 Label(Strings.Shell.thisWeek, systemImage: "location.fill").font(AppFont.caption.weight(.semibold)).foregroundStyle(ThemeColors.accent)
             }

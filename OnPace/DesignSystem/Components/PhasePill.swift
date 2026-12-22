@@ -38,6 +38,8 @@ struct PhasePill: View {
         Label(phase.displayName, systemImage: phase.symbolName)
             .font(AppFont.caption.weight(.semibold))
             .foregroundStyle(tint)
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, Spacing.sm + Spacing.xs)
             .padding(.vertical, Spacing.xs + Spacing.xxs)
             .background(tint.opacity(0.14), in: Capsule())
