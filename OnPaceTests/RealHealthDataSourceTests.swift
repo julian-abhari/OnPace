@@ -34,32 +34,32 @@ final class FakeHealthStoreReader: HealthStoreReading, @unchecked Sendable {
     struct ReadFailure: Error {}
     
     func requestReadAuthorization() async throws {
-        lock.lock(); authorizationRequests += 1; lock.unlock()
+        lock.withLock { authorizationRequests += 1 }
         if requestShouldThrow { throw ReadFailure() }
     }
     func authorizationRequestStatus() async -> HealthRequestStatus { requestStatus }
     func runningWorkouts(from start: Date, limit: Int) async throws -> [RawWorkout] {
-        lock.lock(); workoutCalls.append((start, limit)); lock.unlock()
+        lock.withLock { workoutCalls.append((start, limit)) }
         if readsThrow { throw ReadFailure() }
         return workouts
     }
     func cumulativeSum(_ metric: HealthMetric, in interval: DateInterval, sourceBundleID: String?) async throws -> Double? {
-        lock.lock(); sumCalls.append(SumCall(metric: metric, interval: interval, source: sourceBundleID)); lock.unlock()
+        lock.withLock { sumCalls.append(SumCall(metric: metric, interval: interval, source: sourceBundleID)) }
         if readsThrow { throw ReadFailure() }
         return sums[metric]
     }
     func quantitySamples(_ metric: HealthMetric, in interval: DateInterval) async throws -> [RawQuantitySample] {
-        lock.lock(); sampleCalls.append(SampleCall(metric: metric, interval: interval)); lock.unlock()
+        lock.withLock { sampleCalls.append(SampleCall(metric: metric, interval: interval)) }
         if readsThrow { throw ReadFailure() }
         return samples[metric] ?? []
     }
     func runningWorkoutChanges(since anchor: Data?) async throws -> HealthChanges<RawWorkout> {
-        lock.lock(); anchorsSeen.append(anchor); lock.unlock()
+        lock.withLock { anchorsSeen.append(anchor) }
         if readsThrow { throw ReadFailure() }
         return workoutChangesResult
     }
     func quantityChanges(_ metric: HealthMetric, since anchor: Data?) async throws -> HealthChanges<RawQuantitySample> {
-        lock.lock(); anchorsSeen.append(anchor); lock.unlock()
+        lock.withLock { anchorsSeen.append(anchor) }
         if readsThrow { throw ReadFailure() }
         return quantityChangesResult[metric] ?? HealthChanges()
     }

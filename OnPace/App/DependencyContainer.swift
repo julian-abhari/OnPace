@@ -445,35 +445,35 @@ final class MockWatchExporter: WatchExporting, @unchecked Sendable {
     func requestSchedulingAuthorization() async -> WatchSchedulingAuthorization { recordAuthorizationRequest() }
     
     private func recordAuthorizationRequest() -> WatchSchedulingAuthorization {
-        lock.lock(); defer { lock.unlock() }
-        authorizationRequests += 1
-        return schedulingAuthorization
+        lock.withLock {
+            authorizationRequests += 1
+            return schedulingAuthorization
+        }
     }
     
     var scheduledWorkouts: [UUID: (spec: WorkoutSpec, day: CalendarDay)] {
-        lock.lock(); defer { lock.unlock() }
-        return _scheduled
+        lock.withLock { _scheduled }
     }
     
     func scheduleWorkout(_ spec: WorkoutSpec, workoutID: UUID, on day: CalendarDay) async -> WatchExportResult {
         if let override = resultOverride { return override }
-        lock.lock(); defer { lock.unlock() }
-        _scheduled[workoutID] = (spec, day)
+        lock.withLock { _scheduled[workoutID] = (spec, day) }
         return .scheduled(workoutPlanID: workoutID, droppedAlerts: [])
     }
     
     func removeScheduledWorkout(workoutID: UUID) async -> WatchRemoveResult {
-        lock.lock(); defer { lock.unlock() }
-        return _scheduled.removeValue(forKey: workoutID) == nil ? .notScheduled : .removed
+        lock.withLock { _scheduled.removeValue(forKey: workoutID) == nil ? .notScheduled : .removed }
     }
     
     func isScheduled(workoutID: UUID) async -> Bool? {
-        lock.lock(); defer { lock.unlock() }
-        return _scheduled[workoutID] != nil
+        lock.withLock { _scheduled[workoutID] != nil }
     }
     
     func reconcile(desired: [DesiredWatchWorkout]) async -> ReconciliationResult {
-        lock.lock(); defer { lock.unlock() }
+        lock.withLock { reconcileLocked(desired: desired) }
+    }
+
+    private func reconcileLocked(desired: [DesiredWatchWorkout]) -> ReconciliationResult {
         reconcileCalls.append(desired)
         var result = ReconciliationResult()
         switch schedulingAuthorization {
@@ -498,8 +498,7 @@ final class MockWatchExporter: WatchExporting, @unchecked Sendable {
     }
     
     func clear() {
-        lock.lock(); defer { lock.unlock() }
-        _scheduled.removeAll()
+        lock.withLock { _scheduled.removeAll() }
     }
 }
 
