@@ -36,5 +36,47 @@ None for Phase 1.
 
 ---
 
+## Phase 2-B: Health sync, matching, misses, Send to Watch (M3 + M5, no UI)
+
+Branch `p2-health-watch`. Suite: 286 unit tests, 0 failures (`xcodebuild ... -only-testing:OnPaceTests test`, simulator).
+
+### What was done
+- **WorkoutKitMapper** (`Watch/WorkoutKitMapper.swift`): real `CustomWorkout` / `IntervalBlock` / `IntervalStep` / `WorkoutStep` under `#if canImport(WorkoutKit)`. `WorkoutSpec.validate()` runs before anything from WorkoutKit is built (hard rule 11), then the 40-step cap (`TrainingConstants.WorkoutExport`), then mapping. Pace -> speed (`1000 / pace`, bounds swapped), HR zone/range alerts, time/distance/open goals, step names on iOS 18+. Targets that do not become alerts are returned as typed `DroppedAlert`s (`unsupportedByWorkoutKit`, `inAppGuidanceOnly` for RPE), never dropped silently. Without WorkoutKit the mapper throws `workoutKitNotAvailable`.
+- **WatchExportService** (`Watch/WatchExportService.swift`): `WatchExporting` is now `scheduleWorkout(spec, workoutID:, on: CalendarDay)`, `removeScheduledWorkout`, `isScheduled -> Bool?`, `reconcile(desired:)`. The system call sits behind `WorkoutScheduling` (`SystemWorkoutScheduler` = real `WorkoutScheduler`). Unsupported/simulator => `.failed("WorkoutKit unavailable")`, never `.scheduled` (decision 6). Authorization is requested once when `.notDetermined`; reconcile never prompts. After scheduling it polls the scheduler (15 s) before reporting success. Preview fallback: `previewPlan(for:workoutID:)` + `WatchExportResult.shouldOfferPreview` (not offered for validation failures); the `.workoutPreview` sheet itself belongs to the UI phase. **The old spec-only protocol had no date; Phase 3 Send-to-Watch UI must use the new signature.**
+- **HealthDataSource** (`Health/RealHealthDataSource.swift`, `HealthStoreReading.swift`, `HKHealthStoreReader.swift`): read-only. Authorization requests read types only (`toShare: []`); there is no write path. Empty/failed reads are unknown, never denied and never 0: energy throws `HealthReadError.noData` unless active AND basal exist, lists come back empty, intake missing stays nil. Days are plan-time-zone days (23 h / 25 h on DST days). Anchored workout and body-mass queries with deletions. `UnimplementedHealthDataSource` deleted.
+- **HealthSyncService** (`Health/HealthSyncService.swift`, `ModelActor`): mirrors runs (by HK UUID, pace from duration/distance), body mass (by HK UUID), and `EnergyDay` (90-day backfill, then a 7-day refresh); persists anchors in `SyncState` only after a successful save; runs `RunMatcher` (matched/partial complete the workout, adjacent-day runs are only *prompted*, extra runs reported) and `MissDetector`. No miss is recorded while run history is unknown or when the workout read failed. A burned-energy read that fails stores nothing (an existing real value is not overwritten). Deleted runs release their planned workout.
+
+### Deviations / decisions
+- Day sums use `HKStatisticsQuery` with `.strictStartDate` (a sample belongs to the day it starts) instead of `HKStatisticsCollectionQuery` (spec §4), because collection buckets follow the device calendar, not the plan time zone. Verify on device.
+- Auto-detected misses are stored as `MissEvent.reason = .other` with `PlannedWorkout.missReason` left nil (the detector's default "busy" is not user input).
+- Runs with no distance statistics are not mirrored (spec §5.1 needs >= 800 m; no pace without distance).
+- Read types requested: workouts, distance, heart rate, active/basal/dietary energy, body mass. Resting HR, VO2 max and macros (spec §2) are not read yet because nothing uses them.
+
+### Open issues
+- `MissDetector.countConsecutiveMisses` adds 1 for a `.moved` workout; spec §5.3 says moving counts as *handling* the first miss. Needs an owner decision before the missed-twice proposal ships.
+- `DependencyContainer` does not construct `HealthSyncService` (it needs the app's `ModelContainer`); wire it when the UI phase adds the sync triggers (foreground, after authorization, pull-to-refresh).
+- `WatchExporting` mock (`MockWatchExporter`) lives in `DependencyContainer.swift`; `EnergyAggregator` still computes `averageWeight` as a plain mean (review M3: >= 2 samples rule, < 800 kcal flag) - not touched in this slice.
+
+### Needs real iPhone + Watch (not verifiable in the simulator)
+Everything under `HKHealthStoreReader` and `SystemWorkoutScheduler` is compiled but unrun. Checklist from `HEALTHKIT_WORKOUTKIT.md` §9:
+1. Authorize Health with all types; run a 10-min watch workout; confirm it syncs and appears as a `CompletedRun`.
+2. Deny a type; confirm "No data yet" language and no crash; re-enable in Settings.
+3. Simple distance-goal run; Send to Watch; confirm it appears in Workout on the watch within seconds.
+4. Interval workout (warmup, 3x8 min tempo / 2 min jog, cooldown); confirm structure and step names on the watch.
+5. Pace-range alert on the tempo steps; confirm the target shows on the watch during the run (and whether indoor pace alerts are dropped and reported).
+6. HR-zone alert; confirm.
+7. Move a workout and reschedule; confirm the old watch entry disappears (reconcile).
+8. Skip scheduling authorization; confirm the preview fallback works.
+9. Complete a run from the watch; confirm automatic match, then partial-run labeling (stop early).
+10. Run on a day with no plan; confirm extra-run handling and the adjacent-day prompt.
+11. Miss a scheduled run; confirm miss detection after the 03:00 cutoff, supportive prompt, and consecutive logic with a second miss.
+12. Add dietary energy from a food source (or manually in Health); confirm intake; add a second source; confirm the picker.
+13. Log weights over a week; confirm 7-day average and trajectory.
+14. Airplane mode: Today still loads; watch export still works (local).
+15. Minimum supported OS (iOS 17 / watchOS 10) and the latest OS.
+Also verify: `.strictStartDate` day sums against the Health app's daily totals (incl. a DST day); that `WorkoutScheduler.scheduledWorkouts` reflects a schedule within ~15 s; that an anchored query returns deletions for runs deleted in Health.
+
+---
+
 ## Phase 2+
 Pending. See `BUILD_PLAN.md` for milestone breakdown.
