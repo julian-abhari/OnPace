@@ -39,7 +39,7 @@ actor EnergyAggregator: EnergyAggregating {
     private let clock: Clock
     private let timeZoneIdentifier: String
     
-    init(healthDataSource: HealthDataSource, clock: Clock, planTimeZoneIdentifier: String = "America/Chicago") {
+    init(healthDataSource: HealthDataSource, clock: Clock, planTimeZoneIdentifier: String) {
         self.timeZoneIdentifier = planTimeZoneIdentifier
         self.healthDataSource = healthDataSource
         self.clock = clock
@@ -178,7 +178,13 @@ actor EnergyAggregator: EnergyAggregating {
             return (nil, nil, 0, true)
         }
 
-        // Single source (or preferred missing but only one source exists) — use it.
+        // A preferred source is set but did not log this day and several others did: never pick one at
+        // random. No intake until the user chooses (spec §4).
+        if intakeData.count > 1 {
+            return (nil, nil, 0, true)
+        }
+
+        // Exactly one source logged — use it (also when it is not the preferred one).
         if let (sourceID, data) = intakeData.first {
             return (data.kcal, sourceID, data.count, false)
         }

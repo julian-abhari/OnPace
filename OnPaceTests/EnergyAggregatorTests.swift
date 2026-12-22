@@ -26,7 +26,7 @@ final class EnergyAggregatorTests: XCTestCase {
     func testEnergyAggregator_missingIntakeIsNil_neverZero() async {
         let mockHealthDataSource = MockHealthDataSource()
         let clock = SystemClock()
-        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock, planTimeZoneIdentifier: "America/Chicago")
         
         let today = testDate(2024, 3, 15)
         let energy = await aggregator.dailyEnergy(for: today, preferredSourceID: nil)
@@ -39,7 +39,7 @@ final class EnergyAggregatorTests: XCTestCase {
     func testEnergyAggregator_nilIntakeMeansNoDeficit() async {
         let mockHealthDataSource = MockHealthDataSource()
         let clock = SystemClock()
-        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock, planTimeZoneIdentifier: "America/Chicago")
         
         let today = testDate(2024, 3, 15)
         let energy = await aggregator.dailyEnergy(for: today, preferredSourceID: nil)
@@ -51,7 +51,7 @@ final class EnergyAggregatorTests: XCTestCase {
     func testEnergyAggregator_withIntakeComputesDeficit() async {
         let mockHealthDataSource = MockHealthDataSource()
         let clock = SystemClock()
-        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock, planTimeZoneIdentifier: "America/Chicago")
 
         // Script intake data for March 15, 2024 (using default America/Chicago time zone)
         let today = testDate(2024, 3, 15)
@@ -76,7 +76,7 @@ final class EnergyAggregatorTests: XCTestCase {
         let mockHealthDataSource = MockHealthDataSource()
         // Use a MockClock set to March 15, 2024 so that date is "today"
         let clock = MockClock(referenceDate: testDate(2024, 3, 15))
-        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock, planTimeZoneIdentifier: "America/Chicago")
 
         let today = testDate(2024, 3, 15)
         // Script burned summary so the read is known; basal samples determine "so far".
@@ -96,7 +96,7 @@ final class EnergyAggregatorTests: XCTestCase {
         // Use a MockClock set to March 15, 2024 at 3:00 PM (so samples before this are included)
         let baseDate = testDate(2024, 3, 15)
         let clock = MockClock(referenceDate: baseDate.addingTimeInterval(15 * 3600))  // 3 PM
-        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock, planTimeZoneIdentifier: "America/Chicago")
 
         let today = testDate(2024, 3, 15)
         let startOfDay = clock.startOfDay(for: today, in: "America/Chicago")
@@ -120,7 +120,7 @@ final class EnergyAggregatorTests: XCTestCase {
     func testEnergyAggregator_prefersPreferredSource() async {
         let mockHealthDataSource = MockHealthDataSource()
         let clock = SystemClock()
-        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock, planTimeZoneIdentifier: "America/Chicago")
         
         let today = testDate(2024, 3, 15)
         
@@ -138,7 +138,7 @@ final class EnergyAggregatorTests: XCTestCase {
     func testEnergyAggregator_fallbackToAnySource() async {
         let mockHealthDataSource = MockHealthDataSource()
         let clock = SystemClock()
-        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock, planTimeZoneIdentifier: "America/Chicago")
         
         let today = testDate(2024, 3, 15)
         
@@ -157,7 +157,7 @@ final class EnergyAggregatorTests: XCTestCase {
     func testEnergyAggregator_computesHistoricalDays() async {
         let mockHealthDataSource = MockHealthDataSource()
         let clock = SystemClock()
-        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock, planTimeZoneIdentifier: "America/Chicago")
         
         // Set up historical data for March 13 and 14, 2024
         let day1 = testDate(2024, 3, 13)
@@ -189,7 +189,7 @@ final class EnergyAggregatorTests: XCTestCase {
         // Test DST spring forward (March 10, 2024 in America/Chicago)
         let mockHealthDataSource = MockHealthDataSource()
         let clock = SystemClock()
-        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock, planTimeZoneIdentifier: "America/Chicago")
         
         // Day before DST (March 9, 2024 - CST, UTC-6)
         let preDST = testDate(2024, 3, 9)
@@ -210,7 +210,7 @@ final class EnergyAggregatorTests: XCTestCase {
         // Test DST fall back (November 3, 2024 in America/Chicago)
         let mockHealthDataSource = MockHealthDataSource()
         let clock = SystemClock()
-        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock, planTimeZoneIdentifier: "America/Chicago")
         
         // Day before DST (November 2, 2024 - CDT, UTC-5)
         let preDST = testDate(2024, 11, 2)
@@ -234,7 +234,7 @@ final class EnergyAggregatorTests: XCTestCase {
         let mockHealthDataSource = MockHealthDataSource()
         // Use a MockClock set to March 15, 2024 so that date is "today"
         let clock = MockClock(referenceDate: testDate(2024, 3, 15))
-        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock, planTimeZoneIdentifier: "America/Chicago")
 
         let today = testDate(2024, 3, 15)
         mockHealthDataSource.scriptEnergy(for: today, activeKcal: 200, basalKcal: 1600)
@@ -253,7 +253,7 @@ final class EnergyAggregatorTests: XCTestCase {
         // Set clock to March 15, so March 18 is a future date
         let baseDate = testDate(2024, 3, 15)
         let clock = MockClock(referenceDate: baseDate.addingTimeInterval(15 * 3600))  // March 15 at 3 PM
-        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock, planTimeZoneIdentifier: "America/Chicago")
 
         // Query for a future date (March 18, 2024) with no scripted energy.
         let futureDate = testDate(2024, 3, 18)
@@ -271,7 +271,7 @@ final class EnergyAggregatorTests: XCTestCase {
         // Spec (M3 / hard rule 7): a failed/empty HealthKit read must yield nil/"unknown", never 0.
         let mockHealthDataSource = MockHealthDataSource()
         let clock = MockClock(referenceDate: testDate(2024, 3, 15))
-        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock, planTimeZoneIdentifier: "America/Chicago")
 
         let day = testDate(2024, 3, 15)
         mockHealthDataSource.shouldThrowOnQueryEnergy = true
@@ -289,7 +289,7 @@ final class EnergyAggregatorTests: XCTestCase {
     func testEnergyAggregator_noEnergyData_yieldsUnknownNeverZero() async {
         let mockHealthDataSource = MockHealthDataSource()
         let clock = MockClock(referenceDate: testDate(2024, 3, 15))
-        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock, planTimeZoneIdentifier: "America/Chicago")
 
         let day = testDate(2024, 3, 14) // historical, no scripted energy
         let energy = await aggregator.dailyEnergy(for: day, preferredSourceID: nil)
@@ -305,7 +305,7 @@ final class EnergyAggregatorTests: XCTestCase {
         // Spec 4: if multiple sources and no preferred source, ask once and show warning; don't guess.
         let mockHealthDataSource = MockHealthDataSource()
         let clock = MockClock(referenceDate: testDate(2024, 3, 15))
-        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock, planTimeZoneIdentifier: "America/Chicago")
 
         let day = testDate(2024, 3, 14)
         mockHealthDataSource.scriptEnergy(for: day, activeKcal: 300, basalKcal: 1600)
