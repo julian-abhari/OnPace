@@ -28,6 +28,8 @@ struct TodayScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var actions: WorkoutActions
     @State private var dayTick = 0
+    /// Bumped when a sheet closes so the Health prompt re-reads the authorization state (the explainer may have just connected).
+    @State private var sheetCloseTick = 0
     @State private var confirmSkip = false
     @State private var coachNote = TodayCoachNoteModel()
 
@@ -39,6 +41,7 @@ struct TodayScreen: View {
     private var units: UnitSystem { profiles.first?.units ?? .imperial }
 
     private var state: TodayState {
+        _ = sheetCloseTick
         let tz = plan?.timeZoneIdentifier ?? TimeZone.current.identifier
         return TodayStateBuilder.make(
             plan: plan, units: units, today: CalendarDay(date: deps.clock.now, timeZoneIdentifier: tz), now: deps.clock.now,
@@ -67,6 +70,7 @@ struct TodayScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .task(id: dayTick) { await coachNote.load(context: context, deps: deps) }
         .onChange(of: scenePhase) { _, phase in if phase == .active { dayTick += 1 } }
+        .onChange(of: router.sheet) { _, sheet in if sheet == nil { sheetCloseTick += 1 } }
         .id(dayTick)
         .confirmationDialog(Strings.Today.skipTitle, isPresented: $confirmSkip, titleVisibility: .visible) {
             if case .workout(_, let id, _) = state.content, let workout = workout(id) {

@@ -190,6 +190,7 @@ struct DayCard: View {
         .disabled(row.isRest)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(row.isRest ? [] : .isButton)
+        .accessibilityIdentifier(row.isRest ? "day-card-rest" : "day-card")
     }
 }
 
