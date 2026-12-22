@@ -64,6 +64,41 @@ final class DependencyContainer {
     var energyAggregator: EnergyAggregating = MockEnergyAggregator()
     var runMatcher: RunMatching = MockRunMatcher()
     var missDetector: MissDetecting = MockMissDetector()
+
+    // Coach connection (Settings H1). The API key lives in `apiKeyStorage` (Keychain in the live app); the
+    // snapshot in `llmConfigStore` never contains it.
+    var watchSettingsStore: WatchSettingsStoring = InMemoryWatchSettingsStore()
+    var apiKeyStorage: APIKeyStorage = InMemoryAPIKeyStorage()
+    var llmConfigStore: LLMConfigStoring = InMemoryLLMConfigStore()
+    private(set) var llmConfig = LLMConfig()
+    /// True once `configureLiveServices()` ran: only then does `applyCoachConfig` rebuild the real client
+    /// (previews and tests keep their injected mock client).
+    private(set) var usesLiveCoachClient = false
+    @ObservationIgnored private var cachedCoachService: (clientID: ObjectIdentifier, service: CoachService)?
+
+    /// The coach pipeline for the current client. One instance per client, so a chat session lives for the app run
+    /// ("new session per app open") and is replaced when the connection settings change.
+    var coachService: CoachService {
+        let client = llmClient
+        let id = ObjectIdentifier(client as AnyObject)
+        if let cached = cachedCoachService, cached.clientID == id { return cached.service }
+        let service = CoachService(client: client, validator: nil, stripThinking: llmConfig.stripThinking)
+        cachedCoachService = (id, service)
+        return service
+    }
+
+    /// Applies new connection settings: stores the key-free snapshot and, in the live app, rebuilds the client.
+    func applyCoachConfig(_ config: LLMConfig) {
+        llmConfig = config
+        if usesLiveCoachClient {
+            llmClient = OpenAICompatibleClient(config: config, apiKeyStorage: apiKeyStorage)
+        }
+        cachedCoachService = nil
+    }
+
+    /// Re-publishes `llmClient` so views reading `connectionStatus` refresh after a connection test
+    /// (the client's own status is not observable).
+    func coachStatusDidChange() { llmClient = llmClient }
     
     // MARK: - Initialization
     
@@ -79,14 +114,12 @@ final class DependencyContainer {
         healthDataSource = RealHealthDataSource.live(planTimeZoneIdentifier: planTimeZoneIdentifier)
         
         // Load persisted LLM config snapshot from UserDefaults (the API key lives in the Keychain, never here)
-        let llmConfig: LLMConfig
-        if let snapshot = LLMConfigSnapshot.load() {
-            llmConfig = snapshot.toConfig()
-        } else {
-            llmConfig = LLMConfig()  // Default empty config
-        }
-        
-        llmClient = OpenAICompatibleClient(config: llmConfig)
+        apiKeyStorage = KeychainAPIKeyStorage()
+        llmConfigStore = UserDefaultsLLMConfigStore()
+        watchSettingsStore = UserDefaultsWatchSettingsStore()
+        usesLiveCoachClient = true
+        llmConfig = llmConfigStore.load()?.toConfig() ?? LLMConfig()
+        llmClient = OpenAICompatibleClient(config: llmConfig, apiKeyStorage: apiKeyStorage)
         watchExporter = WatchExporterFactory.live()
         clock = SystemClock()
         energyAggregator = EnergyAggregator(healthDataSource: healthDataSource, clock: clock, planTimeZoneIdentifier: planTimeZoneIdentifier)

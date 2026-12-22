@@ -16,6 +16,8 @@ struct LaunchOptions {
     var coach: CoachConnectionStatus = .notConfigured
     var skipOnboarding = false
     var tab: AppRouter.Tab?
+    /// -ui-route coachConnection|healthAndWatch|profileAndGoals|weeklyReview: opens that pushed screen (screenshots).
+    var route: Route?
 
     static var current: LaunchOptions {
         #if DEBUG
@@ -44,6 +46,13 @@ struct LaunchOptions {
         }
         options.skipOnboarding = arguments.contains("-ui-skip-onboarding")
         options.tab = value(after: "-ui-tab").flatMap { name in AppRouter.Tab.allCases.first { String(describing: $0) == name } }
+        switch value(after: "-ui-route") {
+        case "coachConnection": options.route = .coachConnection
+        case "healthAndWatch": options.route = .healthAndWatch
+        case "profileAndGoals": options.route = .profileAndGoals
+        case "weeklyReview": options.route = .weeklyReview
+        default: break
+        }
         return options
     }
 }
