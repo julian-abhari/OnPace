@@ -41,11 +41,11 @@ final class CoachSnapshotTests: XCTestCase {
         XCTAssertNil(snapshot.profile.easyPaceSecPerKm, "unknown pace is absent, never 0")
         XCTAssertEqual(snapshot.flags?.fuel, true)
         XCTAssertEqual(snapshot.constraints.forbiddenOps, ["addRun", "scaleUp"])
-        // 7 logged days, burned 2,600, ate 1,500 -> deficit 1,100/day
+        // 7 rows, but today's intake is partial and not counted (data fix): 6 logged days, burned 2,600, ate 1,500 -> deficit 1,100/day
         let energy = try XCTUnwrap(snapshot.signals.energy)
         XCTAssertEqual(energy.avgBurned7dKcal, 2_600, accuracy: 0.01)
         XCTAssertEqual(energy.avgIntake7dKcal ?? -1, 1_500, accuracy: 0.01)
-        XCTAssertEqual(energy.loggedDays7d, 7)
+        XCTAssertEqual(energy.loggedDays7d, 6)
         XCTAssertEqual(try XCTUnwrap(snapshot.signals.weight).currentKg, 69, accuracy: 0.001)
         let goal = try XCTUnwrap(snapshot.goals.first)
         XCTAssertEqual(goal.targetDate, "2027-03-15", "a plan-time-zone day, not a UTC timestamp")

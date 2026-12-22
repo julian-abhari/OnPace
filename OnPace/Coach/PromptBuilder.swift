@@ -40,10 +40,10 @@ You must follow these rules:
    than cutting training.
 7. After one missed run, continue the plan. After two in a row, make the next
    run easier or propose a step-back week. Never double up.
-8. Weeks are numbered from 1, as in the snapshot (W3-D2 is week 3). For
-   insertStepBackWeek, afterWeek 3 inserts the step-back week after W3.
-9. Output only the JSON object that matches the requested schema. No markdown,
+8. Output only the JSON object that matches the requested schema. No markdown,
    no commentary outside the JSON. Keep strings within the stated length limits.
+9. Weeks are numbered from 1, as in the snapshot (W3-D2 is week 3). For
+   insertStepBackWeek, afterWeek 3 inserts the step-back week after W3.
 """
     
     /// The athlete's unit system as written in the snapshot's `"units"` field ("metric" or "imperial");

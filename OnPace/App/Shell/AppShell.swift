@@ -14,8 +14,6 @@ struct AppShell: View {
     @Environment(DependencyContainer.self) private var deps
     @Environment(\.scenePhase) private var scenePhase
     @Query private var plans: [TrainingPlan]
-    @Environment(DependencyContainer.self) private var deps
-    @Environment(\.scenePhase) private var scenePhase
 
     /// Changes whenever the active plan's runs change (apply, undo, move, skip, edit), so the Watch reconcile follows.
     private var scheduleSignature: Int {
