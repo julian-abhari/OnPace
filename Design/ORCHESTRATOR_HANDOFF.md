@@ -66,3 +66,10 @@ Other: coach prompt snapshot renamed `CoachPlanSnapshot` (collided with planning
 - Old commits carrying "Co-authored-by: Claude Opus 4.6" (from opencode, p2-health-watch) were rewritten out of history, but remain reachable via local `refs/original/*` in that worktree's repo. The permission system blocked my cleanup. To purge, from the repo: `git for-each-ref refs/original --format='%(refname)' | xargs -n1 git update-ref -d`, then `git reflog expire --expire=now --all && git gc --prune=now`. Do this before any push.
 - Snapshots of uncommitted work were stored under `refs/autosave/paused` in the p3-* worktrees during a pause; those worktrees were later fully committed, so the refs are obsolete.
 - At session end, agent terminals and the Phase 1–3 and review worktrees were removed; their branches were kept.
+
+## Owner decisions (Dec 22 2026, second session)
+- Coach scope: build ALL spec'd coach surfaces for v1 (Today note, 'Ask coach' in Plan Adjust, run comment, plan personalization, onboarding coach step), each validated and with a rule-based fallback.
+- A moved run does not count toward consecutive misses (spec HEALTHKIT_WORKOUTKIT 5.3 wins).
+- Return ramp only after a real gap seen in run history; show it in the plan preview.
+- Data export is a readable summary (profile, goals, plan, runs), not a full backup; spec to say so.
+- App bundle ID is com.julian-abhari.next-mile. Accent palette is earthy plant-based green.
