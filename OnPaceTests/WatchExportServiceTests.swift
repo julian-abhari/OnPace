@@ -35,26 +35,29 @@ final class MockScheduler: WorkoutScheduling, @unchecked Sendable {
         self.maxScheduledCount = max
     }
 
-    func seed(_ entry: ScheduledEntry) { lock.lock(); _entries.append(entry); lock.unlock() }
+    func seed(_ entry: ScheduledEntry) { lock.withLock { _entries.append(entry) } }
     var entries: [ScheduledEntry] { lock.lock(); defer { lock.unlock() }; return _entries }
 
-    func authorization() async -> SchedulerAuthorization { lock.lock(); defer { lock.unlock() }; return _authorization }
+    func authorization() async -> SchedulerAuthorization { lock.withLock { _authorization } }
     func requestAuthorization() async -> SchedulerAuthorization {
-        lock.lock(); defer { lock.unlock() }
-        requestCount += 1
-        _authorization = authorizationAfterRequest
-        return _authorization
+        lock.withLock {
+            requestCount += 1
+            _authorization = authorizationAfterRequest
+            return _authorization
+        }
     }
     func scheduledEntries() async -> [ScheduledEntry] { entries }
     func schedule(id: UUID, workout: CustomWorkout, at date: DateComponents) async {
-        lock.lock(); defer { lock.unlock() }
-        scheduleCalls.append((id, workout, date))
-        if !dropsSchedules { _entries.append(ScheduledEntry(id: id, date: date, workout: workout)) }
+        lock.withLock {
+            scheduleCalls.append((id, workout, date))
+            if !dropsSchedules { _entries.append(ScheduledEntry(id: id, date: date, workout: workout)) }
+        }
     }
     func remove(id: UUID) async {
-        lock.lock(); defer { lock.unlock() }
-        removeCalls.append(id)
-        if !ignoresRemoves { _entries.removeAll { $0.id == id } }
+        lock.withLock {
+            removeCalls.append(id)
+            if !ignoresRemoves { _entries.removeAll { $0.id == id } }
+        }
     }
 }
 
@@ -62,7 +65,7 @@ final class SleepRecorder: @unchecked Sendable {
     private let lock = NSLock()
     private var _calls: [Double] = []
     var calls: [Double] { lock.lock(); defer { lock.unlock() }; return _calls }
-    func record(_ s: Double) { lock.lock(); _calls.append(s); lock.unlock() }
+    func record(_ s: Double) { lock.withLock { _calls.append(s) } }
 }
 
 final class WatchExportServiceTests: XCTestCase {

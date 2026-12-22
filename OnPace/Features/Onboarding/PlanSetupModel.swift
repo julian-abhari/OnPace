@@ -49,7 +49,14 @@ final class PlanSetupModel {
     private var primaryFocusOverride: GoalKind?
     var targetWeightKg: Double?
     var targetWeightDate: Date?
+    /// Current weight for the G7 checks and the goal's start weight: the latest Health weight, only when it is
+    /// within `weightLookbackDays` (an old weight is shown but never planned from).
     var currentWeightKg: Double?
+    /// The latest Health weight however old, with its date, for display.
+    private(set) var latestWeight: (kg: Double, date: Date)?
+    /// Whether Health has been asked for the weight yet; `.notFound` is "no sample seen", never "denied".
+    private(set) var weightLookup: WeightLookup = .notAsked
+    enum WeightLookup: Equatable { case notAsked, found, notFound }
     /// Known from the profile; lets G7 check the target BMI. Nil is unknown (no BMI check).
     var heightCm: Double?
     /// The user confirmed a 0.5-1.0%/week pace (G7 aggressive path). Reset whenever the weight inputs change.
@@ -350,11 +357,32 @@ final class PlanSetupModel {
         applyHistory(await FitnessHistoryReader.read(source: source, now: now, timeZoneIdentifier: timeZoneIdentifier))
     }
 
+    /// Reads the latest weight from Health without prompting. Safe to call whenever the builder opens: if access was
+    /// never requested, or was granted for other types only, it simply finds nothing. A user-typed target is untouched.
+    func loadWeight(from source: any HealthDataSource) async {
+        let before = currentWeightKg
+        if let sample = try? await source.queryLatestWeight(around: now) {
+            latestWeight = (sample.kg, sample.date)
+            let ageDays = (now.timeIntervalSince(sample.date) / 86_400).rounded(.down)
+            currentWeightKg = ageDays <= Double(TrainingConstants.HealthSync.weightLookbackDays) ? sample.kg : nil
+            weightLookup = .found
+        } else {
+            latestWeight = nil
+            currentWeightKg = nil
+            weightLookup = .notFound
+        }
+        // A changed current weight changes the G7 rate, so an earlier "confirm faster pace" no longer applies.
+        if currentWeightKg != before { weightInputsChanged() }
+    }
+
+    /// True when the latest weight is older than the window guardrail maths use.
+    var latestWeightIsStale: Bool { latestWeight != nil && currentWeightKg == nil }
+
     func requestHealth(from source: any HealthDataSource) async {
         let granted = await source.requestAuthorization()
         health = source.authorizationStatus == .unavailable || !granted ? .unavailable : .requested
         if health == .requested {
-            if let sample = try? await source.queryWeight(around: now) { currentWeightKg = sample.kg }
+            await loadWeight(from: source)
             await loadHistory(from: source)
         }
     }

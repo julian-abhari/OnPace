@@ -126,7 +126,7 @@ Shared enums:
 - No logging of health data or prompts in release builds; optional debug-only prompt inspector.
 - LLM payload contains no name, no raw samples; only aggregates (see `LLM_CONTRACT.md` §4).
 - All traffic over Tailscale's encrypted tunnel; prefer HTTPS to the tailnet name.
-- Data export is user-initiated, local JSON only.
+- Data export is user-initiated, local JSON only: a readable summary (profile, goals, plan, runs), not a full backup.
 
 ## 10. Testing strategy
 - **Unit (must-have):** `TemplateEngine` (every goal family produces valid plans), `PlanValidator` (property-style: random diffs never pass invalid), `FeasibilityChecker`, `PaceZones`, `MissDetector` (including consecutive logic), `RunMatcher`, `EnergyAggregator`, `ThinkingStripper`, schema decoding of LLM fixtures, `WorkoutKitMapper` (spec → structure assertions).

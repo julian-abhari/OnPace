@@ -74,9 +74,6 @@ final class MissDetectorTests: XCTestCase {
     func testMissDetector_sickInjuredDontCount() async {
         let planTimeZone = "America/Chicago"
         
-        // Clock reference: March 17, 2024
-        let clock = MockClock(referenceDate: utcTime("2024-03-17"))
-        
         let workoutID = UUID()
         let detectorMock = MockMissDetector()
         detectorMock.scriptMiss(workoutID: workoutID, reason: .sick)
@@ -129,15 +126,15 @@ final class MissDetectorTests: XCTestCase {
         let detector = MissDetector(clock: clock, planTimeZoneIdentifier: planTimeZone)
         
         // Test that 2 consecutive misses triggers adjustment
-        let r2 = await detector.shouldTriggerAdjustment(consecutiveCount: 2)
+        let r2 = detector.shouldTriggerAdjustment(consecutiveCount: 2)
         XCTAssertTrue(r2)
         
         // Test that 1 miss does not trigger
-        let r1 = await detector.shouldTriggerAdjustment(consecutiveCount: 1)
+        let r1 = detector.shouldTriggerAdjustment(consecutiveCount: 1)
         XCTAssertFalse(r1)
         
         // Test that 0 misses does not trigger
-        let r0 = await detector.shouldTriggerAdjustment(consecutiveCount: 0)
+        let r0 = detector.shouldTriggerAdjustment(consecutiveCount: 0)
         XCTAssertFalse(r0)
     }
     
@@ -169,7 +166,7 @@ final class MissDetectorTests: XCTestCase {
         
         XCTAssertEqual(count, 1)  // Only the most recent miss counts (completed run reset it)
         
-        let trigger = await detector.shouldTriggerAdjustment(consecutiveCount: count)
+        let trigger = detector.shouldTriggerAdjustment(consecutiveCount: count)
         XCTAssertFalse(trigger)  // Should NOT trigger "missed twice" proposal
     }
     
@@ -193,7 +190,7 @@ final class MissDetectorTests: XCTestCase {
         
         XCTAssertEqual(count, 2)  // Two consecutive busy misses
         
-        let trigger = await detector.shouldTriggerAdjustment(consecutiveCount: count)
+        let trigger = detector.shouldTriggerAdjustment(consecutiveCount: count)
         XCTAssertTrue(trigger)  // SHOULD trigger "missed twice" proposal
     }
     
@@ -327,7 +324,7 @@ final class MissDetectorTests: XCTestCase {
         
         let count = detector.countConsecutiveMisses(plannedWorkouts: plannedWorkouts, upToDate: utcTime("2024-03-17"))
         XCTAssertEqual(count, 2)
-        let trigger = await detector.shouldTriggerAdjustment(consecutiveCount: count)
+        let trigger = detector.shouldTriggerAdjustment(consecutiveCount: count)
         XCTAssertTrue(trigger)
     }
     
@@ -531,7 +528,7 @@ final class MissDetectorTests: XCTestCase {
 
 // MARK: - Mock MissDetector for testing
 
-final class MockMissDetector: MissDetecting {
+final class MockMissDetector: MissDetecting, @unchecked Sendable {
     private var scriptedResults: [UUID: MissReason] = [:]
     
     func scriptMiss(workoutID: UUID, reason: MissReason) {

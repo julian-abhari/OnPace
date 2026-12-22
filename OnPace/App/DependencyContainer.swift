@@ -157,6 +157,10 @@ protocol HealthDataSource: Sendable {
     func queryWeight(
         around date: Date
     ) async throws -> WeightSample?
+
+    /// The most recent body mass sample however old (for display with its date). Never used for guardrail maths
+    /// unless it is within `weightLookbackDays`.
+    func queryLatestWeight(around date: Date) async throws -> WeightSample?
     
     /// Query dietary energy by source with entry counts (for multi-source handling).
     func queryDietaryEnergyBySource(
@@ -182,6 +186,7 @@ protocol HealthDataSource: Sendable {
 }
 
 extension HealthDataSource {
+    func queryLatestWeight(around date: Date) async throws -> WeightSample? { try await queryWeight(around: date) }
     func refreshAuthorizationStatus() async {}
 }
 
@@ -303,7 +308,10 @@ final class MockHealthDataSource: HealthDataSource, @unchecked Sendable {
         return scriptedWorkoutChanges
     }
 
+    private(set) var bodyMassChangeAnchorsRequested: [Data?] = []
+
     func bodyMassChanges(since anchor: Data?) async throws -> HealthChanges<WeightSample> {
+        bodyMassChangeAnchorsRequested.append(anchor)
         if shouldThrowOnChanges { throw FakeError.scriptedFailure }
         return scriptedBodyMassChanges
     }
@@ -445,35 +453,35 @@ final class MockWatchExporter: WatchExporting, @unchecked Sendable {
     func requestSchedulingAuthorization() async -> WatchSchedulingAuthorization { recordAuthorizationRequest() }
     
     private func recordAuthorizationRequest() -> WatchSchedulingAuthorization {
-        lock.lock(); defer { lock.unlock() }
-        authorizationRequests += 1
-        return schedulingAuthorization
+        lock.withLock {
+            authorizationRequests += 1
+            return schedulingAuthorization
+        }
     }
     
     var scheduledWorkouts: [UUID: (spec: WorkoutSpec, day: CalendarDay)] {
-        lock.lock(); defer { lock.unlock() }
-        return _scheduled
+        lock.withLock { _scheduled }
     }
     
     func scheduleWorkout(_ spec: WorkoutSpec, workoutID: UUID, on day: CalendarDay) async -> WatchExportResult {
         if let override = resultOverride { return override }
-        lock.lock(); defer { lock.unlock() }
-        _scheduled[workoutID] = (spec, day)
+        lock.withLock { _scheduled[workoutID] = (spec, day) }
         return .scheduled(workoutPlanID: workoutID, droppedAlerts: [])
     }
     
     func removeScheduledWorkout(workoutID: UUID) async -> WatchRemoveResult {
-        lock.lock(); defer { lock.unlock() }
-        return _scheduled.removeValue(forKey: workoutID) == nil ? .notScheduled : .removed
+        lock.withLock { _scheduled.removeValue(forKey: workoutID) == nil ? .notScheduled : .removed }
     }
     
     func isScheduled(workoutID: UUID) async -> Bool? {
-        lock.lock(); defer { lock.unlock() }
-        return _scheduled[workoutID] != nil
+        lock.withLock { _scheduled[workoutID] != nil }
     }
     
     func reconcile(desired: [DesiredWatchWorkout]) async -> ReconciliationResult {
-        lock.lock(); defer { lock.unlock() }
+        lock.withLock { reconcileLocked(desired: desired) }
+    }
+
+    private func reconcileLocked(desired: [DesiredWatchWorkout]) -> ReconciliationResult {
         reconcileCalls.append(desired)
         var result = ReconciliationResult()
         switch schedulingAuthorization {
@@ -498,8 +506,7 @@ final class MockWatchExporter: WatchExporting, @unchecked Sendable {
     }
     
     func clear() {
-        lock.lock(); defer { lock.unlock() }
-        _scheduled.removeAll()
+        lock.withLock { _scheduled.removeAll() }
     }
 }
 

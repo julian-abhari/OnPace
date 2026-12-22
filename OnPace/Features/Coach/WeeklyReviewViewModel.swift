@@ -47,14 +47,16 @@ final class WeeklyReviewViewModel {
 
     // MARK: Load
 
-    /// Shows the stored review for this week if there is one, otherwise builds one (coach first when reachable).
+    /// Shows the stored review for this week when it was built from the same stats as now (a run logged, matched or
+    /// missed since changes them), otherwise builds a new one (coach first when reachable).
     func load() async {
         guard let weekContext = currentWeek() else { state = .noPlan; return }
         weekNumber = weekContext.week.index + 1
         stats = weekContext.stats
         hasProposals = ((try? context.fetch(FetchDescriptor<PlanAdjustment>())) ?? []).contains { $0.status == .proposed }
 
-        if let stored = storedReview(for: weekContext.week), let summary = stored.summary {
+        if let stored = storedReview(for: weekContext.week), let summary = stored.summary,
+           (try? JSONDecoder().decode(WeeklyStats.self, from: stored.statsJSON)) == weekContext.stats {
             content = WeeklyReviewBuilder.Content(
                 summary: summary, takeaways: stored.takeaways.filter { !$0.hasPrefix(Self.focusMarker) },
                 nextWeekFocus: Self.decodeFocus(stored) ?? "", needsAdjustment: weekContext.stats.consecutiveMisses >= 2)

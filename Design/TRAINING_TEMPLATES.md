@@ -21,7 +21,7 @@ All distances below are in kilometers (internal units); the UI converts.
 ## 2. Inputs (`PlanParameters`)
 - `goals` (primary + secondary), `raceDistance`, `raceDate`, `targetTime/Pace`
 - `baselineWeeklyKm` (last 4 weeks' average from Health, or user input; if she has been running less lately, use the **recent** average, not her peak)
-- `daysPerWeek` (2–6), `longRunWeekday`, `blockedWeekdays`
+- `daysPerWeek` (2–5 in v1; see ORCHESTRATION decision 2), `longRunWeekday`, `blockedWeekdays`
 - `experience`: `new | returning | regular | experienced`
 - `easyPaceSecPerKm`, optional reference effort (distance + time within 8 weeks), optional `maxHR`
 - `startDate`, `weeksAvailable = weeks(startDate → raceDate)`

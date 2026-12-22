@@ -2,7 +2,7 @@
 //  ShellData.swift
 //  OnPace
 //
-//  Small read helpers shared by the shell tab roots.
+//  Small plan read helpers (current plan, workout on a day, week containing a day).
 //
 
 import SwiftUI
@@ -28,11 +28,4 @@ extension TrainingPlan {
             return day.isBetween(start, start.dayOffset(6))
         }
     }
-}
-
-/// Shared environment lookups for shell roots.
-struct ShellContext {
-    let plan: TrainingPlan?
-    let units: UnitSystem
-    let today: CalendarDay?
 }

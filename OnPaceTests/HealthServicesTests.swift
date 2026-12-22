@@ -231,10 +231,6 @@ final class HealthServicesTests: XCTestCase {
     }
     
     func testEnergyAggregator_deficitCalculation() async {
-        let mockHealthDataSource = MockHealthDataSource()
-        let clock = SystemClock()
-        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock, planTimeZoneIdentifier: "America/Chicago")
-        
         // Script energy with known values
         let today = Date()
         let scriptedEnergy = DailyEnergy(

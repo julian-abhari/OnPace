@@ -126,13 +126,13 @@ final class StreamingTests: XCTestCase {
         )
         
         let messages = [ChatMessage(role: .user, content: "Say hello")]
-        var chunks: [String] = []
+        let chunks = ChunkBox()
         
         _ = try await client.chatStream(messages: messages, onChunk: { chunk in
             chunks.append(chunk)
         })
         
-        XCTAssertEqual(chunks, ["Hello", " ", "world"])
+        XCTAssertEqual(chunks.values, ["Hello", " ", "world"])
     }
     
     func test_streaming_handlesStreamWithOnlyDONE() async throws {
@@ -147,14 +147,14 @@ final class StreamingTests: XCTestCase {
         )
         
         let messages = [ChatMessage(role: .user, content: "Test")]
-        var chunks: [String] = []
+        let chunks = ChunkBox()
         
         let response = try await client.chatStream(messages: messages, onChunk: { chunk in
             chunks.append(chunk)
         })
         
         XCTAssertEqual(response.text, "")
-        XCTAssertTrue(chunks.isEmpty)
+        XCTAssertTrue(chunks.values.isEmpty)
     }
     
     func test_streaming_skipsMalformedCommentAndKeepAliveLines() async throws {
@@ -173,13 +173,13 @@ final class StreamingTests: XCTestCase {
         )
         
         let messages = [ChatMessage(role: .user, content: "Test")]
-        var chunks: [String] = []
+        let chunks = ChunkBox()
         
         let response = try await client.chatStream(messages: messages, onChunk: { chunk in
             chunks.append(chunk)
         })
         
-        XCTAssertEqual(chunks, ["Hello", " world"])
+        XCTAssertEqual(chunks.values, ["Hello", " world"])
         XCTAssertEqual(response.text, "Hello world")
     }
     
@@ -197,13 +197,13 @@ final class StreamingTests: XCTestCase {
         )
         
         let messages = [ChatMessage(role: .user, content: "Test")]
-        var chunks: [String] = []
+        let chunks = ChunkBox()
         
         let response = try await client.chatStream(messages: messages, onChunk: { chunk in
             chunks.append(chunk)
         })
         
-        XCTAssertEqual(chunks, ["Hello"])  // Only content chunks are yielded
+        XCTAssertEqual(chunks.values, ["Hello"])  // Only content chunks are yielded
         XCTAssertEqual(response.text, "Hello")
     }
     
@@ -220,11 +220,11 @@ final class StreamingTests: XCTestCase {
             cancelAfterLineCount: 1  // stream is cut after the first line
         )
         let client = OpenAICompatibleClient(config: config, apiKeyStorage: apiKeyStorage, transport: transport)
-        var chunks: [String] = []
+        let chunks = ChunkBox()
         
         let response = try await client.chatStream(messages: [ChatMessage(role: .user, content: "Test")], onChunk: { chunks.append($0) })
         
-        XCTAssertEqual(chunks, ["Hello "])
+        XCTAssertEqual(chunks.values, ["Hello "])
         XCTAssertEqual(response.text, "Hello", "final text is whitespace-trimmed by the thinking stripper")
         XCTAssertTrue(response.wasCancelled)
     }
@@ -411,13 +411,13 @@ final class StreamingTests: XCTestCase {
         )
         
         let messages = [ChatMessage(role: .user, content: "Test")]
-        var chunks: [String] = []
+        let chunks = ChunkBox()
         
         let response = try await client.chatStream(messages: messages, onChunk: { chunk in
             chunks.append(chunk)
         })
         
-        XCTAssertEqual(chunks.count, 3)
+        XCTAssertEqual(chunks.values.count, 3)
         XCTAssertTrue(response.text.contains("This is a very long piece of text that gets split"))
     }
     
@@ -436,13 +436,13 @@ final class StreamingTests: XCTestCase {
         )
         
         let messages = [ChatMessage(role: .user, content: "Test")]
-        var chunks: [String] = []
+        let chunks = ChunkBox()
         
-        let response = try await client.chatStream(messages: messages, onChunk: { chunk in
+        _ = try await client.chatStream(messages: messages, onChunk: { chunk in
             chunks.append(chunk)
         })
         
-        XCTAssertEqual(chunks, ["Hello", " world"])  // Empty delta skipped
+        XCTAssertEqual(chunks.values, ["Hello", " world"])  // Empty delta skipped
     }
     
     func test_streaming_whenStreamChatDisabled_fallsBackToNonStream() async throws {
@@ -475,7 +475,7 @@ final class StreamingTests: XCTestCase {
 final class ChunkBox: @unchecked Sendable {
     private let lock = NSLock()
     private var items: [String] = []
-    func append(_ s: String) { lock.lock(); items.append(s); lock.unlock() }
+    func append(_ s: String) { lock.withLock { items.append(s) } }
     var values: [String] { lock.lock(); defer { lock.unlock() }; return items }
 }
 
@@ -493,32 +493,30 @@ final class GatedSleeper: Sleeper, @unchecked Sendable {
         let id: Int = { lock.lock(); defer { lock.unlock() }; nextID += 1; requested.append(seconds); return nextID }()
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-                lock.lock()
-                if Task.isCancelled {
-                    cancelled.append(seconds)
-                    lock.unlock()
-                    cont.resume(throwing: CancellationError())
-                } else {
+                let wasCancelled: Bool = lock.withLock {
+                    if Task.isCancelled {
+                        cancelled.append(seconds)
+                        return true
+                    }
                     pending.append((id, seconds, cont))
-                    lock.unlock()
+                    return false
                 }
+                if wasCancelled { cont.resume(throwing: CancellationError()) }
             }
         } onCancel: {
-            lock.lock()
-            if let i = pending.firstIndex(where: { $0.id == id }) {
+            let item: (id: Int, seconds: TimeInterval, cont: CheckedContinuation<Void, Error>)? = lock.withLock {
+                guard let i = pending.firstIndex(where: { $0.id == id }) else { return nil }
                 let item = pending.remove(at: i)
                 cancelled.append(item.seconds)
-                lock.unlock()
-                item.cont.resume(throwing: CancellationError())
-            } else {
-                lock.unlock()
+                return item
             }
+            item?.cont.resume(throwing: CancellationError())
         }
     }
     
     func waitForPendingSleep(seconds: TimeInterval, file: StaticString = #filePath, line: UInt = #line) async {
         for _ in 0..<2000 {
-            lock.lock(); let found = pending.contains { $0.seconds == seconds }; lock.unlock()
+            let found = lock.withLock { pending.contains { $0.seconds == seconds } }
             if found { return }
             try? await Task.sleep(nanoseconds: 1_000_000)
         }
@@ -526,10 +524,11 @@ final class GatedSleeper: Sleeper, @unchecked Sendable {
     }
     
     func releaseAll(seconds: TimeInterval) {
-        lock.lock()
-        let items = pending.filter { $0.seconds == seconds }
-        pending.removeAll { $0.seconds == seconds }
-        lock.unlock()
+        let items = lock.withLock {
+            let items = pending.filter { $0.seconds == seconds }
+            pending.removeAll { $0.seconds == seconds }
+            return items
+        }
         items.forEach { $0.cont.resume() }
     }
 }
@@ -551,13 +550,13 @@ final class ControlledStreamTransport: LLMAuthenticatedTransport, @unchecked Sen
     
     func waitUntilStarted(file: StaticString = #filePath, line: UInt = #line) async {
         for _ in 0..<2000 {
-            lock.lock(); let started = continuation != nil; lock.unlock()
+            let started = lock.withLock { continuation != nil }
             if started { return }
             try? await Task.sleep(nanoseconds: 1_000_000)
         }
         XCTFail("Stream never started", file: file, line: line)
     }
     
-    func send(_ line: String) { lock.lock(); let c = continuation; lock.unlock(); c?.yield(line) }
-    func finish() { lock.lock(); let c = continuation; lock.unlock(); c?.finish() }
+    func send(_ line: String) { lock.withLock { continuation }?.yield(line) }
+    func finish() { lock.withLock { continuation }?.finish() }
 }
