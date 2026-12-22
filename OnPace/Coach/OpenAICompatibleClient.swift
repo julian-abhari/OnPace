@@ -364,7 +364,7 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
     }
     
     private func buildMinimalTestPrompt() -> [ChatMessage]? {
-        guard let baseURL = config.baseURL else { return nil }
+        guard config.baseURL != nil else { return nil }
         
         return [
             ChatMessage(role: .system, content: "You are a helpful assistant."),
@@ -488,17 +488,17 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
     private func getSchemaDictForTask(_ taskName: String) -> [String: Any]? {
         switch taskName {
         case "adjustment_proposal":
-            return CoachSchemas.adjustmentProposalSchema as? [String: Any]
+            return CoachSchemas.adjustmentProposalSchema
         case "generated_workout":
-            return CoachSchemas.generatedWorkoutSchema as? [String: Any]
+            return CoachSchemas.generatedWorkoutSchema
         case "weekly_review":
-            return CoachSchemas.weeklyReviewSchema as? [String: Any]
+            return CoachSchemas.weeklyReviewSchema
         case "today_recommendation":
-            return CoachSchemas.todayRecSchema as? [String: Any]
+            return CoachSchemas.todayRecSchema
         case "plan_personalization":
-            return CoachSchemas.planTweaksSchema as? [String: Any]
+            return CoachSchemas.planTweaksSchema
         case "run_comment":
-            return CoachSchemas.runCommentSchema as? [String: Any]
+            return CoachSchemas.runCommentSchema
         default:
             return nil
         }
@@ -610,16 +610,16 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
         let sleeper = self.sleeper
         return AsyncThrowingStream(String.self) { continuation in
             let watchdog = StreamWatchdog()
-            var pump: Task<Void, Never>?
+            let pump = CancellableTaskBox()
             let expire: @Sendable (Error) -> Void = { error in
                 continuation.finish(throwing: error)
                 watchdog.stop()
-                pump?.cancel()
+                pump.cancel()
             }
             watchdog.arm(seconds: firstTokenLimit, sleeper: sleeper) {
                 expire(LLMError.timeout("First token timeout exceeded"))
             }
-            pump = Task {
+            pump.set(Task {
                 do {
                     for try await line in source {
                         watchdog.arm(seconds: idleLimit, sleeper: sleeper) {
@@ -633,10 +633,10 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
                     watchdog.stop()
                     continuation.finish(throwing: error)
                 }
-            }
+            })
             continuation.onTermination = { _ in
                 watchdog.stop()
-                pump?.cancel()
+                pump.cancel()
             }
         }
     }
@@ -1008,5 +1008,29 @@ enum LLMError: Error, Sendable {
         case .idleTimeout:
             "No response from server for too long"
         }
+    }
+}
+
+/// Holds the stream pump so the watchdog and termination handlers can cancel it from any thread.
+/// A cancel that arrives before the task is stored still cancels it.
+private final class CancellableTaskBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var task: Task<Void, Never>?
+    private var cancelled = false
+
+    func set(_ newTask: Task<Void, Never>) {
+        let cancelNow = lock.withLock { () -> Bool in
+            task = newTask
+            return cancelled
+        }
+        if cancelNow { newTask.cancel() }
+    }
+
+    func cancel() {
+        let current = lock.withLock { () -> Task<Void, Never>? in
+            cancelled = true
+            return task
+        }
+        current?.cancel()
     }
 }

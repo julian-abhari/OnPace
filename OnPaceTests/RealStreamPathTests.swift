@@ -55,7 +55,7 @@ final class BackoffRecordingSleeper: Sleeper, @unchecked Sendable {
     var recordedDelays: [TimeInterval] { lock.lock(); defer { lock.unlock() }; return _delays }
     func sleep(seconds: TimeInterval) async throws {
         if seconds <= 5 {
-            lock.lock(); _delays.append(seconds); lock.unlock()
+            lock.withLock { _delays.append(seconds) }
             return
         }
         try await Task.sleep(nanoseconds: 3_600_000_000_000)
