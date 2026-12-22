@@ -209,7 +209,10 @@ struct AdjustmentEngine {
             result.proposals.removeAll { $0.kind == .stepBackWeek }
         }
 
-        if result.proposals.isEmpty && advice.isEmpty { advice.append(.onTrack) }
+        // "On track" only when nothing was even considered; a rejected candidate or two misses is "no safe change found".
+        if result.proposals.isEmpty && advice.isEmpty && result.rejectedCount == 0 && misses < TrainingConstants.Adjust.missedTwiceThreshold {
+            advice.append(.onTrack)
+        }
         result.advice = advice
         return result
     }

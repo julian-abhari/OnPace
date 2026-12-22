@@ -196,3 +196,12 @@ extension Strings {
         static let noProposal = "Your plan looks right. Keep going."
     }
 }
+
+extension Strings.Common {
+    static let selected = "Selected"
+    static let notSelected = "Not selected"
+}
+
+extension Strings.Common {
+    static func step(_ n: Int) -> String { "Step \(n)" }
+}

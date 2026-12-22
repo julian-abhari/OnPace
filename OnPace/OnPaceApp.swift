@@ -32,6 +32,11 @@ struct OnPaceApp: App {
         let router = AppRouter()
         if launch.skipOnboarding { router.deferOnboarding() }
         if let tab = launch.tab { router.selectedTab = tab }
+        #if DEBUG
+        if launch.scenario != nil, let sheet = launch.sheet {
+            MainActor.assumeIsolated { UILaunchSheets.present(sheet, router: router, container: container) }
+        }
+        #endif
         _router = State(initialValue: router)
     }
 

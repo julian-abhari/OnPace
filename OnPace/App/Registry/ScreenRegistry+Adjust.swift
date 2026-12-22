@@ -3,15 +3,15 @@
 //  OnPace
 //
 //  GROUP B owns this file: Plan Adjust sheet, Missed Run sheet, Watch export sheet.
-//  Replace the body of a function with your screen. Keep the signature.
+//  Entry points are router sheet routes: `router.present(.planAdjust)`, `.missedRun(workoutID:)`, `.watchExport(workoutID:)`.
 //
 
 import SwiftUI
 
 extension ScreenRegistry {
-    @ViewBuilder static func planAdjust() -> some View { ScreenPlaceholder(title: Strings.Adjustment.title) }
+    @ViewBuilder static func planAdjust() -> some View { PlanAdjustView() }
 
-    @ViewBuilder static func missedRun(workoutID: UUID) -> some View { ScreenPlaceholder(title: Strings.Miss.title) }
+    @ViewBuilder static func missedRun(workoutID: UUID) -> some View { MissedRunView(workoutID: workoutID) }
 
-    @ViewBuilder static func watchExport(workoutID: UUID) -> some View { ScreenPlaceholder(title: Strings.Workout.sendToWatch) }
+    @ViewBuilder static func watchExport(workoutID: UUID) -> some View { WatchExportView(workoutID: workoutID) }
 }

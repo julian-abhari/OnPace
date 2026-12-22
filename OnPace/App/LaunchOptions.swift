@@ -7,6 +7,7 @@
 //    -ui-coach connected|offline|notset|unknown   coach status (with -ui-scenario)
 //    -ui-skip-onboarding         start past the onboarding gate
 //    -ui-tab today|plan|coach|progress|settings
+//    -ui-sheet planAdjust|missedRun|missedTwice|watchExport|watchSheet   open a sheet on launch (with -ui-scenario sample)
 //
 
 import Foundation
@@ -16,6 +17,7 @@ struct LaunchOptions {
     var coach: CoachConnectionStatus = .notConfigured
     var skipOnboarding = false
     var tab: AppRouter.Tab?
+    var sheet: String?
 
     static var current: LaunchOptions {
         #if DEBUG
@@ -44,6 +46,7 @@ struct LaunchOptions {
         }
         options.skipOnboarding = arguments.contains("-ui-skip-onboarding")
         options.tab = value(after: "-ui-tab").flatMap { name in AppRouter.Tab.allCases.first { String(describing: $0) == name } }
+        options.sheet = value(after: "-ui-sheet")
         return options
     }
 }
