@@ -40,6 +40,10 @@ extension Strings {
         static let targetTimeInvalid = "Use a time like 1:55:00 or 25:30."
         static func targetWeight(unit: String) -> String { "Target weight (\(unit))" }
         static func currentWeightFromHealth(_ value: String, unit: String) -> String { "Latest from Health: \(value) \(unit)" }
+        static func latestWeightWithDate(_ value: String, unit: String, date: String) -> String { "Latest from Health: \(value) \(unit), logged \(date)" }
+        static let weightTooOld = "That weight is more than 30 days old, so your plan doesn't use it. Log a new weight in Health to include it."
+        static let weightNotFound = "We can't see a weight in Apple Health. To check, open Health, tap your profile picture, then Apps, Next Mile, and look at Weight."
+        static let connectHealth = "Connect Apple Health"
         static let targetDate = "Target date"
         static let weightPaceNote = "Weight goals stay gentle. Your plan keeps the same training load, and we never set calorie targets."
 

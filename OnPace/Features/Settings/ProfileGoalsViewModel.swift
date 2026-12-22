@@ -124,10 +124,29 @@ final class ProfileGoalsViewModel {
 
     // MARK: Weight guardrails (G7, same rules as onboarding; ORCHESTRATION decision 3)
 
-    /// The weight the goal is measured from: the latest logged body mass, else the weight the goal started at.
+    /// The latest logged body mass however old, for display with its date (nil: nothing synced from Health yet).
+    var latestWeight: (kg: Double, date: Date)? {
+        ((try? context.fetch(FetchDescriptor<BodyMassSample>(sortBy: [SortDescriptor(\.date, order: .reverse)]))) ?? []).first
+            .map { ($0.kg, $0.date) }
+    }
+
+    /// "176.0 lb, logged Dec 20, 2026", or nil with no weight.
+    var currentWeightText: String? {
+        guard let latest = latestWeight else { return nil }
+        let value = units == .imperial ? Weight(kg: latest.kg).pounds : latest.kg
+        let zone = ((try? context.fetch(FetchDescriptor<TrainingPlan>()))?.current)?.timeZoneIdentifier ?? TimeZone.current.identifier
+        return Strings.SettingsUI.currentWeightValue(String(format: "%.1f", value), unit: units == .imperial ? Strings.Units.pounds : Strings.Units.kilograms,
+                                                     date: Formatting.dayWithYear(latest.date, timeZoneIdentifier: zone))
+    }
+
+    /// The weight the goal is measured from: the latest logged body mass if it is recent enough for guardrail maths
+    /// (`weightLookbackDays`), else the weight the goal started at.
     private var currentWeightKg: Double? {
-        let latest = ((try? context.fetch(FetchDescriptor<BodyMassSample>(sortBy: [SortDescriptor(\.date, order: .reverse)]))) ?? []).first
-        return latest?.kg ?? weightGoal?.startWeightKg
+        if let latest = latestWeight,
+           clock.now.timeIntervalSince(latest.date) <= Double(TrainingConstants.HealthSync.weightLookbackDays) * 86_400 {
+            return latest.kg
+        }
+        return weightGoal?.startWeightKg
     }
 
     /// Guardrail text for an edited weight target; nil when the target is unchanged, fine, or cannot be checked

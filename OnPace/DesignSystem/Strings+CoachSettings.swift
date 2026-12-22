@@ -266,6 +266,9 @@ extension Strings {
         static let errLongRunBlocked = "Your long run day can't also be a day you can't run."
         static let errTooManyDays = "That's more run days than you have free. Lower the count or free up a day."
         static let errWeight = "Enter a weight between 30 and 300 kg (66 to 660 lb)."
+        static let currentWeight = "Current weight"
+        static func currentWeightValue(_ value: String, unit: String, date: String) -> String { "\(value) \(unit), logged \(date)" }
+        static let currentWeightNone = "No weight yet. Weight comes from Apple Health. To check, open Health, tap your profile picture, then Apps, Next Mile, and look at Weight."
         static let errWeightTooFast = "That is faster than we can plan for. Pick a smaller change, or a later date in the plan builder."
         static let errWeightFasterThanUsual = "That is faster than the usual pace of up to 0.5% of your body weight a week. Pick a smaller change, or set it up in the plan builder, where you can confirm a faster pace."
         static let errWeightTargetTooLow = "That target is below a healthy range. Pick a higher target."

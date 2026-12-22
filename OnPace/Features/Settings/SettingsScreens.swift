@@ -370,6 +370,9 @@ private struct ProfileGoalsContent: View {
                 ValueRow(title: goal.title, value: goal.detail ?? (goal.isPrimary ? Strings.SettingsUI.primaryGoal : ""),
                          symbol: goal.isPrimary ? "star.fill" : "circle", detail: goal.isPrimary && goal.detail != nil ? Strings.SettingsUI.primaryGoal : nil)
             }
+            SettingsDivider()
+            ValueRow(title: Strings.SettingsUI.currentWeight, value: model.currentWeightText ?? "", symbol: "scalemass",
+                     detail: model.currentWeightText == nil ? Strings.SettingsUI.currentWeightNone : nil)
             if model.hasWeightGoal {
                 SettingsDivider()
                 FieldRow(title: "\(Strings.SettingsUI.targetWeight) (\(model.units == .imperial ? Strings.Units.pounds : Strings.Units.kilograms))", error: model.targetWeightError) {
