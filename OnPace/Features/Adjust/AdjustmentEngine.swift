@@ -29,6 +29,13 @@ extension PlanSnapshot {
     }
 
     func allWorkouts() -> [WorkoutSnapshot] { weeks.flatMap(\.workouts) }
+
+    /// The plan as it will be once `ids` are gone (e.g. a missed run that is being moved: it must not count twice).
+    func removing(_ ids: Set<UUID>) -> PlanSnapshot {
+        guard !ids.isEmpty else { return self }
+        let trimmed = weeks.map { WeekSnapshot(index: $0.index, phase: $0.phase, startDay: $0.startDay, workouts: $0.workouts.filter { !ids.contains($0.id) }) }
+        return PlanSnapshot(id: id, timeZoneIdentifier: timeZoneIdentifier, raceDistance: raceDistance, weeks: trimmed)
+    }
 }
 
 // MARK: - Diff rows

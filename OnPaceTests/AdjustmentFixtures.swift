@@ -62,3 +62,30 @@ enum AdjustmentFixtures {
             phase: phase, weeksToRace: nil)
     }
 }
+
+import SwiftData
+
+extension AdjustmentFixtures {
+    /// Real SwiftData plan from a layout (specs are plain easy runs of each distance).
+    @MainActor
+    static func materialize(_ layout: Layout, in context: ModelContext, misses: [UUID: MissReason] = [:]) -> TrainingPlan {
+        var weeks: [PlanWeek] = []
+        for week in layout.plan.weeks {
+            let workouts = week.workouts.map { w -> PlannedWorkout in
+                let spec = w.type == .tempo ? WorkoutSpec.tempoRun(tempoMinutes: 20, thresholdPaceSecPerKm: 300)
+                                            : WorkoutSpec.easyRun(distanceKm: w.targetDistanceMeters / 1000)
+                return PlannedWorkout(id: w.id, date: w.date.date, originalDate: w.date.date, type: w.type, title: w.title,
+                                      specJSON: WorkoutSpecAdjuster.encode(spec), targetDistanceMeters: w.targetDistanceMeters,
+                                      targetDurationSeconds: w.targetDistanceMeters / 1000 * 390, effortHint: "x",
+                                      status: w.status, missReason: misses[w.id], planVersionCreated: 1)
+            }
+            weeks.append(PlanWeek(index: week.index, startDate: week.startDay.date, phase: week.phase,
+                                  targetDistanceMeters: week.totalDistanceMeters, workouts: workouts))
+        }
+        let plan = TrainingPlan(name: "Test", templateID: "t", startDate: monday.date, endDate: monday.dayOffset(layout.plan.weeks.count * 7 - 1).date,
+                                primaryGoalID: UUID(), version: 1, timeZoneIdentifier: tz, weeks: weeks)
+        context.insert(plan)
+        try? context.save()
+        return plan
+    }
+}

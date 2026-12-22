@@ -62,11 +62,13 @@ final class AdjustmentApplier {
     /// Persists a validated draft as a `.proposed` adjustment so it survives the sheet closing (Today banner,
     /// weekly review). Older unseen rule-based proposals for the same plan are replaced.
     @discardableResult
-    func record(_ draft: AdjustmentDraft, source: AdjustmentSource = .rules) throws -> PlanAdjustment {
+    func record(_ draft: AdjustmentDraft, source: AdjustmentSource = .rules, replacingPending: Bool = true) throws -> PlanAdjustment {
         let ops = try JSONEncoder().encode(draft.operations)
         let existing = try context.fetch(FetchDescriptor<PlanAdjustment>()).filter { $0.status == .proposed && $0.source == .rules }
-        if let same = existing.first(where: { $0.operationsJSON == ops }) { return same }
-        existing.forEach { context.delete($0) }
+        if replacingPending {
+            if let same = existing.first(where: { $0.operationsJSON == ops }) { return same }
+            existing.forEach { context.delete($0) }
+        }
         let record = PlanAdjustment(
             createdAt: clock.now, trigger: draft.trigger, source: source, headline: draft.headline, rationale: draft.rationale,
             signalsJSON: (try? JSONEncoder().encode(draft.signals)) ?? Data(), operationsJSON: ops)
@@ -81,7 +83,7 @@ final class AdjustmentApplier {
     /// - Parameter extra: runs inside the same save, after the operations, for Missed Run bookkeeping.
     @discardableResult
     func apply(_ adjustment: PlanAdjustment, to plan: TrainingPlan, selecting: Set<Int>? = nil,
-               validation: PlanValidationContext? = nil,
+               validation: PlanValidationContext? = nil, excludingFromValidation: Set<UUID> = [],
                extra: ((TrainingPlan, inout AdjustmentUndoLog) -> Void)? = nil) async throws -> AdjustmentApplyOutcome {
         guard adjustment.status == .proposed else { throw AdjustmentApplyError.notProposed }
         guard let allOps = try? JSONDecoder().decode([PlanOperation].self, from: adjustment.operationsJSON) else {
@@ -95,7 +97,7 @@ final class AdjustmentApplier {
 
         let today = clock.calendarDayComponents(from: clock.now, in: plan.timeZoneIdentifier)
         let ctx = validation ?? PlanValidationContext(today: today)
-        let violations = gate.newViolations(ops, plan: PlanSnapshot(plan: plan), context: ctx)
+        let violations = gate.newViolations(ops, plan: PlanSnapshot(plan: plan).removing(excludingFromValidation), context: ctx)
         guard violations.isEmpty else {
             if selecting == nil || indexes.count == allOps.count {
                 adjustment.status = .invalid   // hard rule 1: never shown again
