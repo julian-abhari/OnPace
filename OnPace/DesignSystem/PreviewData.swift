@@ -126,6 +126,7 @@ enum PreviewData {
         context.insert(CoachMessage(threadID: thread.id, role: .assistant,
                                     text: "Solid start. You're on track. Keep today easy and we'll decide on Wednesday.",
                                     createdAt: today.date))
+        populateProgressHistory(context)   // Features/Progress/PreviewData+Progress.swift
         do { try context.save() } catch { assertionFailure("PreviewData save failed: \(error)") }
     }
 
