@@ -70,6 +70,30 @@ final class PlanAdjustCoachTests: XCTestCase {
         XCTAssertEqual(friday().targetDistanceMeters, 4_300, accuracy: 0.01, "5,000 m x 0.85 = 4,250, rounded to the plan's 100 m steps")
     }
 
+    /// Weeks are 1-based for the model (W3-D1 is in week 3): afterWeek 3 means after the week shown as W3 (index 2).
+    func test_stepBack_afterWeek3_insertsAfterTheWeekShownAsW3() async throws {
+        let step = #"{"op":"insertStepBackWeek","afterWeek":3,"volumeFactor":0.75}"#
+        let model = makeModel(ScriptedLLMClient(raw: [reply(step, headline: "Step back")]))
+        await model.askCoach()
+        XCTAssertEqual(model.proposal?.source, .coach, "the real gate accepts it")
+        let w3Start = CalendarDay(date: plan.weeks.first { $0.index == 2 }!.startDate, timeZoneIdentifier: F.tz)
+        await model.apply()
+        let weeks = plan.weeks.sorted { $0.index < $1.index }
+        XCTAssertEqual(weeks.count, 9)
+        XCTAssertEqual(weeks[3].phase, .recovery, "the new week follows W3 (index 2)")
+        XCTAssertEqual(CalendarDay(date: weeks[3].startDate, timeZoneIdentifier: F.tz), w3Start.dayOffset(7))
+        XCTAssertNotEqual(weeks[2].phase, .recovery)
+    }
+
+    func test_stepBack_unknownOrZeroWeek_isNeverShown() async throws {
+        for bad in [0, 9, 99] {
+            let step = #"{"op":"insertStepBackWeek","afterWeek":\#(bad),"volumeFactor":0.75}"#
+            let model = makeModel(ScriptedLLMClient(raw: [reply(step), reply(step)]))
+            await model.askCoach()
+            XCTAssertNotEqual(model.proposal?.source, .coach, "afterWeek \(bad)")
+        }
+    }
+
     func test_askCoach_invalidProposal_isNeverShown_afterOneRepair() async throws {
         let client = ScriptedLLMClient(raw: [reply(tooBig), reply(tooBig)])
         let model = makeModel(client)

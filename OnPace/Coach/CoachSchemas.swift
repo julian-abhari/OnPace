@@ -28,7 +28,8 @@ enum CoachSchemas {
                 "toType": ["type": "string", "enum": runTypes],
                 "newDistanceM": ["type": "number"],
                 "factor": ["type": "number"],
-                "afterWeek": ["type": "integer"],
+                "afterWeek": ["type": "integer", "minimum": 1,
+                              "description": "1-based week number, the same numbering as the W3-D2 refs: afterWeek 3 inserts after W3"],
                 "volumeFactor": ["type": "number"],
                 "from": ["type": "string"],
                 "until": ["type": ["string", "null"]]
@@ -528,11 +529,12 @@ enum PlanOperationMapper {
             return .success(.scaleDistance(workoutID: id, factor: factor))
             
         case .insertStepBackWeek:
-            guard let week = dto.afterWeek, week >= 0 else { return .invalidField("insertStepBackWeek requires afterWeek >= 0") }
+            // The model sees weeks 1-based (W3-D2, "week": 3); the domain operation is the 0-based `PlanWeek.index`.
+            guard let week = dto.afterWeek, week >= 1 else { return .invalidField("insertStepBackWeek requires afterWeek >= 1 (weeks are numbered from 1, like W3)") }
             guard let factor = dto.volumeFactor, factor > 0, factor < 1 else {
                 return .invalidField("insertStepBackWeek requires 0 < volumeFactor < 1")
             }
-            return .success(.insertStepBackWeek(afterWeekIndex: week, volumeFactor: factor))
+            return .success(.insertStepBackWeek(afterWeekIndex: week - 1, volumeFactor: factor))
             
         case .pausePlan:
             guard let fromString = dto.from else { return .invalidField("pausePlan requires from") }

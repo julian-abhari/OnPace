@@ -32,5 +32,5 @@ Test commands (scripts live in the session scratchpad; re-create if gone):
 
 ## How to verify
 - Run touched test classes; whole OnPaceTests once at the end.
-- Spec ambiguity to report (not changed): `insertStepBackWeek.afterWeek` is passed through as a 0-based week index, but the snapshot shows weeks 1-based (`W3` = index 2), so a model saying "after week 6" means index 5. Product/spec call.
+- afterWeek is 1-based for the model and converted to the 0-based index in PlanOperationMapper (fixed).
 - Test scripts: b3-bt.sh (build-for-testing), b3-t.sh Class... (retries on simulator Busy) in the session scratchpad.
