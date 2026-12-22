@@ -18,6 +18,8 @@ struct LaunchOptions {
     var tab: AppRouter.Tab?
     /// -ui-route coachConnection|healthAndWatch|profileAndGoals|weeklyReview: opens that pushed screen (screenshots).
     var route: Route?
+    /// -ui-chat "text" (or a chip name: workoutToday): sends it in the Coach chat at launch (screenshots).
+    var chatPrompt: String?
 
     static var current: LaunchOptions {
         #if DEBUG
@@ -46,6 +48,7 @@ struct LaunchOptions {
         }
         options.skipOnboarding = arguments.contains("-ui-skip-onboarding")
         options.tab = value(after: "-ui-tab").flatMap { name in AppRouter.Tab.allCases.first { String(describing: $0) == name } }
+        options.chatPrompt = value(after: "-ui-chat")
         switch value(after: "-ui-route") {
         case "coachConnection": options.route = .coachConnection
         case "healthAndWatch": options.route = .healthAndWatch

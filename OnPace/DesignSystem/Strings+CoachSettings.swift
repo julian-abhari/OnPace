@@ -14,9 +14,14 @@ extension Strings {
     enum CoachUI {
         static let composerPlaceholder = "Ask your coach"
         static let composerOfflinePlaceholder = "Coach is offline"
+        static let composerNotSetUpPlaceholder = "Set up your coach to chat"
+        static let checkAgain = "Check again"
+        static let coachLabel = "Coach"
+        static let youLabel = "You"
         static let sendLabel = "Send message"
         static let stopLabel = "Stop generating"
         static let newChat = "New chat"
+        static let structuredHidden = "Your coach sent a structured answer instead of a reply. Try asking again in plain words."
         static let copy = "Copy"
         static let copied = "Copied"
         static let useThisWorkout = "Use this workout"
@@ -51,6 +56,10 @@ extension Strings {
         static let promptBuildPlan = "Help me think through my training plan."
 
         // Rule-based replies when the coach is off
+        static let workoutFallbackIntro = "Your coach isn't available, so here's a simple workout from your plan templates."
+        static let workoutInvalidIntro = "Your coach's idea didn't pass the safety checks, so here's a template workout instead."
+        static let explainNothingToday = "There's no run planned for today. Rest is part of the plan."
+        static let templateRationale = "A comfortable run you could chat through. Easy days build the base for the hard ones."
         static let ruleWorkoutToday = "Here's a simple option that fits most days."
         static let ruleBuildPlanHint = "Plan building works without a coach. Open the Plan tab to start."
 

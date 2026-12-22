@@ -199,9 +199,7 @@ extension PreviewData {
     static func dependencies(coach: CoachConnectionStatus = .notConfigured) -> DependencyContainer {
         let deps = DependencyContainer.mock()
         deps.clock = MockClock(referenceDate: today.date.addingTimeInterval(9 * 3600))
-        let llm = MockLLMClient()
-        llm.connectionStatus = coach
-        deps.llmClient = llm
+        deps.llmClient = DemoCoachClient(status: coach)
         return deps
     }
 }

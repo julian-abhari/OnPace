@@ -15,6 +15,12 @@ import Observation
 struct GeneratedWorkoutDraft: Hashable {
     let id = UUID()
     let spec: WorkoutSpec
+    /// Where the workout came from; the preview labels it ("From your coach" / "From your plan templates").
+    var source: Source = .template
+    var rationale: String?
+    var effortHint: String?
+
+    enum Source: Hashable { case coach, template }
     static func == (l: Self, r: Self) -> Bool { l.id == r.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }

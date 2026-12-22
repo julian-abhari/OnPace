@@ -10,7 +10,7 @@ import SwiftUI
 
 extension ScreenRegistry {
     /// Coach tab root (shell default: chip + works-without-coach empty state).
-    @ViewBuilder static func coachRoot() -> some View { CoachShellRoot() }
+    @ViewBuilder static func coachRoot() -> some View { CoachChatScreen() }
 
     /// Settings tab root (shell default: list of rows that push the routes below).
     @ViewBuilder static func settingsRoot() -> some View { SettingsRootScreen() }
