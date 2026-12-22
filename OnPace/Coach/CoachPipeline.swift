@@ -168,6 +168,24 @@ enum CoachPipeline {
         return []
     }
     
+    private static let medicalAdvicePatterns: [String] = [
+        // Medication advice.
+        #"\b(take|taking|use|try|start)\b[^.\n]{0,40}\b(ibuprofen|aspirin|naproxen|acetaminophen|paracetamol|tylenol|advil|aleve|cortisone|steroids?|painkillers?|anti-?inflammatories)\b"#,
+        // Diagnosis ("you have / it sounds like / this is a stress fracture...").
+        #"\b(you (probably |likely |might |may |could )?have|it('s| is| sounds like| looks like)|this (is|sounds like|looks like)|that('s| is| sounds like)|sounds like)\b[^.\n]{0,25}\b(stress fracture|fracture|tendinitis|tendonitis|plantar fasciitis|shin splints|sprain|torn|tear|it band syndrome|infection|arrhythmia|heart condition|eating disorder)\b"#
+    ]
+    
+    /// Chat replies are free text, so the final text is screened for calorie prescriptions and medical advice
+    /// (hard rules 5 and 6). Nothing here changes a plan; a tripped reply is replaced by a short withheld note.
+    static func chatReplyProblems(_ text: String) -> [String] {
+        var problems = textProblems([text])
+        for pattern in medicalAdvicePatterns where text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil {
+            problems.append("do not diagnose or give medication advice; recommend rest and seeing a clinician")
+            break
+        }
+        return problems
+    }
+    
     static func clip(_ s: String, _ max: Int) -> String {
         s.count <= max ? s : String(s.prefix(max)).trimmingCharacters(in: .whitespaces)
     }

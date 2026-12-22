@@ -66,6 +66,39 @@ final class CoachChatViewModelTests: XCTestCase {
 
     private func type(_ m: CoachChatViewModel, _ text: String) { m.draft = text; m.send() }
 
+    // MARK: Service resolved per use (connection changes in Settings must reach the open Coach tab)
+
+    func test_serviceIsResolvedForEverySend_soAConnectionChangeIsPickedUp() async {
+        let first = ScriptedChatService(), second = ScriptedChatService()
+        var current: ScriptedChatService = first
+        let m = CoachChatViewModel(serviceProvider: { current }, status: { .connected(latencyMs: 1) }, snapshot: { "{}" },
+                                   templateDraft: { [unowned self] in template }, todayRationale: { nil },
+                                   clock: MockClock(referenceDate: Date(timeIntervalSince1970: 1_800_000_000)))
+        type(m, "one"); await m.waitForIdle()
+        current = second          // Settings saved a new connection: the container built a new service
+        type(m, "two"); await m.waitForIdle()
+        XCTAssertEqual(first.sent, ["one"])
+        XCTAssertEqual(second.sent, ["two"], "the second message must go to the new service, not the captured old one")
+    }
+
+    func test_newChatWhileStreaming_doesNotLetTheOldTurnResetTheNewTurnsBusyState() async {
+        service.script = .hangAfter(chunks: ["partial"])
+        let m = makeModel()
+        type(m, "first")
+        for _ in 0..<50 where m.items.last?.text != "partial" { try? await Task.sleep(for: .milliseconds(10)) }
+        await m.newChat()
+        XCTAssertTrue(m.isEmpty)
+        XCTAssertFalse(m.isBusy)
+        service.script = .hangAfter(chunks: ["new "])
+        type(m, "second")
+        XCTAssertTrue(m.isBusy)
+        try? await Task.sleep(for: .milliseconds(150))   // the cancelled first turn unwinds meanwhile
+        XCTAssertTrue(m.isBusy, "the new turn is still running; the old one must not flip it to idle")
+        m.stop()
+        await m.waitForIdle()
+        XCTAssertFalse(m.isBusy)
+    }
+
     // MARK: Sending and streaming
 
     func test_send_streamsAndCompletes() async {

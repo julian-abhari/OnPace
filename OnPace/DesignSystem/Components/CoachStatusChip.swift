@@ -51,7 +51,8 @@ struct CoachStatusChip: View {
         var hint: String? {
             switch self {
             case .offline: Strings.CoachStatus.offlineHint
-            case .notChecked, .connected, .notSetUp: nil
+            case .notChecked: Strings.CoachStatus.checkNowHint
+            case .connected, .notSetUp: nil
             }
         }
     }
@@ -61,6 +62,7 @@ struct CoachStatusChip: View {
     var onSetUp: (() -> Void)?
 
     @SwiftUI.State private var showHelp = false
+    @Environment(DependencyContainer.self) private var deps: DependencyContainer?
 
     init(status: CoachConnectionStatus, onSetUp: (() -> Void)? = nil) {
         self.state = State(status)
@@ -84,7 +86,11 @@ struct CoachStatusChip: View {
 
         if isInteractive {
             Button {
-                if state == .notSetUp { onSetUp?() } else { showHelp = true }
+                if state == .notSetUp { onSetUp?() } else {
+                    showHelp = true
+                    // Tapping a stale chip re-checks right away; the popover explains what is happening.
+                    if state == .notChecked || state == .offline, let deps { Task { await deps.refreshCoachStatus() } }
+                }
             } label: {
                 chip.frame(minHeight: Spacing.minTap)
             }

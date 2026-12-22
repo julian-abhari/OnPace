@@ -86,6 +86,7 @@ struct PermissionsStepView: View {
     private var coachCard: some View {
         card(symbol: "bubble.left.and.text.bubble.right", title: Strings.Setup.coachCardTitle, message: Strings.Setup.coachCardMessage) {
             CoachStatusChip(status: deps.llmClient.connectionStatus)
+            OnboardingCoachConnection(deps: deps)
             Label(Strings.Shell.coachWorksWithout, systemImage: "checkmark.circle").font(AppFont.callout).foregroundStyle(ThemeColors.textSecondary)
         }
     }

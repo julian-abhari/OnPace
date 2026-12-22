@@ -15,7 +15,8 @@ enum ThinkingStripper {
     /// Strip thinking tags and extract JSON from LLM response.
     /// - Parameter content: Raw response content that may contain thinking tags
     /// - Returns: Tuple of cleaned content and whether it was truncated
-    static func stripThinking(_ content: String) -> (cleaned: String, truncated: Bool) {
+    static func stripThinking(_ rawContent: String) -> (cleaned: String, truncated: Bool) {
+        let content = rawContent
         var result = ""
         var cursor = content.startIndex
         var truncated = false
@@ -36,6 +37,12 @@ enum ThinkingStripper {
             }
         }
 
+        // Qwen3 / R1 chat templates prefill the opening tag, so the reply is "reasoning</think>answer" with no
+        // opening tag: whatever precedes a closing tag that matched no opener is reasoning too.
+        while let close = earliestCloseTag(in: result) {
+            result = String(result[close.upperBound...])
+        }
+        
         let cleaned = result
             .replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -44,6 +51,10 @@ enum ThinkingStripper {
 
     /// Reasoning-tag names emitted by local models (Qwen3/DeepSeek-R1 use `think`; others use `thinking`).
     fileprivate static let tagNames = ["thinking", "think"]
+
+    private static func earliestCloseTag(in content: String) -> Range<String.Index>? {
+        tagNames.compactMap { content.range(of: "</\($0)>", options: .caseInsensitive) }.min { $0.lowerBound < $1.lowerBound }
+    }
 
     private static func earliestOpenTag(in content: String, from start: String.Index)
         -> (name: String, range: Range<String.Index>)? {

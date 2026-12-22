@@ -16,31 +16,9 @@ protocol LLMClient: Sendable {
     
     /// Test the connection to the LLM endpoint
     func testConnection() async -> ConnectionTestResult
-    
-    /// Generate a plan adjustment proposal (structured, non-streaming)
-    func generateAdjustmentProposal(
-        context: AdjustmentContext
-    ) async throws -> AdjustmentProposal
-    
-    /// Generate a workout (structured, non-streaming)
-    func generateWorkout(
-        context: WorkoutGenerationContext
-    ) async throws -> GeneratedWorkout
-    
-    /// Generate a weekly review (structured, non-streaming)
-    func generateWeeklyReview(
-        context: WeeklyReviewContext
-    ) async throws -> WeeklyReviewOut
-    
-    /// Generate a today recommendation (structured, non-streaming)
-    func generateTodayRecommendation(
-        context: TodayRecommendationContext
-    ) async throws -> TodayRec
-    
-    /// Generate a run comment (structured, non-streaming)
-    func generateRunComment(
-        context: RunCommentContext
-    ) async throws -> RunComment
+
+    /// Cheap reachability check (`GET /models`) that updates `connectionStatus`; sends no prompt. Default: nothing.
+    func probeConnection() async
     
     /// Stream chat responses (SSE streaming)
     func chatStream(
@@ -52,11 +30,6 @@ protocol LLMClient: Sendable {
     func summarizeThread(
         context: ThreadSummarizationContext
     ) async throws -> String
-    
-    /// Generate plan personalization (structured, non-streaming)
-    func generatePlanPersonalization(
-        context: PlanPersonalizationContext
-    ) async throws -> PlanTweaks
     
     /// Run one structured task and return the model's RAW message content (no thinking-strip, no decoding).
     /// `CoachService` owns strip -> extract -> decode -> validate -> repair, so every stage is testable.
@@ -124,33 +97,13 @@ struct ChatResponse: Sendable {
     }
 }
 
-// MARK: - Context Types (simplified placeholders)
-
-struct AdjustmentContext: Sendable {
-    let snapshot: String  // JSON context snapshot per LLM_CONTRACT.md §4
-}
-
-struct WorkoutGenerationContext: Sendable {
-    let snapshot: String
-}
-
-struct WeeklyReviewContext: Sendable {
-    let snapshot: String
-}
-
-struct TodayRecommendationContext: Sendable {
-    let snapshot: String
-}
-
-struct RunCommentContext: Sendable {
-    let snapshot: String
-}
+// MARK: - Context Types
 
 struct ThreadSummarizationContext: Sendable {
     let messages: [ChatMessage]
     let rollingSummary: String?
 }
 
-struct PlanPersonalizationContext: Sendable {
-    let snapshot: String
+extension LLMClient {
+    func probeConnection() async {}
 }

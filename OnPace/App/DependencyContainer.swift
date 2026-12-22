@@ -83,9 +83,20 @@ final class DependencyContainer {
         let client = llmClient
         let id = ObjectIdentifier(client as AnyObject)
         if let cached = cachedCoachService, cached.clientID == id { return cached.service }
-        let service = CoachService(client: client, validator: nil, stripThinking: llmConfig.stripThinking)
+        let source = CoachValidatorSource(self)
+        let service = CoachService(client: client, validatorProvider: { await source.validator() },
+                                   stripThinking: llmConfig.stripThinking, budget: llmConfig.tokenBudget)
         cachedCoachService = (id, service)
         return service
+    }
+
+    /// The store the coach validates proposals against (set by the app at launch; nil only in bare test containers).
+    @ObservationIgnored var modelContainer: ModelContainer?
+
+    /// A validator over a fresh plan snapshot and the full context, or nil when there is no plan to check against.
+    @MainActor func makeCoachValidator() -> PlanValidating? {
+        guard let modelContainer else { return nil }
+        return CoachValidation(container: modelContainer, missDetector: missDetector, clock: clock).validator()
     }
 
     /// Applies new connection settings: stores the key-free snapshot and, in the live app, rebuilds the client.
@@ -100,6 +111,12 @@ final class DependencyContainer {
     /// Re-publishes `llmClient` so views reading `connectionStatus` refresh after a connection test
     /// (the client's own status is not observable).
     func coachStatusDidChange() { llmClient = llmClient }
+
+    /// Cheap status probe (launch, foreground, chip tap) so the chip is not stuck on "Not checked yet".
+    func refreshCoachStatus() async {
+        await llmClient.probeConnection()
+        coachStatusDidChange()
+    }
     
     // MARK: - Initialization
     
@@ -363,13 +380,7 @@ final class MockLLMClient: LLMClient, @unchecked Sendable {
         return ConnectionTestResult(success: false, latencyMs: nil, errorMessage: "Mock client - no real connection", detectedJSONMode: nil)
     }
     
-    func generateAdjustmentProposal(context: AdjustmentContext) async throws -> AdjustmentProposal {
-        throw MockError.notConfigured
-    }
     
-    func generateWorkout(context: WorkoutGenerationContext) async throws -> GeneratedWorkout {
-        throw MockError.notConfigured
-    }
     
     func chatStream(
         messages: [ChatMessage],
@@ -378,25 +389,13 @@ final class MockLLMClient: LLMClient, @unchecked Sendable {
         return ChatResponse(text: "Mock stream", structuredPayload: nil)
     }
     
-    func generateWeeklyReview(context: WeeklyReviewContext) async throws -> WeeklyReviewOut {
-        throw MockError.notConfigured
-    }
     
-    func generateTodayRecommendation(context: TodayRecommendationContext) async throws -> TodayRec {
-        throw MockError.notConfigured
-    }
     
-    func generateRunComment(context: RunCommentContext) async throws -> RunComment {
-        throw MockError.notConfigured
-    }
     
     func summarizeThread(context: ThreadSummarizationContext) async throws -> String {
         throw MockError.notConfigured
     }
     
-    func generatePlanPersonalization(context: PlanPersonalizationContext) async throws -> PlanTweaks {
-        throw MockError.notConfigured
-    }
     
     func rawStructuredCompletion(task: CoachTask, snapshot: String, repair: RepairRequest?) async throws -> String {
         throw MockError.notConfigured
@@ -413,21 +412,15 @@ final class UnimplementedLLMClient: LLMClient, @unchecked Sendable {
 
     func chat(messages: [ChatMessage]) async throws -> String { throw LLMError.notConfigured }
 
-    func generateAdjustmentProposal(context: AdjustmentContext) async throws -> AdjustmentProposal { throw LLMError.notConfigured }
 
-    func generateWorkout(context: WorkoutGenerationContext) async throws -> GeneratedWorkout { throw LLMError.notConfigured }
 
     func chatStream(messages: [ChatMessage], onChunk: @Sendable (String) -> Void) async throws -> ChatResponse { throw LLMError.notConfigured }
 
-    func generateWeeklyReview(context: WeeklyReviewContext) async throws -> WeeklyReviewOut { throw LLMError.notConfigured }
 
-    func generateTodayRecommendation(context: TodayRecommendationContext) async throws -> TodayRec { throw LLMError.notConfigured }
 
-    func generateRunComment(context: RunCommentContext) async throws -> RunComment { throw LLMError.notConfigured }
 
     func summarizeThread(context: ThreadSummarizationContext) async throws -> String { throw LLMError.notConfigured }
 
-    func generatePlanPersonalization(context: PlanPersonalizationContext) async throws -> PlanTweaks { throw LLMError.notConfigured }
 
     func rawStructuredCompletion(task: CoachTask, snapshot: String, repair: RepairRequest?) async throws -> String { throw LLMError.notConfigured }
 }

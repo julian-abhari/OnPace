@@ -158,6 +158,17 @@ Not changed (owner decisions pending): `.moved` in MissDetector, race-pace long-
 Needs a device: nothing new; watch pace alerts for tempo steps now use the reference-effort T (check on device).
 Gaps: G7/G8 run only when current weight is known (Health weight or a goal start weight); Settings > Profile & goals does not re-check the weight guardrails when a weight goal is edited.
 Sample data: "No runs logged" next to 88% adherence is a UI wording issue, not data (Monday morning, 0 runs this week yet; 88% = 7 of 8 plan runs in the past two weeks). Not changed.
+
+---
+
+## Coach, batch B3 (branch julian-abhari/nm-b3-coach)
+Fixed (review `coach-settings.md`, `ui-a11y.md`): B1 `PlanGateValidator` runs the real `AdjustmentGate`/`PlanValidator` over a fresh plan snapshot and the full validation context on every coach call (the service never runs without a validator source); all spec'd coach surfaces, each with an offline fallback: Plan Adjust "Ask coach / Ask coach again" (stores a `.coach` proposal only after the gate; rules suggestion stays otherwise; pain/illness never calls the coach), Today coach note (cached per day; template "why" offline; a validated suggestion becomes a proposed adjustment, never applied), Run Detail comment (on demand, cached on the run, hidden when unavailable), plan preview coach note (aggregates only), onboarding coach step (skippable, reuses Coach Connection). M1 units from the snapshot, M2 service/budget follow config changes, M8 generated-workout limits, M12 chat reply guard (calorie and medical patterns), M13 stream cancel/HTTP status/retry, M14 new-chat race, m1 temperature, m2 token budget, m4 snapshot fields, m6 orphan `</think>`, m9 unvalidated client task methods removed, T1-T3/T6/T7 real-path tests, M5 status probe at launch/foreground and on chip tap.
+Needs the real model server / device: JSON-schema mode and streaming against the real server (spike S2), ATS with the Tailscale IP, the `GET /models` probe on a real tailnet, and how real models word run comments and today notes.
+Fixed after review: `insertStepBackWeek.afterWeek` from the model is 1-based (like `W3`), converted to the 0-based `afterWeekIndex` in `PlanOperationMapper` (`< 1` rejected, unknown weeks rejected by `PlanValidator`); schema, system prompt and LLM_CONTRACT say so. Other week numbers crossing the boundary (snapshot `week`, `PlanPersonalizer` weeks, `weekNotes[].week`) are 1-based already; the weekly review carries none.
+Not changed (product/spec calls): temperature mapping (structured clamp 0.2-0.4, chat = setting + 0.3); `AdjustmentInputBuilder` never sets `pace`, so `signals.pace` is absent; the plan preview coach note cannot carry operations (no saved refs), the template plan is what is saved; the sample `PreviewData` plan already violates G2/G3 (the gate only refuses worsening); the WatchWindowPlanner test point (T6) belongs to the Health/Watch builder.
+
+---
+
 ## Review fixes B1: Health sync and Watch (branch julian-abhari/nm-b1-sync)
 
 ### Done

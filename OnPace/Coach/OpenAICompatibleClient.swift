@@ -18,6 +18,11 @@ import Observation
 import os
 #endif
 
+/// A non-2xx answer on the streaming path (the body is not read).
+struct HTTPStatusError: Error, Equatable {
+    let statusCode: Int
+}
+
 // MARK: - Transport Protocol
 
 /// Injectable transport for network calls, enables URLProtocol testing.
@@ -42,33 +47,26 @@ final class URLSessionTransport: LLMAuthenticatedTransport {
     
     func stream(for request: URLRequest) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream(String.self) { continuation in
-            Task {
+            let task = Task {
                 do {
                     let (bytes, response) = try await session.bytes(for: request)
-                    
-                    // Check HTTP status first
-                    guard let httpResponse = response as? HTTPURLResponse else {
-                        continuation.finish(throwing: URLError(.badServerResponse))
-                        return
-                    }
-                    
-                    guard (200...299).contains(httpResponse.statusCode) else {
-                        continuation.finish(throwing: URLError(.badServerResponse))
-                        return
-                    }
-                    
-                    // Stream lines from the response
+                    guard let httpResponse = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+                    // Keep the status so 401 / 404 / 5xx are not all reported as "server problem".
+                    guard (200...299).contains(httpResponse.statusCode) else { throw HTTPStatusError(statusCode: httpResponse.statusCode) }
                     for try await line in bytes.lines {
                         continuation.yield(line)
                     }
-                    
+                    continuation.finish()
                 } catch is CancellationError {
-                    // Just finish on cancellation
-                    return
+                    continuation.finish()
+                } catch let error as URLError where error.code == .cancelled {
+                    continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)
                 }
             }
+            // A stopped or timed-out reader must stop the HTTP body too, so the server stops generating.
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
     
@@ -187,6 +185,31 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
         self.sleeper = sleeper
     }
     
+    // MARK: - Status probe
+
+    /// `GET /models` with a short timeout: connected, offline or a key problem. No prompt is sent, nothing is stored.
+    func probeConnection() async {
+        guard let baseURL = config.baseURL, config.modelName != nil,
+              let url = buildURL(baseURL: baseURL, path: "/models") else { return }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        if let apiKey = apiKeyStorage.getAPIKey() { request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }
+        let start = Date()
+        do {
+            let (_, response) = try await transport.data(for: request, timeoutSeconds: 5)
+            guard let http = response as? HTTPURLResponse else { return }
+            switch http.statusCode {
+            case 200...299: protectedSetConnectionStatus(.connected(latencyMs: Int(Date().timeIntervalSince(start) * 1000)))
+            case 401, 403: protectedSetConnectionStatus(.error(message: "Check API key"))
+            default: protectedSetConnectionStatus(.offline(reason: "HTTP \(http.statusCode)"))
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            protectedSetConnectionStatus(.offline(reason: Self.offlineMessage))
+        }
+    }
+
     // MARK: - Connection Test
     
     func testConnection() async -> ConnectionTestResult {
@@ -349,55 +372,7 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
         ]
     }
     
-    // MARK: - Structured Task Methods
-    
-    func generateAdjustmentProposal(context: AdjustmentContext) async throws -> AdjustmentProposal {
-        try await callStructuredTask(
-            context: context.snapshot,
-            taskName: "adjustment_proposal",
-            responseType: AdjustmentProposal.self
-        )
-    }
-    
-    func generateWorkout(context: WorkoutGenerationContext) async throws -> GeneratedWorkout {
-        try await callStructuredTask(
-            context: context.snapshot,
-            taskName: "generated_workout",
-            responseType: GeneratedWorkout.self
-        )
-    }
-    
-    func generateWeeklyReview(context: WeeklyReviewContext) async throws -> WeeklyReviewOut {
-        try await callStructuredTask(
-            context: context.snapshot,
-            taskName: "weekly_review",
-            responseType: WeeklyReviewOut.self
-        )
-    }
-    
-    func generateTodayRecommendation(context: TodayRecommendationContext) async throws -> TodayRec {
-        try await callStructuredTask(
-            context: context.snapshot,
-            taskName: "today_recommendation",
-            responseType: TodayRec.self
-        )
-    }
-    
-    func generateRunComment(context: RunCommentContext) async throws -> RunComment {
-        try await callStructuredTask(
-            context: context.snapshot,
-            taskName: "run_comment",
-            responseType: RunComment.self
-        )
-    }
-    
-    func generatePlanPersonalization(context: PlanPersonalizationContext) async throws -> PlanTweaks {
-        try await callStructuredTask(
-            context: context.snapshot,
-            taskName: "plan_personalization",
-            responseType: PlanTweaks.self
-        )
-    }
+    // MARK: - Thread summary
     
     func summarizeThread(context: ThreadSummarizationContext) async throws -> String {
         let messages = PromptBuilder.buildSummarizeThreadPrompt(
@@ -407,88 +382,6 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
         
         let response = try await callChat(messages: messages, stream: false)
         return response
-    }
-    
-    // MARK: - Structured Task Implementation
-    
-    private func callStructuredTask<T: Codable>(
-        context: String,
-        taskName: String,
-        responseType: T.Type
-    ) async throws -> T {
-        // Build prompt with appropriate schema
-        let messages = buildStructuredPrompt(context: context, taskName: taskName)
-        
-        // Get schema for this task
-        let schemaJSON = getSchemaForTask(taskName)
-        guard let schemaData = schemaJSON.data(using: .utf8),
-              let schema = try? JSONSerialization.jsonObject(with: schemaData) as? [String: Any] else {
-            // Fall back to prompt-only if schema parsing fails
-            return try await callStructuredTaskWithMode(context: context, taskName: taskName, responseType: responseType, mode: .promptOnly)
-        }
-        
-        // Determine starting mode based on config
-        let startMode: JSONMode
-        if config.useJSONSchemaMode {
-            startMode = .jsonSchema
-        } else {
-            // Skip json_schema, start with json_object
-            startMode = .jsonObject
-        }
-        
-        // Try with current JSON mode first, with one retry on HTTP 400 for response_format
-        return try await callStructuredTaskWithMode(context: context, taskName: taskName, responseType: responseType, mode: startMode)
-    }
-    
-    /// Internal helper that handles the actual call with a specific mode and one retry on HTTP 400.
-    private func callStructuredTaskWithMode<T: Codable>(
-        context: String,
-        taskName: String,
-        responseType: T.Type,
-        mode: JSONMode
-    ) async throws -> T {
-        let responseText = try await rawStructuredText(context: context, taskName: taskName, repair: nil, mode: mode)
-        
-        // Strip thinking tags if configured and present
-        let cleaned: String
-        let truncated: Bool
-        if config.stripThinking {
-            let result = ThinkingStripper.stripThinking(responseText)
-            cleaned = result.cleaned
-            truncated = result.truncated
-        } else {
-            cleaned = responseText
-            truncated = false
-        }
-        
-        // If thinking was truncated, treat as failure that can be retried/repaired
-        if truncated {
-            throw LLMError.thinkingTagTruncated("Unclosed thinking tag in response")
-        }
-        
-        // Extract JSON if wrapped in extra text (for prompt-only and json_object modes)
-        let jsonStr: String
-        if mode == .promptOnly || mode == .jsonObject {
-            if let extracted = ThinkingStripper.extractJSON(cleaned) {
-                jsonStr = extracted
-            } else {
-                jsonStr = cleaned
-            }
-        } else {
-            jsonStr = cleaned
-        }
-        
-        // Decode response
-        guard let data = jsonStr.data(using: .utf8) else {
-            throw LLMError.parsingError("Failed to convert response to data")
-        }
-        
-        do {
-            let decoder = JSONDecoder()
-            return try decoder.decode(T.self, from: data)
-        } catch {
-            throw LLMError.parsingError("Failed to decode \(T.self): \(error)")
-        }
     }
     
     // MARK: - Raw structured completion (used by CoachService)
@@ -543,20 +436,21 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
     
     private func buildStructuredPrompt(context: String, taskName: String) -> [ChatMessage] {
         let schemaJSON = getSchemaForTask(taskName)
+        let units = PromptBuilder.units(fromSnapshot: context)
         
         switch taskName {
         case "adjustment_proposal":
-            return PromptBuilder.buildAdjustmentProposalPrompt(snapshotJSON: context, schemaJSON: schemaJSON)
+            return PromptBuilder.buildAdjustmentProposalPrompt(snapshotJSON: context, schemaJSON: schemaJSON, units: units)
         case "generated_workout":
-            return PromptBuilder.buildWorkoutGenerationPrompt(snapshotJSON: context, schemaJSON: schemaJSON)
+            return PromptBuilder.buildWorkoutGenerationPrompt(snapshotJSON: context, schemaJSON: schemaJSON, units: units)
         case "weekly_review":
-            return PromptBuilder.buildWeeklyReviewPrompt(snapshotJSON: context, schemaJSON: schemaJSON)
+            return PromptBuilder.buildWeeklyReviewPrompt(snapshotJSON: context, schemaJSON: schemaJSON, units: units)
         case "today_recommendation":
-            return PromptBuilder.buildTodayRecommendationPrompt(snapshotJSON: context, schemaJSON: schemaJSON)
+            return PromptBuilder.buildTodayRecommendationPrompt(snapshotJSON: context, schemaJSON: schemaJSON, units: units)
         case "run_comment":
-            return PromptBuilder.buildRunCommentPrompt(snapshotJSON: context, schemaJSON: schemaJSON)
+            return PromptBuilder.buildRunCommentPrompt(snapshotJSON: context, schemaJSON: schemaJSON, units: units)
         case "plan_personalization":
-            return PromptBuilder.buildPlanPersonalizationPrompt(snapshotJSON: context, schemaJSON: schemaJSON)
+            return PromptBuilder.buildPlanPersonalizationPrompt(snapshotJSON: context, schemaJSON: schemaJSON, units: units)
         default:
             return [ChatMessage(role: .user, content: context)]
         }
@@ -648,37 +542,52 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
         
         var accumulatedText = ""
         var wasCancelled = false
+        var attempt = 0
         
-        do {
-            // The watchdog (first token 45 s, idle gap 30 s) runs in its own task via the injected sleeper,
-            // so it fires even when the server sends nothing at all.
-            for try await line in watchedLines(transport.stream(for: request)) {
-                // [DONE] and malformed/comment/keep-alive lines yield nil or throw StreamEndError.
-                if let content = try? extractContentFromSSELine(line) {
-                    accumulatedText += content
-                    onChunk(content)
+        while true {
+            do {
+                // The watchdog (first token 45 s, idle gap 30 s) runs in its own task via the injected sleeper,
+                // so it fires even when the server sends nothing at all.
+                for try await line in watchedLines(transport.stream(for: request)) {
+                    // [DONE] and malformed/comment/keep-alive lines yield nil or throw StreamEndError.
+                    if let content = try? extractContentFromSSELine(line) {
+                        accumulatedText += content
+                        onChunk(content)
+                    }
                 }
+                
+                // Cancelling the consuming task ends the stream quietly (no CancellationError): that is a stop,
+                // not a finished reply, and it must not mark the coach connected.
+                if Task.isCancelled {
+                    wasCancelled = true
+                } else {
+                    protectedSetConnectionStatus(.connected(latencyMs: 0))
+                }
+                break
+            } catch is CancellationError {
+                // User stopped the chat: keep what we have. Connection status is unchanged.
+                wasCancelled = true
+                break
+            } catch let error as LLMError {
+                switch error {
+                case .timeout, .idleTimeout:
+                    protectedSetConnectionStatus(.offline(reason: "Stream timeout"))
+                default:
+                    protectedSetConnectionStatus(.error(message: error.localizedDescription))
+                }
+                throw error
+            } catch {
+                // Network / HTTP errors while connecting or streaming (status codes keep their meaning).
+                let mapped = mapToLLMError(error)
+                // Contract §8: one retry (1 s offline, 2 s busy / 5xx), only if nothing has been shown yet.
+                if attempt == 0, accumulatedText.isEmpty, let delay = retryDelay(for: mapped) {
+                    attempt += 1
+                    try await sleeper.sleep(seconds: delay)
+                    continue
+                }
+                updateConnectionStatus(for: mapped)
+                throw mapped
             }
-            
-            // Successful stream completion - update connection status
-            protectedSetConnectionStatus(.connected(latencyMs: 0))
-            
-        } catch is CancellationError {
-            // User stopped the chat: keep what we have. Connection status is unchanged.
-            wasCancelled = true
-        } catch let error as LLMError {
-            switch error {
-            case .timeout, .idleTimeout:
-                protectedSetConnectionStatus(.offline(reason: "Stream timeout"))
-            default:
-                protectedSetConnectionStatus(.error(message: error.localizedDescription))
-            }
-            throw error
-        } catch {
-            // Network errors during streaming
-            let mapped = mapToLLMError(error)
-            updateConnectionStatus(for: mapped)
-            throw mapped
         }
         
         // Strip thinking tags if configured and present
@@ -749,12 +658,14 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
         }
         
         // Handle data: lines
-        guard trimmed.hasPrefix("data: ") else {
+        // SSE allows "data:" with or without the single space after the colon.
+        guard trimmed.hasPrefix("data:") else {
             // Malformed line - skip it
             return nil
         }
         
-        let content = String(trimmed.dropFirst(6))
+        let content = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+        if content.isEmpty { return nil }
         
         // Check for [DONE] in data payload
         if content == "[DONE]" {
@@ -826,10 +737,6 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
             switch httpResponse.statusCode {
             case 200..<300:
                 protectedSetConnectionStatus(.connected(latencyMs: 0))  // Latency calculated by caller if needed
-            case 401, 403:
-                throw LLMError.authenticationError("Authentication failed - check API key")
-            case 404:
-                throw LLMError.notFound("Model or URL not found")
             case 400:
                 // May indicate JSON mode not supported - the ladder in the caller downgrades and retries once
                 let body = String(data: data, encoding: .utf8) ?? ""
@@ -840,13 +747,9 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
                         throw LLMError.jsonObjectNotSupported
                     }
                 }
-                throw LLMError.badRequest("Bad request - server may not support requested format")
-            case 429, 503:
-                throw LLMError.serverBusy("Server busy - retry recommended")
-            case 500..<600:
-                throw LLMError.serverError("Server error \(httpResponse.statusCode)")
+                throw Self.llmError(forStatus: 400)
             default:
-                throw LLMError.networkError("HTTP \(httpResponse.statusCode)")
+                throw Self.llmError(forStatus: httpResponse.statusCode)
             }
         }
         
@@ -864,6 +767,18 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
     
     private static let offlineMessage = "Can't reach your coach. Is Tailscale on?"
     
+    /// HTTP status -> typed error (LLM_CONTRACT §8), shared by the request/response and streaming paths.
+    static func llmError(forStatus code: Int) -> LLMError {
+        switch code {
+        case 401, 403: .authenticationError("Authentication failed - check API key")
+        case 404: .notFound("Model or URL not found")
+        case 400: .badRequest("Bad request - server may not support requested format")
+        case 429, 503: .serverBusy("Server busy - retry recommended")
+        case 500..<600: .serverError("Server error \(code)")
+        default: .networkError("HTTP \(code)")
+        }
+    }
+    
     /// Convert any thrown error into a typed LLMError. Connectivity failures become `.unreachable`
     /// so the UI can tell "offline" apart from HTTP errors.
     private func mapToLLMError(_ error: Error) -> LLMError {
@@ -872,6 +787,7 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
             return llmError
         }
         if error is TimeoutError { return .unreachable(Self.offlineMessage) }
+        if let http = error as? HTTPStatusError { return Self.llmError(forStatus: http.statusCode) }
         if let urlError = error as? URLError {
             switch urlError.code {
             case .notConnectedToInternet, .timedOut, .networkConnectionLost, .dnsLookupFailed,

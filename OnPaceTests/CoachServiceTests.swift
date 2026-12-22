@@ -49,12 +49,6 @@ final class ScriptedLLMClient: LLMClient, @unchecked Sendable {
     }
     
     func testConnection() async -> ConnectionTestResult { ConnectionTestResult(success: true, latencyMs: 1, errorMessage: nil, detectedJSONMode: nil) }
-    func generateAdjustmentProposal(context: AdjustmentContext) async throws -> AdjustmentProposal { fatalError("CoachService must use rawStructuredCompletion") }
-    func generateWorkout(context: WorkoutGenerationContext) async throws -> GeneratedWorkout { fatalError() }
-    func generateWeeklyReview(context: WeeklyReviewContext) async throws -> WeeklyReviewOut { fatalError() }
-    func generateTodayRecommendation(context: TodayRecommendationContext) async throws -> TodayRec { fatalError() }
-    func generateRunComment(context: RunCommentContext) async throws -> RunComment { fatalError() }
-    func generatePlanPersonalization(context: PlanPersonalizationContext) async throws -> PlanTweaks { fatalError() }
 }
 
 final class FakeValidator: PlanValidating, @unchecked Sendable {

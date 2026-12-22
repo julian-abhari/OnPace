@@ -174,6 +174,7 @@ All objects include `"schemaVersion": 1`. Unknown extra fields are ignored. Stri
 { "op": "pausePlan",          "from": "2026-12-23", "until": null }
 ```
 `type` enum: `easy,long,tempo,intervals,hills,recovery,strides,race`.
+Week numbers are **1-based everywhere the model sees them** (`"week": 6`, `W6-D3`, `weekNotes[].week`). `afterWeek: 3` inserts the step-back after the week shown as `W3`; the mapper converts it to the 0-based `afterWeekIndex` (2) and rejects `afterWeek < 1`. Unknown weeks are rejected by `PlanValidator`.
 
 ### 6.2 `AdjustmentProposal`
 ```json

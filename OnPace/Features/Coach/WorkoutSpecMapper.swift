@@ -42,7 +42,35 @@ enum WorkoutSpecMapper {
                                location: dto.location == .indoor ? .indoor : .outdoor,
                                warmup: warmup, blocks: blocks, cooldown: cooldown)
         if let violations = spec.validate() { problems += violations.map { $0.description } }
+        if problems.isEmpty { problems += limitProblems(spec) }
         return Result(spec: problems.isEmpty ? spec : nil, problems: problems)
+    }
+
+    /// LLM_CONTRACT §6.6 / §7: total duration 15-180 min and hard minutes within the session caps (G11).
+    /// The spec carries no run type, so the work reps decide the cap: three or more short reps are an interval
+    /// session (20 min), anything else counts against the tempo cap (25 min).
+    static func limitProblems(_ spec: WorkoutSpec) -> [String] {
+        var problems: [String] = []
+        let minutes = spec.estimatedDurationSeconds() / 60
+        let range = TrainingConstants.Coach.generatedWorkoutMinMinutes...TrainingConstants.Coach.generatedWorkoutMaxMinutes
+        if !range.contains(minutes) {
+            problems.append("total duration is \(Int(minutes.rounded())) minutes; it must be between \(Int(range.lowerBound)) and \(Int(range.upperBound)) minutes")
+        }
+        var workMinutes = 0.0, reps = 0, longestRep = 0.0
+        for block in spec.blocks {
+            for item in block.steps where item.purpose == .work {
+                let rep = item.step.estimatedDurationSeconds() / 60
+                workMinutes += rep * Double(block.iterations)
+                reps += block.iterations
+                longestRep = max(longestRep, rep)
+            }
+        }
+        let isIntervals = reps >= TrainingConstants.Coach.intervalMinReps && longestRep <= TrainingConstants.Coach.intervalRepMaxMinutes
+        let cap = isIntervals ? TrainingConstants.Guardrail.maxIntervalFastMinutes : TrainingConstants.Guardrail.maxTempoMinutes
+        if workMinutes > cap + 0.0001 {
+            problems.append("hard work totals \(Int(workMinutes.rounded())) minutes; the cap for this session is \(Int(cap)) minutes")
+        }
+        return problems
     }
 
     private static func goal(_ g: GoalDTO) -> GoalSpec? {

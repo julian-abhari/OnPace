@@ -21,7 +21,7 @@ private struct WeeklyReviewContent: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     init(deps: DependencyContainer, context: ModelContext) {
-        let loader = CoachContextLoader(context: context, clock: deps.clock)
+        let loader = CoachContextLoader(context: context, clock: deps.clock, missDetector: deps.missDetector)
         _model = State(initialValue: WeeklyReviewViewModel(
             context: context, clock: deps.clock,
             snapshot: { loader.snapshotJSON() },

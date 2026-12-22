@@ -9,11 +9,38 @@
 import Foundation
 
 enum CoachSnapshotBuilder {
-    static func json(plan: TrainingPlan?, profile: UserProfile?, goals: [Goal], runs: [CompletedRun], today: CalendarDay) -> String {
-        snapshot(plan: plan, profile: profile, goals: goals, runs: runs, today: today).toJSON() ?? "{}"
+    static func json(plan: TrainingPlan?, profile: UserProfile?, goals: [Goal], runs: [CompletedRun], today: CalendarDay,
+                     input: AdjustmentInput? = nil) -> String {
+        snapshot(plan: plan, profile: profile, goals: goals, runs: runs, today: today, input: input).toJSON() ?? "{}"
     }
 
-    static func snapshot(plan: TrainingPlan?, profile: UserProfile?, goals: [Goal], runs: [CompletedRun], today: CalendarDay) -> Snapshot {
+    /// The snapshot with extra aggregate fields merged at the top level (e.g. the run being commented on, the reasons
+    /// the athlete picked). Keys are additive; the schema version and everything else stay as built.
+    static func adding(_ extra: [String: Any], to json: String) -> String {
+        guard var object = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] else { return json }
+        for (key, value) in extra { object[key] = value }
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
+              let text = String(data: data, encoding: .utf8) else { return json }
+        return text
+    }
+
+    /// Short refs ("W3-D2") the snapshot shows -> workout ids, for this week and next. Operations may only use these.
+    static func environment(plan: TrainingPlan?, today: CalendarDay) -> ProposalEnvironment {
+        var refs: [String: UUID] = [:]
+        if let plan, let current = plan.week(containing: today) {
+            for week in [current] + plan.weeks.filter({ $0.index == current.index + 1 }) {
+                for (i, w) in week.workouts.sorted(by: { $0.date < $1.date }).enumerated() {
+                    refs["W\(week.index + 1)-D\(i + 1)"] = w.id
+                }
+            }
+        }
+        return ProposalEnvironment(refs: refs, today: today)
+    }
+
+    /// `input` (built by `AdjustmentInputBuilder`, so it shares the rule engine's signals and the detector's miss
+    /// count) fills weight/pace/energy signals, flags and forbidden operations. Without it those stay absent.
+    static func snapshot(plan: TrainingPlan?, profile: UserProfile?, goals: [Goal], runs: [CompletedRun], today: CalendarDay,
+                         input: AdjustmentInput? = nil) -> Snapshot {
         let units = (profile?.units ?? .imperial).rawValue
         let tz = today.timeZoneIdentifier
         let allWorkouts = plan?.allWorkouts ?? []
@@ -51,30 +78,45 @@ enum CoachSnapshotBuilder {
         }.reversed()
 
         let thisWeekHard = (current?.workouts ?? []).filter { $0.type.isHardSession && $0.status != .skipped }.count
+        let adherence: AdherenceSignalDTO
+        if let a = input?.signals.adherence {
+            adherence = AdherenceSignalDTO(last4Weeks: AdherenceSummaryDTO(planned: a.last4WeeksPlannedRuns.reduce(0, +), completed: a.last4WeeksCompletedRuns.reduce(0, +)),
+                                           consecutiveMisses: a.consecutiveMisses)
+        } else {
+            adherence = AdherenceSignalDTO(last4Weeks: AdherenceSummaryDTO(planned: past.count, completed: completed), consecutiveMisses: consecutiveMisses(past))
+        }
         let signals = AdjustmentSignalsDTO(
-            weight: nil, pace: nil,
-            adherence: AdherenceSignalDTO(last4Weeks: AdherenceSummaryDTO(planned: past.count, completed: completed), consecutiveMisses: consecutiveMisses(past)),
-            energy: nil,
+            weight: input?.signals.weight.map(weightDTO), pace: input?.signals.pace.map(paceDTO),
+            adherence: adherence,
+            energy: input?.signals.energy.map { EnergySignalDTO(avgBurned7dKcal: $0.avgBurned7d, avgIntake7dKcal: $0.avgIntake7d,
+                                                                 loggedDays7d: $0.loggedDays7d, deficitEstimate: $0.deficitEstimate) },
             load: LoadSignalDTO(weeklyKm: Array(weeklyKm), hardSessionsThisWeek: thisWeekHard))
+
+        let fuel = input?.validation.fuelFlagActive ?? false
+        let illness = input?.painOrIllness ?? false
+        let gap = input?.daysSinceLastRun.flatMap { $0 >= TrainingConstants.Adjust.rampMinGapDays ? $0 : nil }
+        let flags: FlagsDTO? = (fuel || illness || gap != nil) ? FlagsDTO(fuel: fuel ? true : nil, illness: illness ? true : nil, returningAfterGapDays: gap) : nil
+        // Contract §4: the app forbids additions and increases while the fuel flag or illness is active.
+        let forbidden = (fuel || illness) ? ["addRun", "scaleUp"] : []
 
         let days = profile?.weeklyRunDaysAvailable ?? 3
         let constraints = ConstraintSummary(
             maxWeeklyIncreasePct: TrainingConstants.Guardrail.maxWeeklyVolumeIncreasePercent * 100,
             maxHardSessionsPerWeek: days >= 4 ? TrainingConstants.Guardrail.maxHardSessions4PlusDays : TrainingConstants.Guardrail.maxHardSessions3OrLessDays,
             maxWeeklyLossPct: goals.first { $0.kind == .loseWeight }?.maxWeeklyLossPercent ?? 0.5,
-            forbiddenOps: [])
+            forbiddenOps: forbidden)
 
         let recent = runs.sorted { $0.startDate > $1.startDate }.prefix(5).map {
-            RunSummary(date: CalendarDay(date: $0.startDate, timeZoneIdentifier: tz).iso8601, type: "run", distM: $0.distanceMeters,
+            RunSummary(date: CalendarDay(date: $0.startDate, timeZoneIdentifier: tz).iso8601, type: runType($0, in: allWorkouts), distM: $0.distanceMeters,
                        avgPaceSecPerKm: $0.avgPaceSecPerKm, avgHR: $0.avgHeartRate.map { Int($0) })
         }
 
         return PromptBuilder.buildSnapshot(
             today: today.iso8601, units: units,
-            profile: ProfileSummary(experience: TrainingConstants.Experience.regular, easyPaceSecPerKm: profile?.easyPaceSecPerKm ?? 0,
+            profile: ProfileSummary(experience: TrainingConstants.Experience.regular, easyPaceSecPerKm: profile?.easyPaceSecPerKm.flatMap { $0 > 0 ? $0 : nil },
                                     daysPerWeek: days, longRunDay: weekdayName(profile?.longRunWeekday)),
-            goals: goals.filter { $0.status == .active }.map(goalSummary),
-            plan: planSnapshot, signals: signals, constraints: constraints, recentRuns: Array(recent))
+            goals: goals.filter { $0.status == .active }.map { goalSummary($0, timeZoneIdentifier: tz) },
+            plan: planSnapshot, signals: signals, constraints: constraints, recentRuns: Array(recent), flags: flags)
     }
 
     /// Trailing missed workouts, newest first, stopping at the first completed one.
@@ -87,10 +129,41 @@ enum CoachSnapshotBuilder {
         return count
     }
 
-    private static func goalSummary(_ g: Goal) -> GoalSummary {
-        GoalSummary(kind: g.kind.rawValue, primary: g.isPrimary, distanceM: g.raceDistanceMeters,
-                    date: g.raceDate.map { ISO8601DateFormatter().string(from: $0) }, targetPaceSecPerKm: g.targetPaceSecPerKm,
-                    startKg: g.startWeightKg, targetKg: g.targetWeightKg, feasibility: nil)
+    /// Dates are plan-time-zone days ("2027-03-14"), never raw timestamps (contract §10).
+    private static func goalSummary(_ g: Goal, timeZoneIdentifier tz: String) -> GoalSummary {
+        func day(_ d: Date?) -> String? { d.map { CalendarDay(date: $0, timeZoneIdentifier: tz).iso8601 } }
+        return GoalSummary(kind: g.kind.rawValue, primary: g.isPrimary, distanceM: g.raceDistanceMeters,
+                           date: day(g.raceDate), targetPaceSecPerKm: g.targetPaceSecPerKm,
+                           startKg: g.startWeightKg, targetKg: g.targetWeightKg, feasibility: nil, targetDate: day(g.targetDate))
+    }
+
+    /// The type of the planned workout the run was matched to; "run" when it was not matched.
+    private static func runType(_ run: CompletedRun, in workouts: [PlannedWorkout]) -> String {
+        guard let id = run.matchedPlannedWorkoutID, let w = workouts.first(where: { $0.id == id }) else { return "run" }
+        return w.type.rawValue
+    }
+
+    private static func weightDTO(_ w: WeightSignal) -> WeightSignalDTO {
+        let status: String
+        switch w.status {
+        case .onTrack: status = "on_track"
+        case .aboveTarget: status = "behind"
+        case .belowTarget: status = "ahead"
+        case .insufficientData: status = "insufficient_data"
+        }
+        return WeightSignalDTO(currentKg: w.currentKg, avg7dKg: w.avg7dKg, goalKg: w.goalKg, trajectoryKgToday: w.trajectoryKgToday,
+                               weeklyRateKg: w.weeklyRateKg, status: status)
+    }
+
+    private static func paceDTO(_ p: PaceSignal) -> PaceSignalDTO {
+        let status: String
+        switch p.status {
+        case .improving: status = "improving"
+        case .stable: status = "on_track"
+        case .declining: status = "needs_work"
+        }
+        return PaceSignalDTO(equivalentEffortPaceSecPerKm: p.equivalentEffortPaceTrend, goalPaceSecPerKm: p.goalPace,
+                             deltaPercent: p.deltaPercent, status: status)
     }
 
     private static func weekdayName(_ weekday: Int?) -> String {

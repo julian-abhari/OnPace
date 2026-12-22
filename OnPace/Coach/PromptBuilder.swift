@@ -42,7 +42,18 @@ You must follow these rules:
    run easier or propose a step-back week. Never double up.
 8. Output only the JSON object that matches the requested schema. No markdown,
    no commentary outside the JSON. Keep strings within the stated length limits.
+9. Weeks are numbered from 1, as in the snapshot (W3-D2 is week 3). For
+   insertStepBackWeek, afterWeek 3 inserts the step-back week after W3.
 """
+    
+    /// The athlete's unit system as written in the snapshot's `"units"` field ("metric" or "imperial");
+    /// anything else (or no snapshot) reads as imperial, the app default.
+    static func units(fromSnapshot snapshot: String) -> String {
+        guard let data = snapshot.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let units = object["units"] as? String, units == "metric" || units == "imperial" else { return "imperial" }
+        return units
+    }
     
     /// Get system prompt with units substituted.
     static func getSystemPrompt(units: String) -> String {
@@ -61,7 +72,8 @@ You must follow these rules:
         plan: CoachPlanSnapshot,
         signals: AdjustmentSignalsDTO,
         constraints: ConstraintSummary,
-        recentRuns: [RunSummary] = []
+        recentRuns: [RunSummary] = [],
+        flags: FlagsDTO? = nil
     ) -> Snapshot {
         Snapshot(
             schemaVersion: 1,
@@ -72,7 +84,8 @@ You must follow these rules:
             plan: plan,
             signals: signals,
             constraints: constraints,
-            recentRuns: recentRuns
+            recentRuns: recentRuns,
+            flags: flags
         )
     }
     
@@ -107,9 +120,10 @@ You must follow these rules:
     /// Build prompt for adjustment proposal task.
     static func buildAdjustmentProposalPrompt(
         snapshotJSON: String,
-        schemaJSON: String
+        schemaJSON: String,
+        units: String
     ) -> [ChatMessage] {
-        let systemPrompt = getSystemPrompt(units: "imperial")
+        let systemPrompt = getSystemPrompt(units: units)
         
         return [
             ChatMessage(role: .system, content: systemPrompt),
@@ -131,9 +145,10 @@ Return only a JSON object matching this schema:
     /// Build prompt for workout generation task.
     static func buildWorkoutGenerationPrompt(
         snapshotJSON: String,
-        schemaJSON: String
+        schemaJSON: String,
+        units: String
     ) -> [ChatMessage] {
-        let systemPrompt = getSystemPrompt(units: "imperial")
+        let systemPrompt = getSystemPrompt(units: units)
         
         return [
             ChatMessage(role: .system, content: systemPrompt),
@@ -155,9 +170,10 @@ Return only a JSON object matching this schema:
     /// Build prompt for weekly review task.
     static func buildWeeklyReviewPrompt(
         snapshotJSON: String,
-        schemaJSON: String
+        schemaJSON: String,
+        units: String
     ) -> [ChatMessage] {
-        let systemPrompt = getSystemPrompt(units: "imperial")
+        let systemPrompt = getSystemPrompt(units: units)
         
         return [
             ChatMessage(role: .system, content: systemPrompt),
@@ -179,9 +195,10 @@ Return only a JSON object matching this schema:
     /// Build prompt for today recommendation task.
     static func buildTodayRecommendationPrompt(
         snapshotJSON: String,
-        schemaJSON: String
+        schemaJSON: String,
+        units: String
     ) -> [ChatMessage] {
-        let systemPrompt = getSystemPrompt(units: "imperial")
+        let systemPrompt = getSystemPrompt(units: units)
         
         return [
             ChatMessage(role: .system, content: systemPrompt),
@@ -203,9 +220,10 @@ Return only a JSON object matching this schema:
     /// Build prompt for plan personalization task.
     static func buildPlanPersonalizationPrompt(
         snapshotJSON: String,
-        schemaJSON: String
+        schemaJSON: String,
+        units: String
     ) -> [ChatMessage] {
-        let systemPrompt = getSystemPrompt(units: "imperial")
+        let systemPrompt = getSystemPrompt(units: units)
         
         return [
             ChatMessage(role: .system, content: systemPrompt),
@@ -227,9 +245,10 @@ Return only a JSON object matching this schema:
     /// Build prompt for run comment task.
     static func buildRunCommentPrompt(
         snapshotJSON: String,
-        schemaJSON: String
+        schemaJSON: String,
+        units: String
     ) -> [ChatMessage] {
-        let systemPrompt = getSystemPrompt(units: "imperial")
+        let systemPrompt = getSystemPrompt(units: units)
         
         return [
             ChatMessage(role: .system, content: systemPrompt),
@@ -323,6 +342,8 @@ struct Snapshot: Codable {
     let signals: AdjustmentSignalsDTO
     let constraints: ConstraintSummary
     let recentRuns: [RunSummary]
+    /// Contract §4: present only when a flag is active.
+    var flags: FlagsDTO? = nil
     
     func toJSON() -> String? {
         guard let data = try? JSONEncoder().encode(self) else { return nil }
@@ -333,7 +354,7 @@ struct Snapshot: Codable {
 /// Profile summary (aggregates only).
 struct ProfileSummary: Codable {
     let experience: String  // "returning_runner", "new_runner", etc.
-    let easyPaceSecPerKm: Double
+    let easyPaceSecPerKm: Double?   // nil when unknown (never 0)
     let daysPerWeek: Int
     let longRunDay: String  // "Sun", "Sat", etc.
 }
@@ -348,6 +369,14 @@ struct GoalSummary: Codable {
     let startKg: Double?    // For weight goals
     let targetKg: Double?
     let feasibility: String?  // "ambitious", "moderate", "conservative"
+    var targetDate: String? = nil  // weight goals, plan-time-zone day
+}
+
+/// Active flags (contract §4). Fields are omitted unless set.
+struct FlagsDTO: Codable, Equatable {
+    var fuel: Bool?
+    var illness: Bool?
+    var returningAfterGapDays: Int?
 }
 
 /// Plan snapshot (short refs only).
@@ -386,8 +415,8 @@ struct AdjustmentSignalsDTO: Codable {
 struct WeightSignalDTO: Codable {
     let currentKg: Double
     let avg7dKg: Double
-    let goalKg: Double
-    let trajectoryKgToday: Double
+    let goalKg: Double?
+    let trajectoryKgToday: Double?
     let weeklyRateKg: Double
     let status: String  // "on_track", "slightly_behind", "behind"
 }
@@ -395,7 +424,7 @@ struct WeightSignalDTO: Codable {
 /// Pace signal DTO (simplified for LLM).
 struct PaceSignalDTO: Codable {
     let equivalentEffortPaceSecPerKm: Double
-    let goalPaceSecPerKm: Double
+    let goalPaceSecPerKm: Double?
     let deltaPercent: Double
     let status: String  // "on_track", "improving", "needs_work"
 }

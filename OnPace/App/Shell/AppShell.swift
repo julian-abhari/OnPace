@@ -46,6 +46,7 @@ struct AppShell: View {
         }
         .confirmDestructive($router.confirm)
         .toast($router.toast, bottomInset: 64)
+        .task(id: scenePhase) { if scenePhase == .active { await deps.refreshCoachStatus() } }
         .onAppear { router.syncOnboarding(hasActivePlan: plans.current != nil) }
         .onChange(of: plans.current != nil) { _, hasPlan in router.syncOnboarding(hasActivePlan: hasPlan) }
         // Sync triggers (HEALTHKIT_WORKOUTKIT §3.2, §5.3, §7.1). `SyncCoordinator` never overlaps runs.

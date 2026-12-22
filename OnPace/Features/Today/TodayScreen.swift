@@ -29,6 +29,7 @@ struct TodayScreen: View {
     @State private var actions: WorkoutActions
     @State private var dayTick = 0
     @State private var confirmSkip = false
+    @State private var coachNote = TodayCoachNoteModel()
 
     init(exporter: any WatchExporting, clock: any Clock, settings: any WatchSettingsStoring = InMemoryWatchSettingsStore()) {
         _actions = State(initialValue: WorkoutActions(exporter: exporter, clock: clock, settings: settings))
@@ -64,6 +65,7 @@ struct TodayScreen: View {
         .refreshable { await deps.syncCoordinator?.run(.pullToRefresh) }
         .screenBackground()
         .toolbar(.hidden, for: .navigationBar)
+        .task(id: dayTick) { await coachNote.load(context: context, deps: deps) }
         .onChange(of: scenePhase) { _, phase in if phase == .active { dayTick += 1 } }
         .id(dayTick)
         .confirmationDialog(Strings.Today.skipTitle, isPresented: $confirmSkip, titleVisibility: .visible) {
@@ -126,12 +128,29 @@ struct TodayScreen: View {
                     primaryTitle: actions.watch.isSending ? Strings.WatchSend.sending : (onWatch ? Strings.WatchSend.sendAgain : Strings.Workout.sendToWatch),
                     onPrimary: { send(id) })
                 moreMenu(id)
+                coachNoteView
             }
         case .completed(let model, let id, let actual):
             VStack(alignment: .leading, spacing: Spacing.md) {
                 WorkoutCard(model: model, onDetails: { router.push(.workoutDetail(id: id)) })
                 if let actual { ActualVsPlanned(actual: actual) }
             }
+        }
+    }
+
+    /// SCREENS C5: the coach's line for today, or the template "why" when the coach is off.
+    @ViewBuilder private var coachNoteView: some View {
+        if let note = coachNote.note {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                Label(note.isCoach ? Strings.CoachUI.todayNoteLabel : Strings.CoachUI.todayWhyLabel,
+                      systemImage: note.isCoach ? "sparkles" : "lightbulb")
+                    .font(AppFont.label).foregroundStyle(ThemeColors.textSecondary)
+                Text(note.text).font(AppFont.callout).fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Spacing.md)
+            .card()
+            .accessibilityElement(children: .combine)
         }
     }
 
