@@ -34,6 +34,9 @@ extension Strings {
         static let offlineBannerHint = "Open Tailscale and try again."
         /// Shown in place of a chat reply that gave calorie targets or medical advice (hard rules 5 and 6).
         static let replyWithheld = "I held back that reply because it strayed into calorie or medical advice, which Next Mile doesn't give. For food questions, talk with a doctor or dietitian. For pain, dizziness or illness, rest and see a clinician. Ask me about your training and I'm glad to help."
+        static let askAboutRun = "Ask coach about this run"
+        static let askingAboutRun = "Asking your coach"
+        static let runCommentUnavailable = "Your coach couldn't comment just now. Try again later."
         static let offlineCantReach = "Can't reach your coach. Is Tailscale on?"
         static let notSetUpTitle = "Coach is optional"
         static let notSetUpMessage = "Connect a coach to chat, get weekly reviews and workout ideas. Everything else in Next Mile works without one."

@@ -135,3 +135,64 @@ final class PlanAdjustCoachTests: XCTestCase {
         XCTAssertEqual(model.proposal?.headline, "Second")
     }
 }
+
+// MARK: - Run Detail coach comment (SCREENS G3)
+
+@MainActor
+final class RunCommentTests: XCTestCase {
+    private var container: ModelContainer!
+    private var deps: DependencyContainer!
+    private var run: CompletedRun!
+    private var layout: AdjustmentFixtures.Layout!
+
+    override func setUp() async throws {
+        container = try ModelContainerFactory.makeInMemoryContainer()
+        deps = DependencyContainer.mock()
+        let clock = MockClock(referenceDate: AdjustmentFixtures.today.date.addingTimeInterval(9 * 3600))
+        deps.clock = clock
+        deps.missDetector = MissDetector(clock: clock, planTimeZoneIdentifier: AdjustmentFixtures.tz)
+        deps.modelContainer = container
+        layout = AdjustmentFixtures.layout()
+        _ = AdjustmentFixtures.materialize(layout, in: container.mainContext)
+        let monday = AdjustmentFixtures.monday.dayOffset(14).date.addingTimeInterval(7 * 3600)   // W3-D1, easy 5 km
+        run = CompletedRun(hkWorkoutUUID: UUID(), startDate: monday, endDate: monday.addingTimeInterval(1_980), durationSeconds: 1_980,
+                           distanceMeters: 5_000, avgPaceSecPerKm: 396, avgHeartRate: 148,
+                           matchedPlannedWorkoutID: layout.id(week: 2, slot: 0), effortClass: .easy)
+        container.mainContext.insert(run)
+        try container.mainContext.save()
+    }
+
+    private func comment(_ text: String) -> String { #"{"schemaVersion":1,"comment":"\#(text)"}"# }
+
+    func test_comment_isGeneratedWithRunAggregates_andCachedOnTheRun() async throws {
+        let client = ScriptedLLMClient(raw: [comment("Steady and easy, just as planned. Nice work.")])
+        deps.llmClient = client
+        let outcome = await RunCommentGenerator(context: container.mainContext, deps: deps).generate(for: run)
+        XCTAssertEqual(outcome, .written("Steady and easy, just as planned. Nice work."))
+        XCTAssertEqual(run.coachComment, "Steady and easy, just as planned. Nice work.")
+        let snapshot = try XCTUnwrap(client.calls.first?.snapshot)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(snapshot.utf8)) as? [String: Any])
+        let focus = try XCTUnwrap(object["run"] as? [String: Any])
+        XCTAssertEqual(focus["distM"] as? Double, 5_000)
+        XCTAssertEqual(focus["avgPaceSecPerKm"] as? Double, 396)
+        XCTAssertEqual(focus["date"] as? String, "2026-12-21")
+        XCTAssertEqual((focus["planned"] as? [String: Any])?["type"] as? String, "easy")
+        XCTAssertEqual(object["today"] as? String, "2026-12-21", "the usual aggregates ride along")
+    }
+
+    func test_unavailableCoach_writesNothing() async {
+        deps.llmClient = ScriptedLLMClient([.failure(LLMError.unreachable("offline"))])
+        let outcome = await RunCommentGenerator(context: container.mainContext, deps: deps).generate(for: run)
+        XCTAssertEqual(outcome, .unavailable)
+        XCTAssertNil(run.coachComment)
+    }
+
+    func test_commentWithACaloriePrescription_orMedicalAdvice_isNeverStored() async {
+        for bad in ["Great run. Next time eat 1,500 calories less per day.", "Sounds like a stress fracture, take ibuprofen."] {
+            deps.llmClient = ScriptedLLMClient(raw: [comment(bad), comment(bad)])
+            let outcome = await RunCommentGenerator(context: container.mainContext, deps: deps).generate(for: run)
+            XCTAssertEqual(outcome, .unavailable, bad)
+            XCTAssertNil(run.coachComment, bad)
+        }
+    }
+}

@@ -22,6 +22,9 @@ struct RunDetailScreen: View {
 
     @State private var model: RunDetailViewModel?
     @State private var showsMatchSheet = false
+    @State private var commentState: CommentState = .idle
+
+    private enum CommentState { case idle, asking, failed }
 
     init(runID: UUID) {
         self.runID = runID
@@ -85,7 +88,7 @@ struct RunDetailScreen: View {
                 planCard(model)
                 matchCard(model, run: run)
                 sourceCard(model)
-                if let comment = model.coachComment { commentCard(comment) }
+                if let comment = model.coachComment { commentCard(comment) } else if let run { askCoachCard(run) }
             }
         }
     }
@@ -207,6 +210,34 @@ struct RunDetailScreen: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
         .accessibilityElement(children: .combine)
+    }
+
+    /// On demand only, and only when a coach is set up (offline / not set up: the card is simply absent).
+    @ViewBuilder private func askCoachCard(_ run: CompletedRun) -> some View {
+        switch deps.llmClient.connectionStatus {
+        case .notConfigured, .offline, .error: EmptyView()
+        case .connected, .unknown:
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                Button {
+                    commentState = .asking
+                    Task {
+                        let outcome = await RunCommentGenerator(context: modelContext, deps: deps).generate(for: run)
+                        commentState = outcome == .unavailable ? .failed : .idle
+                    }
+                } label: {
+                    if commentState == .asking {
+                        HStack(spacing: Spacing.sm) { ProgressView(); Text(Strings.CoachUI.askingAboutRun) }
+                    } else {
+                        Label(Strings.CoachUI.askAboutRun, systemImage: "sparkles")
+                    }
+                }
+                .buttonStyle(.secondary)
+                .disabled(commentState == .asking)
+                if commentState == .failed {
+                    Text(Strings.CoachUI.runCommentUnavailable).font(AppFont.caption).foregroundStyle(ThemeColors.textSecondary)
+                }
+            }
+        }
     }
 
     private func commentCard(_ comment: String) -> some View {

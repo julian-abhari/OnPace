@@ -183,7 +183,7 @@ actor CoachService {
             case .ok(let dto):
                 let text = dto.comment.trimmingCharacters(in: .whitespacesAndNewlines)
                 var problems = text.isEmpty ? ["comment must not be empty"] : []
-                problems += CoachPipeline.textProblems([text])
+                problems += CoachPipeline.chatReplyProblems(text)   // calorie targets and medical advice never reach the card
                 return problems.isEmpty ? .ok(RunComment(comment: CoachPipeline.clip(text, 240))) : .problems(problems)
             }
         }
