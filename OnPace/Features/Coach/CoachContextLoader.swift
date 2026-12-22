@@ -13,6 +13,9 @@ import SwiftData
 struct CoachContextLoader {
     let context: ModelContext
     let clock: Clock
+    /// The app's miss detector; with it the snapshot carries the same signals the rule engine uses (weight, energy,
+    /// fuel flag, misses excluding sick/injured). Without it (bare previews) those signals are simply absent.
+    var missDetector: MissDetecting?
 
     var plan: TrainingPlan? { (try? context.fetch(FetchDescriptor<TrainingPlan>()))?.current }
     var profile: UserProfile? { (try? context.fetch(FetchDescriptor<UserProfile>()))?.first }
@@ -29,7 +32,23 @@ struct CoachContextLoader {
 
     func snapshotJSON() -> String {
         let day = today ?? CalendarDay(date: clock.now, timeZoneIdentifier: "America/Chicago")
-        return CoachSnapshotBuilder.json(plan: plan, profile: profile, goals: goals, runs: runs, today: day)
+        return CoachSnapshotBuilder.json(plan: plan, profile: profile, goals: goals, runs: runs, today: day, input: adjustmentInput())
+    }
+
+    /// Signals, validation context and flags from stored data (same builder as Plan Adjust); nil without a plan or detector.
+    func adjustmentInput(trigger: AdjustmentTrigger = .manual) -> AdjustmentInput? {
+        guard let missDetector, let plan, let today else { return nil }
+        return AdjustmentInputBuilder(missDetector: missDetector).build(
+            plan: plan, today: today, runs: runs,
+            weights: (try? context.fetch(FetchDescriptor<BodyMassSample>())) ?? [],
+            energyDays: (try? context.fetch(FetchDescriptor<EnergyDay>())) ?? [],
+            goals: goals, heightCm: profile?.heightCm, trigger: trigger)
+    }
+
+    /// Ref map matching `snapshotJSON()`, for converting the model's operations.
+    func environment() -> ProposalEnvironment? {
+        guard let today else { return nil }
+        return CoachSnapshotBuilder.environment(plan: plan, today: today)
     }
 
     /// Rationale for today's planned run (the rule-based answer to "Explain today's run"), nil on rest days / no plan.

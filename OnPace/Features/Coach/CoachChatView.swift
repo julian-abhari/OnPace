@@ -24,7 +24,7 @@ private struct CoachChatContent: View {
     @FocusState private var composerFocused: Bool
 
     init(deps: DependencyContainer, context: ModelContext) {
-        let loader = CoachContextLoader(context: context, clock: deps.clock)
+        let loader = CoachContextLoader(context: context, clock: deps.clock, missDetector: deps.missDetector)
         _model = State(initialValue: CoachChatViewModel(
             service: deps.coachService,
             status: { deps.llmClient.connectionStatus },

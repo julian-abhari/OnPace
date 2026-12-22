@@ -9,17 +9,20 @@ Test commands (scripts live in the session scratchpad; re-create if gone):
 ## Done
 - m9 removed unvalidated LLMClient generate* methods (tests use a test-only helper over rawStructuredCompletion)
 - M1 task prompts take units from the snapshot (tests metric+imperial)
+- B1: `PlanGateValidator` (AdjustmentGate over fresh PlanSnapshot + full PlanValidationContext via AdjustmentInputBuilder); `CoachService(validatorProvider:)` + per-call `validator:` override; container sets `modelContainer` (OnPaceApp one line) and builds the service with the provider. Tests: CoachValidationTests.
+- M8 generated workout limits (WorkoutSpecMapper.limitProblems, feeds repair); m1 temperature (structured clamp 0.2-0.4, chat = setting+0.3); m2 budget from config; m4 snapshot fields (signals via AdjustmentInput, flags, forbiddenOps, plan-day dates, optional easy pace, run type); M2 service swap on config change (container side).
 
 ## In progress
-- B1
+- (nothing uncommitted)
 
 ## Next
-1. B1 validator adapter (per-call, fresh snapshot + full context); container never nil
 2. Surfaces: Plan Adjust "Ask coach", Today note, Run Detail comment, plan personalization, onboarding coach step
-3. M2, M8, M12, M13, M14, m1, m2, m4, m6, T1-T3 T6 T7, ui-a11y M5
+3. M2 (chat VM resolves service per send), M12, M13, M14, m6, T1-T3 T6 T7, ui-a11y M5
 
 ## Gotchas / decisions
 - Units for task prompts come from the snapshot's `"units"` field (`PromptBuilder.units(fromSnapshot:)`), not a service default.
 
 ## How to verify
 - Run touched test classes; whole OnPaceTests once at the end.
+- Spec ambiguity to report (not changed): `insertStepBackWeek.afterWeek` is passed through as a 0-based week index, but the snapshot shows weeks 1-based (`W3` = index 2), so a model saying "after week 6" means index 5. Product/spec call.
+- Test scripts: b3-bt.sh (build-for-testing), b3-t.sh Class... (retries on simulator Busy) in the session scratchpad.

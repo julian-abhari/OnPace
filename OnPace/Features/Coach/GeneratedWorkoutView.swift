@@ -24,7 +24,7 @@ private struct GeneratedWorkoutContent: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     init(draft: GeneratedWorkoutDraft, deps: DependencyContainer, context: ModelContext) {
-        let loader = CoachContextLoader(context: context, clock: deps.clock)
+        let loader = CoachContextLoader(context: context, clock: deps.clock, missDetector: deps.missDetector)
         _model = State(initialValue: GeneratedWorkoutViewModel(
             draft: draft, context: context, watch: deps.watchExporter, clock: deps.clock,
             coachAvailable: { ChatAvailability(deps.llmClient.connectionStatus) == .ready },

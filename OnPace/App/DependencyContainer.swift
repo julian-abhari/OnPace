@@ -8,6 +8,7 @@
 import Foundation
 import HealthKit
 import Observation
+import SwiftData
 
 // MARK: - Shared Chat Types
 
@@ -82,9 +83,20 @@ final class DependencyContainer {
         let client = llmClient
         let id = ObjectIdentifier(client as AnyObject)
         if let cached = cachedCoachService, cached.clientID == id { return cached.service }
-        let service = CoachService(client: client, validator: nil, stripThinking: llmConfig.stripThinking)
+        let source = CoachValidatorSource(self)
+        let service = CoachService(client: client, validatorProvider: { await source.validator() },
+                                   stripThinking: llmConfig.stripThinking, budget: llmConfig.tokenBudget)
         cachedCoachService = (id, service)
         return service
+    }
+
+    /// The store the coach validates proposals against (set by the app at launch; nil only in bare test containers).
+    @ObservationIgnored var modelContainer: ModelContainer?
+
+    /// A validator over a fresh plan snapshot and the full context, or nil when there is no plan to check against.
+    @MainActor func makeCoachValidator() -> PlanValidating? {
+        guard let modelContainer else { return nil }
+        return CoachValidation(container: modelContainer, missDetector: missDetector, clock: clock).validator()
     }
 
     /// Applies new connection settings: stores the key-free snapshot and, in the live app, rebuilds the client.

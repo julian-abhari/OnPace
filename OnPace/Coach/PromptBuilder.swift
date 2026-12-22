@@ -70,7 +70,8 @@ You must follow these rules:
         plan: CoachPlanSnapshot,
         signals: AdjustmentSignalsDTO,
         constraints: ConstraintSummary,
-        recentRuns: [RunSummary] = []
+        recentRuns: [RunSummary] = [],
+        flags: FlagsDTO? = nil
     ) -> Snapshot {
         Snapshot(
             schemaVersion: 1,
@@ -81,7 +82,8 @@ You must follow these rules:
             plan: plan,
             signals: signals,
             constraints: constraints,
-            recentRuns: recentRuns
+            recentRuns: recentRuns,
+            flags: flags
         )
     }
     
@@ -338,6 +340,8 @@ struct Snapshot: Codable {
     let signals: AdjustmentSignalsDTO
     let constraints: ConstraintSummary
     let recentRuns: [RunSummary]
+    /// Contract §4: present only when a flag is active.
+    var flags: FlagsDTO? = nil
     
     func toJSON() -> String? {
         guard let data = try? JSONEncoder().encode(self) else { return nil }
@@ -348,7 +352,7 @@ struct Snapshot: Codable {
 /// Profile summary (aggregates only).
 struct ProfileSummary: Codable {
     let experience: String  // "returning_runner", "new_runner", etc.
-    let easyPaceSecPerKm: Double
+    let easyPaceSecPerKm: Double?   // nil when unknown (never 0)
     let daysPerWeek: Int
     let longRunDay: String  // "Sun", "Sat", etc.
 }
@@ -363,6 +367,14 @@ struct GoalSummary: Codable {
     let startKg: Double?    // For weight goals
     let targetKg: Double?
     let feasibility: String?  // "ambitious", "moderate", "conservative"
+    var targetDate: String? = nil  // weight goals, plan-time-zone day
+}
+
+/// Active flags (contract §4). Fields are omitted unless set.
+struct FlagsDTO: Codable, Equatable {
+    var fuel: Bool?
+    var illness: Bool?
+    var returningAfterGapDays: Int?
 }
 
 /// Plan snapshot (short refs only).
@@ -401,8 +413,8 @@ struct AdjustmentSignalsDTO: Codable {
 struct WeightSignalDTO: Codable {
     let currentKg: Double
     let avg7dKg: Double
-    let goalKg: Double
-    let trajectoryKgToday: Double
+    let goalKg: Double?
+    let trajectoryKgToday: Double?
     let weeklyRateKg: Double
     let status: String  // "on_track", "slightly_behind", "behind"
 }
@@ -410,7 +422,7 @@ struct WeightSignalDTO: Codable {
 /// Pace signal DTO (simplified for LLM).
 struct PaceSignalDTO: Codable {
     let equivalentEffortPaceSecPerKm: Double
-    let goalPaceSecPerKm: Double
+    let goalPaceSecPerKm: Double?
     let deltaPercent: Double
     let status: String  // "on_track", "improving", "needs_work"
 }

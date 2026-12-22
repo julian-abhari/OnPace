@@ -95,7 +95,7 @@ final class LLMConfigTests: XCTestCase {
     func test_structuredTemperature() {
         let config = LLMConfig()
         
-        XCTAssertEqual(config.structuredTemperature, 0.3, accuracy: 0.001)
+        XCTAssertEqual(config.structuredTemperature, 0.4, accuracy: 0.001)
     }
     
     func test_chatTemperature() {

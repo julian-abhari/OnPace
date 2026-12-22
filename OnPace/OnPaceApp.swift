@@ -29,6 +29,7 @@ struct OnPaceApp: App {
             dependencies = DependencyContainer.live
             dependencies.configureLiveServices()
         }
+        dependencies.modelContainer = container
         let router = AppRouter()
         if launch.skipOnboarding { router.deferOnboarding() }
         if let tab = launch.tab { router.selectedTab = tab }
