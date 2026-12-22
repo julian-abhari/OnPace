@@ -589,6 +589,15 @@ enum TrainingConstants {
         static let metersPerKilometer: Double = 1_000
     }
     
+    // MARK: Watch export (HEALTHKIT_WORKOUTKIT.md §6, §7)
+    
+    enum WatchExport {
+        /// Rolling window kept on the Watch: today plus the next 6 days (§7.1).
+        static let windowDays: Int = 7
+        /// Heart-rate zone alert added to easy and long runs when "Easy-day pace guard" is on (§6).
+        static let easyGuardHeartRateZone: Int = 2
+    }
+    
     // MARK: Health sync (HEALTHKIT_WORKOUTKIT.md §3, §4)
     
     enum HealthSync {

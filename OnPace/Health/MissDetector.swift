@@ -59,7 +59,7 @@ struct MissDetector: MissDetecting {
         plannedWorkouts: [PlannedWorkout],
         matchedRunIDs: Set<UUID>,
         unknownHistory: Bool = false
-    ) async -> [MissDetectionEvent] {
+    ) -> [MissDetectionEvent] {
         
         var newMisses: [MissDetectionEvent] = []
         
@@ -123,8 +123,9 @@ struct MissDetector: MissDetecting {
                 return consecutiveCount  // Completed run stops the count
             }
             
-            // Skip paused/skipped - they don't count and don't break the streak
-            if workout.status == .paused || workout.status == .skipped {
+            // Skip paused/skipped/moved - they don't count and don't break the streak. A moved original was
+            // handled by moving it (spec §5.3, owner decision Dec 22 2026); its copy is judged on the new day.
+            if workout.status == .paused || workout.status == .skipped || workout.status == .moved {
                 continue
             }
             
@@ -140,11 +141,6 @@ struct MissDetector: MissDetecting {
                 }
                 
                 // This is a counting miss
-                consecutiveCount += 1
-            }
-            
-            // For moved/markedDone: they count as misses (user handled them)
-            if workout.status == .moved {
                 consecutiveCount += 1
             }
         }

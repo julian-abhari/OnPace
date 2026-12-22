@@ -122,7 +122,7 @@ Domain model `WorkoutSpec` (see `DATA_MODEL.md` §3) → WorkoutKit:
 ### Rules
 - **Pre-validate** the spec in `WorkoutSpec.validate()` before constructing WorkoutKit objects: distances/times > 0, iterations ≥ 1, ranges ordered. Developer reports describe a fatal error on invalid workouts, so never pass unvalidated values.
 - Use `CustomWorkout.supportsActivity(.running)` and `supportsAlert(_:activity:location:)`; if an alert isn't supported, **drop that alert and keep the step goal** (and tell the UI so the detail screen shows the target in-app).
-- **Easy and long runs default to no alert** (`goal: .open` or a distance/time goal) so she is not chasing pace on easy days. Use HR zone 2 or an optional alert only if she enables "Easy-day pace guard" in Settings.
+- **Easy and long runs default to no alert** (`goal: .open` or a distance/time goal) so she is not chasing pace on easy days. Use HR zone 2 or an optional alert only if she enables "Easy-day pace guard" in Settings (implemented as a zone 2 alert on by-feel steps of easy and long runs).
 - Custom step names: available on newer OS versions (watchOS 11 / iOS 18 era); gate with `#available` and skip names on iOS 17.
 - Indoor runs: pace alerts require newer watchOS (watchOS 11 added indoor pace alerts); fall back to no alert.
 - Keep workouts reasonable: ≤ 40 steps total after expansion.
@@ -142,6 +142,7 @@ sendToWatch(workout):
 ```
 - Scheduled workouts appear in a dedicated area of the Workout app on the watch, with the app's icon and name. Syncing is local between the paired devices.
 - Per WWDC23 notes, the watch shows scheduled workouts for roughly the next 7 days and the previous 7 days. An unofficial forum report suggests a cap of 50 upcoming scheduled workouts, with past ones not counting. Treat both as soft limits and design a **rolling window**: schedule at most the next 7 days.
+- **Desired set (one source of truth):** upcoming planned runs inside the 7-day window when the toggle is on, plus every run marked sent (`watchScheduledAt`). Moved, skipped, completed and paused runs are never desired. A moved run's copy inherits the sent marker.
 - **Reconcile** on app open and after any plan change: query `WorkoutScheduler.shared.scheduledWorkouts`; remove entries for workouts that were changed, moved, or skipped; (re)schedule changed ones. `removeAllWorkouts()` + re-schedule is an acceptable reset if sync looks stale.
 - Completion state on scheduled items is only a hint; **HealthKit is the source of truth** for whether a run happened.
 - Settings toggle: **"Keep the next 7 days on my Watch"** (default **off** in v1; Send to Watch is manual).

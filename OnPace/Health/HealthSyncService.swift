@@ -132,7 +132,7 @@ actor HealthSyncService: ModelActor {
             matchRuns(summary: &summary)
             // A failed workout read means the run list may be stale: never record misses from it.
             let canDetectMisses = workoutsRead && summary.runHistoryKnown
-            await detectMisses(canDetect: canDetectMisses, summary: &summary)
+            detectMisses(canDetect: canDetectMisses, summary: &summary)
             try modelContext.save()
         } catch {
             modelContext.rollback()
@@ -291,7 +291,7 @@ actor HealthSyncService: ModelActor {
     
     private func matchRuns(summary: inout HealthSyncSummary) {
         let runs = ((try? modelContext.fetch(FetchDescriptor<CompletedRun>(
-            predicate: #Predicate { $0.matchedPlannedWorkoutID == nil },
+            predicate: #Predicate { $0.matchedPlannedWorkoutID == nil && $0.userUnmatched == false },
             sortBy: [SortDescriptor(\.startDate)]))) ?? [])
         guard !runs.isEmpty else { return }
         
@@ -319,7 +319,8 @@ actor HealthSyncService: ModelActor {
                 summary.matches.append(.init(runID: runID, plannedWorkoutID: workoutID,
                                              completionRatio: ratio, isPartial: ratio < 0.5))
             case .adjacentDayPrompt(let promptRunID, let workoutID, _, _):
-                // Never auto-matched: the UI asks "Did this count for Tuesday's run?".
+                // Never auto-matched: the UI asks "Did this count for Tuesday's run?". A "No" is remembered.
+                if runsByID[promptRunID]?.adjacentPromptDeclined == true { continue }
                 summary.adjacentDayPrompts.append(.init(runID: promptRunID, plannedWorkoutID: workoutID))
             case .extraRun:
                 summary.extraRunIDs.append(runID)
@@ -331,11 +332,11 @@ actor HealthSyncService: ModelActor {
     
     // MARK: Misses
     
-    private func detectMisses(canDetect: Bool, summary: inout HealthSyncSummary) async {
+    private func detectMisses(canDetect: Bool, summary: inout HealthSyncSummary) {
         let workouts = (try? modelContext.fetch(FetchDescriptor<PlannedWorkout>(sortBy: [SortDescriptor(\.date)]))) ?? []
         let matchedRunIDs = Set(workouts.compactMap(\.matchedRunID))
         
-        let events = await missDetector.detectMisses(
+        let events = missDetector.detectMisses(
             plannedWorkouts: workouts,
             matchedRunIDs: matchedRunIDs,
             unknownHistory: !canDetect
@@ -347,12 +348,17 @@ actor HealthSyncService: ModelActor {
             // The detector's default label ("busy") is not user input; an auto-detected miss is
             // recorded as `.other` and PlannedWorkout.missReason stays nil until the user answers.
             let reason = workout.missReason ?? .other
-            modelContext.insert(MissEvent(
-                plannedWorkoutID: workout.id,
-                detectedAt: clock.now,
-                reason: reason
-            ))
-            summary.newMissWorkoutIDs.append(workout.id)
+            // One event per workout: a workout that flips back to planned (unmatch, manual undo) and is
+            // missed again reopens its existing event instead of adding a duplicate.
+            let workoutID = workout.id
+            let existing = (try? modelContext.fetch(FetchDescriptor<MissEvent>(
+                predicate: #Predicate { $0.plannedWorkoutID == workoutID })))?.first
+            if let existing {
+                if existing.resolution == .markedDone { existing.resolution = nil }
+            } else {
+                modelContext.insert(MissEvent(plannedWorkoutID: workoutID, detectedAt: clock.now, reason: reason))
+            }
+            summary.newMissWorkoutIDs.append(workoutID)
         }
         
         let consecutive = missDetector.countConsecutiveMisses(plannedWorkouts: workouts, upToDate: clock.now)

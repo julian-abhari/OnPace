@@ -27,7 +27,7 @@ struct OnPaceApp: App {
                 fatalError("Could not create ModelContainer: \(error)")
             }
             dependencies = DependencyContainer.live
-            dependencies.configureLiveServices()
+            MainActor.assumeIsolated { dependencies.configureLiveServices(modelContainer: container) }
         }
         let router = AppRouter()
         if launch.skipOnboarding { router.deferOnboarding() }
