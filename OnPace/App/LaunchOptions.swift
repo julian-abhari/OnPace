@@ -54,6 +54,7 @@ struct LaunchOptions {
         case "healthAndWatch": options.route = .healthAndWatch
         case "profileAndGoals": options.route = .profileAndGoals
         case "weeklyReview": options.route = .weeklyReview
+        case "generatedWorkout": options.route = DemoCoachClient.demoDraft.map { .generatedWorkoutPreview($0) }
         default: break
         }
         return options

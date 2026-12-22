@@ -42,6 +42,10 @@ final class DemoCoachClient: LLMClient, @unchecked Sendable {
     func rawStructuredCompletion(task: CoachTask, snapshot: String, repair: RepairRequest?) async throws -> String {
         try gate()
         try? await Task.sleep(for: .milliseconds(500))
+        return try structuredJSON(task)
+    }
+
+    func structuredJSON(_ task: CoachTask) throws -> String {
         switch task {
         case .generatedWorkout:
             return """
@@ -56,13 +60,20 @@ final class DemoCoachClient: LLMClient, @unchecked Sendable {
             """
         case .weeklyReview:
             return """
-            {"schemaVersion":1,"summary":"You completed 3 of 4 runs and kept your long run on track.",
+            {"schemaVersion":1,"summary":"A steady start to the week. Keep your long run protected.",
             "takeaways":["Consistency is solid.","Easy days stayed easy, which is exactly the point."],
             "nextWeekFocus":"Protect the long run and keep easy days conversational.","needsAdjustment":false,"safetyFlags":["none"]}
             """
         default:
             throw LLMError.notConfigured
         }
+    }
+
+    /// The demo tempo workout as a preview draft (`-ui-route generatedWorkout`).
+    static var demoDraft: GeneratedWorkoutDraft? {
+        let json = (try? DemoCoachClient(status: .connected(latencyMs: 1)).structuredJSON(.generatedWorkout)) ?? ""
+        guard let generated = try? JSONDecoder().decode(GeneratedWorkout.self, from: Data(json.utf8)) else { return nil }
+        return GeneratedWorkoutDraft(coach: generated)
     }
 
     // Unused by the UI screens.

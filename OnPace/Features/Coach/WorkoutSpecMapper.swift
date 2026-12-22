@@ -68,3 +68,11 @@ enum WorkoutSpecMapper {
         }
     }
 }
+
+extension GeneratedWorkoutDraft {
+    /// A draft from a coach workout, or nil when the mapped spec fails validation (never shown).
+    init?(coach generated: GeneratedWorkout) {
+        guard let spec = WorkoutSpecMapper.map(generated.workout).spec else { return nil }
+        self.init(spec: spec, source: .coach, rationale: generated.rationale, effortHint: generated.effortHint)
+    }
+}

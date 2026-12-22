@@ -83,6 +83,24 @@ extension Strings {
         static let repeatsFormat = "Repeat"
         static func repeats(_ n: Int) -> String { "Repeat \(n)x" }
         static let byFeel = "By feel"
+        static let stepWork = "Work"
+        static let stepRecovery = "Recovery"
+        static func heartRateZone(_ zone: Int) -> String { "Heart rate zone \(zone)" }
+        static func heartRateRange(_ lo: Int, _ hi: Int) -> String { "\(lo)–\(hi) bpm" }
+        static func rpe(_ level: Int) -> String { "Effort \(level) of 10" }
+        static let estDistance = "Distance"
+        static let estDuration = "Time"
+        static let estimateNote = "Estimated from your easy pace."
+        static let regenerateOffline = "Regenerate needs your coach."
+        static let sendingToWatch = "Sending..."
+        static let savedReplaced = "Replaced the run on that day."
+        static let saveRejectedTitle = "That change breaks a training guardrail"
+        static let saveRejectedMessage = "Nothing was changed. Pick another day or regenerate."
+        static let pickDayHint = "Pick a day in the next two weeks."
+        static let dayRest = "Rest day"
+        static let dayFree = "Free"
+        static let completedDay = "Completed"
+        static let saveFailed = "Couldn't save to your plan. Try again."
         static let rationale = "Why this workout"
         static let regenerating = "Asking your coach for another idea..."
         static let watchSent = "Sent to Watch"
@@ -103,11 +121,28 @@ extension Strings {
         static let reviewLoading = "Putting your week together..."
         static let reviewEmptyTitle = "No review yet"
         static let reviewEmptyMessage = "Your first review appears after a week of training. Log a run and check back."
+        static let reviewRuns = "Runs"
         static let reviewPlanned = "Planned"
         static let reviewCompleted = "Completed"
         static let reviewDistance = "Distance"
         static let reviewTime = "Time"
         static func reviewRuns(_ done: Int, of planned: Int) -> String { "\(done) of \(planned)" }
+        static let ruleSummaryNoRuns = "No runs were planned this week."
+        static func ruleSummary(done: Int, planned: Int, distance: String) -> String {
+            "You completed \(done) of \(planned) planned runs and covered \(distance)."
+        }
+        static let ruleRestWeek = "A lighter week is part of the plan. Recover well."
+        static let ruleAllDone = "You hit every run this week. That consistency is what builds fitness."
+        static func ruleSomeDone(_ n: Int) -> String { n == 1 ? "One run done. Any week you keep moving counts." : "\(n) runs done. Any week you keep moving counts." }
+        static let ruleNoneDone = "A quiet week. Your plan is still here whenever you're ready, and the next run is an easy one to start with."
+        static let ruleOneMiss = "One run didn't happen, and that's fine. Nothing gets doubled up to catch up."
+        static let ruleTwoInARow = "Two in a row is a signal, not a failure. Let's make the next one easier to win."
+        static let ruleOnTarget = "Your distance matched the plan this week."
+        static let ruleNextRecovery = "Next week is lighter on purpose. Enjoy it and come back fresh."
+        static func ruleNextFocus(week: Int) -> String { "Week \(week) is next. Keep easy days conversational and protect the long run." }
+        static let ruleNextFocusEnd = "Keep your easy days conversational and your routine steady."
+        static let reviewNoPlan = "Build a plan to get weekly reviews."
+        static let reviewNeedsAdjustmentNote = "Your coach suggests a closer look at next week."
         static let reviewNoMissShame = "Any week you keep moving counts."
     }
 

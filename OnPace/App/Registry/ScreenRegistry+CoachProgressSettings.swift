@@ -15,7 +15,7 @@ extension ScreenRegistry {
     /// Settings tab root (shell default: list of rows that push the routes below).
     @ViewBuilder static func settingsRoot() -> some View { SettingsRootScreen() }
 
-    @ViewBuilder static func weeklyReview() -> some View { ScreenPlaceholder(title: Strings.Progress.adherence) }
+    @ViewBuilder static func weeklyReview() -> some View { WeeklyReviewScreen() }
 
     @ViewBuilder static func coachConnection() -> some View { CoachConnectionScreen() }
 
@@ -24,6 +24,6 @@ extension ScreenRegistry {
     @ViewBuilder static func profileAndGoals() -> some View { ProfileGoalsScreen() }
 
     @ViewBuilder static func generatedWorkoutPreview(_ draft: GeneratedWorkoutDraft) -> some View {
-        ScreenPlaceholder(title: Strings.Workout.details)
+        GeneratedWorkoutScreen(draft: draft)
     }
 }
