@@ -152,6 +152,9 @@ struct PlanValidationContext: Equatable {
     /// G7: target BMI when height is known.
     var targetBMI: Double?
 
+    /// G7: the user explicitly confirmed an aggressive rate (0.5-1.0%/week). Never set automatically (ORCHESTRATION decision 3).
+    var confirmedAggressiveWeightLoss: Bool
+
     /// G8: number of logged intake days in last 7 days.
     var loggedIntakeDaysLast7: Int?
 
@@ -168,6 +171,7 @@ struct PlanValidationContext: Equatable {
         today: CalendarDay,
         requestedWeeklyWeightLossPercent: Double? = nil,
         targetBMI: Double? = nil,
+        confirmedAggressiveWeightLoss: Bool = false,
         loggedIntakeDaysLast7: Int? = nil,
         averageDailyDeficitKcal: Double? = nil,
         daysIntakeBelowBasalLast7: Int? = nil,
@@ -176,10 +180,28 @@ struct PlanValidationContext: Equatable {
         self.today = today
         self.requestedWeeklyWeightLossPercent = requestedWeeklyWeightLossPercent
         self.targetBMI = targetBMI
+        self.confirmedAggressiveWeightLoss = confirmedAggressiveWeightLoss
         self.loggedIntakeDaysLast7 = loggedIntakeDaysLast7
         self.averageDailyDeficitKcal = averageDailyDeficitKcal
         self.daysIntakeBelowBasalLast7 = daysIntakeBelowBasalLast7
         self.estimatedBasalKcal = estimatedBasalKcal
+    }
+
+    /// G7 inputs from a weight goal: the weekly loss as a fraction of current weight (0.005 = 0.5%) needed to reach the
+    /// target by its date, and the BMI at the target when height is known. Nil when the goal is not a loss, the date
+    /// is not in the future, or a figure is missing (missing is unknown, never 0).
+    private static let secondsPerDay = 86_400.0
+
+    static func bodyInputs(currentKg: Double?, targetKg: Double?, targetDay: CalendarDay?, today: CalendarDay,
+                           heightCm: Double?) -> (weeklyLossFraction: Double?, targetBMI: Double?) {
+        var rate: Double?
+        if let currentKg, let targetKg, let targetDay, currentKg > 0, targetKg < currentKg, targetDay.isAfter(today) {
+            let days = (targetDay.date.timeIntervalSince(today.date) / Self.secondsPerDay).rounded()   // whole days: DST shifts the interval by an hour
+            rate = (currentKg - targetKg) / (days / 7) / currentKg
+        }
+        var bmi: Double?
+        if let targetKg, let heightCm, targetKg > 0, heightCm > 0 { bmi = targetKg / pow(heightCm / 100, 2) }
+        return (rate, bmi)
     }
 
     var fuelFlagActive: Bool {
@@ -524,18 +546,19 @@ struct PlanValidator {
 
     // MARK: - Body/fuel guardrails
 
-    private func validateBodyGuardrails(context: PlanValidationContext) -> [PlanViolation] {
+    func validateBodyGuardrails(context: PlanValidationContext) -> [PlanViolation] {
         var violations: [PlanViolation] = []
 
         if let weeklyLoss = context.requestedWeeklyWeightLossPercent {
             if weeklyLoss > TrainingConstants.Guardrail.hardCapWeeklyLossPercent + 0.0000001 {
+                // > 1.0%/week: rejected, confirmed or not.
                 violations.append(.weightLossRateExceeded(
                     weeklyPercent: weeklyLoss,
                     maxAllowed: TrainingConstants.Guardrail.hardCapWeeklyLossPercent
                 ))
-            } else if weeklyLoss > TrainingConstants.Guardrail.defaultMaxWeeklyLossPercent + 0.0000001 {
-                // Spec states default <= 0.5%, hard cap 1%; reject goals implying more.
-                // Treat >0.5% as exceeding the default guardrail.
+            } else if weeklyLoss > TrainingConstants.Guardrail.defaultMaxWeeklyLossPercent + 0.0000001,
+                      !context.confirmedAggressiveWeightLoss {
+                // 0.5-1.0%/week is allowed only as an explicit user-confirmed choice (ORCHESTRATION decision 3).
                 violations.append(.weightLossRateExceeded(
                     weeklyPercent: weeklyLoss,
                     maxAllowed: TrainingConstants.Guardrail.defaultMaxWeeklyLossPercent
@@ -777,7 +800,7 @@ struct PlanValidator {
         return PlanSnapshot(id: plan.id, timeZoneIdentifier: plan.timeZoneIdentifier, raceDistance: plan.raceDistance, weeks: weeks)
     }
 
-    private func insertingStepBackWeek(afterWeekIndex: Int, volumeFactor: Double, in plan: PlanSnapshot) -> PlanSnapshot {
+    func insertingStepBackWeek(afterWeekIndex: Int, volumeFactor: Double, in plan: PlanSnapshot) -> PlanSnapshot {
         let sorted = plan.weeks.sorted { $0.index < $1.index }
         // An unknown anchor is an invalid operation (reported by validateOperation); the plan stays as it is.
         guard let anchor = sorted.first(where: { $0.index == afterWeekIndex }) else { return plan }

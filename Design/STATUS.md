@@ -148,3 +148,13 @@ Also verify: `.strictStartDate` day sums against the Health app's daily totals (
 
 ## Phase 2+
 Pending. See `BUILD_PLAN.md` for milestone breakdown.
+
+---
+
+## Planning review fixes, batch B2 (branch julian-abhari/nm-b2-planning)
+Fixed (review `planning.md`): M3 dropped goals filtered in `AdjustmentInputBuilder` (active only, primary from `plan.primaryGoalID`); M4 validator `.raceDateWouldMove` + `afterWeekIndex < 0` rejected (mutator no longer falls back to the last week); M5 step-back copies live workouts only (validator and mutator); M6 one definition, `WorkoutStatus.isLive` (planned/completed/paused), used by `WeekSnapshot.runDays`, `PlanMutator.recomputeWeekTargets` and Today week target, and the gate compares violations by `PlanViolation.identity` (rule + week/workout) instead of payload; M7 (owner decision Dec 22) return ramp only for a measured gap, shown in the plan preview, TRAINING_TEMPLATES and ORCHESTRATION updated; M8 tempo/interval T from `ThresholdPace.resolve(referenceEffort:)` (stored in `parametersJSON`, `GeneratedPlan.thresholdPace`); M9 G7 inputs (rate, target BMI, confirmed-aggressive flag from `Goal.maxWeeklyLossPercent > 0.5`) in setup and `AdjustmentInputBuilder`, setup UI toggle for the 0.5-1.0% confirm; MINOR 3 validator week membership by `startDay` (same rule as the mutator), later-week `startDay` now shifts in the step-back simulation; MINOR 10 failed move/pause no longer leaves a `.proposed` record; hollow tests in MINOR 1 replaced, valid-op false-positive test added; tests for warm-up/cool-down on every generated quality session.
+Behaviour changes to know: a week with a missed run no longer counts it in Today's week target (ring can reach 100%); paused weeks keep their target (mutator used to zero it); the validator's move simulation keeps the run's status (it used to mark it `.moved`); `PlanOverviewState` adherence still counts missed runs (reads all statuses). PreviewData now uses `WorkoutSpec` factories and `PlanCopy` (sample week targets changed, e.g. week 3 = 22.2 km).
+Not changed (owner decisions pending): `.moved` in MissDetector, race-pace long-run segments, fuel flag vs step-back weeks. Not fixed: MINOR 2 (loose tolerances), 4-9 except the threshold/confidence part of 9.
+Needs a device: nothing new; watch pace alerts for tempo steps now use the reference-effort T (check on device).
+Gaps: G7/G8 run only when current weight is known (Health weight or a goal start weight); Settings > Profile & goals does not re-check the weight guardrails when a weight goal is edited.
+Sample data: "No runs logged" next to 88% adherence is a UI wording issue, not data (Monday morning, 0 runs this week yet; 88% = 7 of 8 plan runs in the past two weeks). Not changed.

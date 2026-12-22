@@ -94,6 +94,16 @@ struct ThresholdPace: Equatable {
         }
     }
 
+    /// Best source wins (spec §3): the user's reference effort (a race or time trial, converted by its distance),
+    /// else the easy-pace fallback (low confidence). Nil only when neither gives a usable pace.
+    static func resolve(referenceEffort: ReferenceEffort?, easyPaceSecPerKm: Double) -> ThresholdPace? {
+        if let effort = referenceEffort,
+           let fromEffort = fromEffort(distanceMeters: effort.distanceMeters, timeSeconds: effort.timeSeconds) {
+            return fromEffort
+        }
+        return fromEasyPace(easyPaceSecPerKm: easyPaceSecPerKm)
+    }
+
     /// Fallback: estimate T from easy pace only (low confidence; ask for a time trial or race result).
     static func fromEasyPace(easyPaceSecPerKm: Double) -> ThresholdPace? {
         guard valid(easyPaceSecPerKm) else { return nil }

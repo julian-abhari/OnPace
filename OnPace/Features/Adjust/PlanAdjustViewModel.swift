@@ -214,6 +214,7 @@ final class PlanAdjustViewModel {
             weights: try context.fetch(FetchDescriptor<BodyMassSample>()),
             energyDays: try context.fetch(FetchDescriptor<EnergyDay>()),
             goals: try context.fetch(FetchDescriptor<Goal>()),
+            heightCm: try context.fetch(FetchDescriptor<UserProfile>()).first?.heightCm,
             trigger: trigger, reasons: selectedReasons)
     }
 

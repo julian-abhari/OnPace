@@ -66,9 +66,19 @@ final class TodayStateTests: XCTestCase {
 
     func testWeekDistanceTargetSumsRunDistancesAndNothingDoneYet() {
         let s = state(on: PreviewData.today)
-        XCTAssertEqual(s.weekTargetMeters, 24_000, accuracy: 600)  // four runs rounded to 100 m from a 24 km week
+        // Mon easy 5.3 + Wed strides (10 min easy + 6 strides, about 3.0 km from the library spec) + Fri easy 4.3 + Sun long 9.6.
+        XCTAssertEqual(s.weekTargetMeters, 22_200, accuracy: 100)
         XCTAssertEqual(s.weekDoneMeters, 0)
         XCTAssertEqual(s.weekFraction, 0)
+    }
+
+    func testWeekTargetDoesNotCountAMovedOriginal() throws {
+        // Monday's easy run (5.3 km) is moved: the original turns `.moved` and a planned copy would carry the run.
+        let monday = try XCTUnwrap(plan.allWorkouts.first {
+            CalendarDay(date: $0.date, timeZoneIdentifier: PreviewData.timeZoneIdentifier) == PreviewData.today && $0.type == .easy
+        })
+        monday.status = .moved
+        XCTAssertEqual(state(on: PreviewData.today).weekTargetMeters, 16_900, accuracy: 100)   // 22.2 km - 5.3 km
     }
 
     func testLastWeekShowsMissedAndCompleted() {
@@ -76,7 +86,8 @@ final class TodayStateTests: XCTestCase {
         XCTAssertTrue(s.week.contains { $0.kind == .completed })
         XCTAssertTrue(s.week.contains { $0.kind == .missed })
         XCTAssertGreaterThan(s.weekDoneMeters, 0)
-        XCTAssertLessThan(s.weekDoneMeters, s.weekTargetMeters)
+        // The missed Friday run is not a live workout, so it is not in the week target and the other three runs fill it.
+        XCTAssertEqual(s.weekDoneMeters, s.weekTargetMeters)
     }
 
     func testMissedBannerNamesTheDayAndSupportiveCopyHasNoGuilt() throws {

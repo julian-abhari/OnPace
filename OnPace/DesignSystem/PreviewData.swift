@@ -80,7 +80,7 @@ enum PreviewData {
             let workouts = weekWorkouts(weekIndex: index, weekStart: weekStart, totalMeters: totalMeters, phase: shape.0)
             workoutsByWeek.append(workouts)
             weeks.append(PlanWeek(index: index, startDate: weekStart.date, phase: shape.0,
-                                  targetDistanceMeters: totalMeters, workouts: workouts))
+                                  targetDistanceMeters: workouts.reduce(0) { $0 + $1.targetDistanceMeters }, workouts: workouts))
         }
         let plan = TrainingPlan(name: "Half Marathon, 14 weeks", templateID: "half-14w-4d", status: .active,
                                 startDate: planStart.date, endDate: planStart.dayOffset(13 * 7 + 6).date,
@@ -131,6 +131,8 @@ enum PreviewData {
     }
 
     /// Four runs a week: Mon easy, Wed quality, Fri easy, Sun long. Race week ends in the race.
+    /// Specs come from the real `WorkoutSpec` factories (tempo and intervals carry warm-up and cool-down) and the "why" copy
+    /// from `PlanCopy`, the same text real plans store. Quality runs take their distance and duration from their spec.
     private static func weekWorkouts(weekIndex: Int, weekStart: CalendarDay, totalMeters: Double, phase: Phase) -> [PlannedWorkout] {
         let quality: RunType = [.strides, .tempo, .intervals, .hills][weekIndex % 4]
         let isRaceWeek = phase == .race
@@ -141,41 +143,35 @@ enum PreviewData {
             (6, isRaceWeek ? .race : .long, 0.40),
         ]
         return layout.map { slot in
-            let meters = isRaceWeek && slot.type == .race ? 21_097.5 : (totalMeters * slot.share / 100).rounded() * 100
+            let plannedMeters = isRaceWeek && slot.type == .race ? 21_097.5 : (totalMeters * slot.share / 100).rounded() * 100
+            let spec = sampleSpec(type: slot.type, meters: plannedMeters)
+            let isStructured = [.strides, .tempo, .intervals, .hills].contains(slot.type)
+            let meters = isStructured
+                ? (spec.estimatedDistanceMeters(easyPaceSecPerKm: easyPaceSecPerKm) / 100).rounded() * 100 : plannedMeters
             let day = weekStart.dayOffset(slot.offset)
-            let title = slot.type == .race ? "Half Marathon Race" : slot.type.displayName
+            let title = slot.type == .race ? "Half Marathon Race" : slot.type.defaultTitle
             return PlannedWorkout(
                 date: day.date, originalDate: day.date, type: slot.type, title: title,
-                specJSON: spec(title: title, type: slot.type, meters: meters),
+                specJSON: (try? JSONEncoder().encode(spec)) ?? Data(),
                 targetDistanceMeters: meters,
-                targetDurationSeconds: (meters / 1000 * easyPaceSecPerKm).rounded(),
-                effortHint: effort(for: slot.type),
-                rationale: rationale(for: slot.type, phase: phase),
+                targetDurationSeconds: spec.estimatedDurationSeconds(targetPaceSecPerKm: easyPaceSecPerKm).rounded(),
+                effortHint: PlanCopy.effortHint(for: slot.type),
+                rationale: PlanCopy.rationale(for: slot.type, phase: phase) ?? "",
                 planVersionCreated: 1)
         }
     }
 
-    private static func spec(title: String, type: RunType, meters: Double) -> Data {
-        let step = StepSpec(name: nil, goal: .distance(meters: meters), target: .rpe(type.isQuality ? 7 : 3, effort(for: type)))
-        let spec = WorkoutSpec(displayName: title, blocks: [BlockSpec(iterations: 1, steps: [IntervalStepSpec(purpose: .work, step: step)])])
-        return (try? JSONEncoder().encode(spec)) ?? Data()
-    }
+    private static let sampleThresholdPace = easyPaceSecPerKm / TrainingConstants.PaceZone.easyPaceToThresholdMultiplier
 
-    private static func effort(for type: RunType) -> String {
+    private static func sampleSpec(type: RunType, meters: Double) -> WorkoutSpec {
         switch type {
-        case .easy, .recovery, .long, .strides, .rest: Strings.Workout.effortConversational
-        case .tempo: Strings.Workout.effortComfortable
-        case .intervals, .hills: Strings.Workout.effortChallenging
-        case .race: Strings.Workout.effortHard
-        }
-    }
-
-    private static func rationale(for type: RunType, phase: Phase) -> String {
-        switch type {
-        case .long: "build endurance steadily"
-        case .tempo, .intervals, .hills: "practice running strong while tired"
-        case .race: "enjoy it, you earned it"
-        default: phase == .taper ? "stay fresh for race day" : "build base this week"
+        case .long: WorkoutSpec.longRun(distanceKm: meters / 1000)
+        case .strides: WorkoutSpec.strides(repCount: 6, easyRunMinutes: 10)
+        case .tempo: WorkoutSpec.tempoRun(tempoMinutes: 20, thresholdPaceSecPerKm: sampleThresholdPace)
+        case .intervals: WorkoutSpec.intervals(repCount: 5, workMinutes: 3, thresholdPaceSecPerKm: sampleThresholdPace)
+        case .hills: WorkoutSpec.hillRepeats(repCount: 6, repDurationSeconds: 60)
+        case .race: WorkoutSpec.raceDay(distanceKm: meters / 1000)
+        case .easy, .recovery, .rest: WorkoutSpec.easyRun(distanceKm: meters / 1000)
         }
     }
 

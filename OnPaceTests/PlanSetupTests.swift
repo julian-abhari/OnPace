@@ -389,3 +389,70 @@ final class PlanPersistenceTests: XCTestCase {
         XCTAssertNotNil(upcoming)
     }
 }
+
+// MARK: - Weight guardrails in setup (planning review M9, ORCHESTRATION decision 3)
+
+@MainActor
+final class SetupWeightGuardrailTests: XCTestCase {
+    private func model(targetKg: Double, daysAhead: Int, currentKg: Double = 80, heightCm: Double? = nil) -> PlanSetupModel {
+        let m = PlanSetupModel(mode: .onboarding, now: sampleNow, timeZoneIdentifier: chicago)
+        m.toggleFocus(.loseWeight)
+        m.currentWeightKg = currentKg
+        m.heightCm = heightCm
+        m.targetWeightKg = targetKg
+        m.targetWeightDate = m.today.dayOffset(daysAhead).date
+        m.weightInputsChanged()
+        return m
+    }
+
+    func testGentleGoalPassesWithoutAWarning() {
+        // 80 -> 76 kg in 84 days: 4/12 = 0.333 kg a week = 0.417%.
+        let m = model(targetKg: 76, daysAhead: 84)
+        XCTAssertTrue(m.weightGuardrailViolations.isEmpty)
+        XCTAssertNil(m.weightGuardrailText)
+        XCTAssertTrue(m.goalsAreValid)
+    }
+
+    func testAggressiveGoalNeedsAnExplicitConfirmation() {
+        // 80 -> 74 kg in 84 days = 0.625% a week.
+        let m = model(targetKg: 74, daysAhead: 84)
+        XCTAssertTrue(m.weightRateIsAggressive)
+        XCTAssertFalse(m.goalsAreValid, "never accepted on the user's behalf")
+        XCTAssertEqual(m.weightGuardrailText, Strings.Setup.weightFasterThanUsual)
+        m.confirmAggressiveWeightLoss(true)
+        XCTAssertTrue(m.goalsAreValid)
+        XCTAssertEqual(m.makeSelection().goals.first { $0.kind == .loseWeight }?.maxWeeklyLossPercent, 1.0)
+        // Changing the target invalidates the confirmation.
+        m.targetWeightKg = 73
+        m.weightInputsChanged()
+        XCTAssertFalse(m.confirmedAggressiveWeightLoss)
+    }
+
+    func testUnconfirmedGoalStoresTheDefaultCap() {
+        let m = model(targetKg: 76, daysAhead: 84)
+        XCTAssertEqual(m.makeSelection().goals.first { $0.kind == .loseWeight }?.maxWeeklyLossPercent, 0.5)
+    }
+
+    func testOverOnePercentIsRejectedEvenWhenConfirmed() {
+        // 80 -> 74 kg in 35 days = 1.2 kg a week = 1.5%.
+        let m = model(targetKg: 74, daysAhead: 35)
+        m.confirmAggressiveWeightLoss(true)
+        XCTAssertFalse(m.weightRateIsAggressive)
+        XCTAssertFalse(m.goalsAreValid)
+        XCTAssertEqual(m.weightGuardrailText, Strings.Setup.weightTooFast)
+    }
+
+    func testTargetBMIBelowTheFloorIsRejected() {
+        // 52 kg at 1.75 m is BMI 16.98; a slow date keeps the rate legal so only G7's BMI floor fires.
+        let m = model(targetKg: 52, daysAhead: 400, currentKg: 56, heightCm: 175)
+        XCTAssertFalse(m.goalsAreValid)
+        XCTAssertEqual(m.weightGuardrailText, Strings.Setup.weightTargetTooLow)
+    }
+
+    func testWithoutAWeightGoalNothingIsChecked() {
+        let m = PlanSetupModel(mode: .onboarding, now: sampleNow, timeZoneIdentifier: chicago)
+        m.toggleFocus(.maintain)
+        m.currentWeightKg = 80; m.targetWeightKg = 40; m.targetWeightDate = m.today.dayOffset(7).date
+        XCTAssertTrue(m.goalsAreValid)
+    }
+}

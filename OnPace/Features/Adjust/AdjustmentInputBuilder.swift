@@ -13,8 +13,10 @@ struct AdjustmentInputBuilder {
     let missDetector: MissDetecting
 
     func build(plan: TrainingPlan, today: CalendarDay, runs: [CompletedRun], weights: [BodyMassSample],
-               energyDays: [EnergyDay], goals: [Goal], trigger: AdjustmentTrigger,
+               energyDays: [EnergyDay], goals allGoals: [Goal], heightCm: Double? = nil, trigger: AdjustmentTrigger,
                reasons: Set<Strings.Adjustment.ReasonOption> = []) -> AdjustmentInput {
+        // Dropped goals (an earlier plan's race, an old weight target) must never steer this plan.
+        let goals = allGoals.filter { $0.status == .active }
         let tz = plan.timeZoneIdentifier
         let snapshot = PlanSnapshot(plan: plan)
         let workouts = plan.allWorkouts
@@ -22,7 +24,7 @@ struct AdjustmentInputBuilder {
 
         let energy = energySignal(energyDays, today: today)
         let weight = weightSignal(weights, goal: weightGoal(goals), today: today)
-        let primary = goals.first { $0.isPrimary } ?? goals.first
+        let primary = goals.first { $0.id == plan.primaryGoalID } ?? goals.first { $0.isPrimary } ?? goals.first
         let currentWeek = plan.weeks.sorted { $0.index < $1.index }
             .last { !CalendarDay(date: $0.startDate, timeZoneIdentifier: tz).isAfter(today) }
         let raceDate = primary.flatMap { $0.kind == .race ? $0.raceDate : nil }
@@ -44,7 +46,8 @@ struct AdjustmentInputBuilder {
 
         return AdjustmentInput(
             plan: snapshot, today: today, signals: signals,
-            validation: validationContext(today: today, energyDays: energyDays),
+            validation: validationContext(today: today, energyDays: energyDays, weightGoal: weightGoal(goals),
+                                          weights: weights, heightCm: heightCm),
             trigger: trigger, daysSinceLastRun: gap,
             hasRaceDate: raceDate != nil,
             painOrIllness: recentPainOrIllness(workouts, today: today),
@@ -102,13 +105,24 @@ struct AdjustmentInputBuilder {
                             loggedDays7d: logged.count, deficitEstimate: deficit)
     }
 
-    func validationContext(today: CalendarDay, energyDays: [EnergyDay]) -> PlanValidationContext {
+    func validationContext(today: CalendarDay, energyDays: [EnergyDay], weightGoal: Goal? = nil,
+                           weights: [BodyMassSample] = [], heightCm: Double? = nil) -> PlanValidationContext {
+        // G7: the rate the weight goal asks for from today's weight (latest sample, else the goal's start weight).
+        let tz = today.timeZoneIdentifier
+        let latest = weights.filter { !CalendarDay(date: $0.date, timeZoneIdentifier: tz).isAfter(today) }.max { $0.date < $1.date }?.kg
+        let body = PlanValidationContext.bodyInputs(
+            currentKg: latest ?? weightGoal?.startWeightKg, targetKg: weightGoal?.targetWeightKg,
+            targetDay: weightGoal?.targetDate.map { CalendarDay(date: $0, timeZoneIdentifier: tz) }, today: today, heightCm: heightCm)
         let recent = last7(energyDays, today: today)
         let logged = recent.filter { $0.intakeKcal != nil }
         let deficit = logged.isEmpty ? nil : logged.map { ($0.activeKcal + $0.basalKcal) - ($0.intakeKcal ?? 0) }.reduce(0, +) / Double(logged.count)
         let below = logged.filter { day in day.intakeKcal.map { $0 < day.basalKcal } ?? false }.count
         let basal = recent.isEmpty ? nil : recent.map(\.basalKcal).reduce(0, +) / Double(recent.count)
-        return PlanValidationContext(today: today, loggedIntakeDaysLast7: logged.count, averageDailyDeficitKcal: deficit,
+        // 0.5-1.0%/week is allowed only when the user confirmed it (stored as the goal's cap, in percent).
+        let confirmed = (weightGoal?.maxWeeklyLossPercent ?? 0) > TrainingConstants.Guardrail.defaultMaxWeeklyLossPercent * 100 + 0.0001
+        return PlanValidationContext(today: today, requestedWeeklyWeightLossPercent: body.weeklyLossFraction, targetBMI: body.targetBMI,
+                                     confirmedAggressiveWeightLoss: confirmed,
+                                     loggedIntakeDaysLast7: logged.count, averageDailyDeficitKcal: deficit,
                                      daysIntakeBelowBasalLast7: below, estimatedBasalKcal: basal)
     }
 
@@ -122,7 +136,7 @@ struct AdjustmentInputBuilder {
 
     // MARK: Weight
 
-    private func weightGoal(_ goals: [Goal]) -> Goal? { goals.first { $0.targetWeightKg != nil } }
+    private func weightGoal(_ goals: [Goal]) -> Goal? { goals.first { $0.status == .active && $0.targetWeightKg != nil } }
 
     func weightSignal(_ samples: [BodyMassSample], goal: Goal?, today: CalendarDay) -> WeightSignal? {
         let tz = today.timeZoneIdentifier
