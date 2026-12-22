@@ -6,7 +6,7 @@ This file only covers *how the work is split and how agents must behave*.
 ## Naming decisions (resolve spec drift — these override the spec text)
 - Product name is **Next Mile**; tagline **Keep Moving Forward**. The Xcode project, target, scheme and source folder keep the repo name **OnPace** (`OnPace.xcodeproj`, `OnPace/`). The specs say `NextMile` — read that as `OnPace` for paths/targets/schemes. App *display name* is "Next Mile".
 - Test targets: `OnPaceTests` (unit), `OnPaceUITests` (smoke).
-- Bundle ID stays `julian-abhari.OnPace` (neutral, not company-branded).
+- Bundle ID is `com.julian-abhari.next-mile` (neutral, not company-branded; owner decision Dec 22 2026).
 - Min iOS 17.0. Swift language mode 5 with strict concurrency checking enabled (`SWIFT_STRICT_CONCURRENCY = complete`) where practical.
 - Build/test command. Parallel agents MUST NOT share a simulator (concurrent runs fail with "Busy"). Each agent is assigned its own simulator UDID in its brief (devices NM-A..NM-D exist on this machine; list with `xcrun simctl list devices | grep NM-`):
   `xcodebuild -project OnPace.xcodeproj -scheme OnPace -destination 'platform=iOS Simulator,id=<YOUR-UDID>' -only-testing:OnPaceTests test`
