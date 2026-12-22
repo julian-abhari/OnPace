@@ -185,6 +185,31 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
         self.sleeper = sleeper
     }
     
+    // MARK: - Status probe
+
+    /// `GET /models` with a short timeout: connected, offline or a key problem. No prompt is sent, nothing is stored.
+    func probeConnection() async {
+        guard let baseURL = config.baseURL, config.modelName != nil,
+              let url = buildURL(baseURL: baseURL, path: "/models") else { return }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        if let apiKey = apiKeyStorage.getAPIKey() { request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }
+        let start = Date()
+        do {
+            let (_, response) = try await transport.data(for: request, timeoutSeconds: 5)
+            guard let http = response as? HTTPURLResponse else { return }
+            switch http.statusCode {
+            case 200...299: protectedSetConnectionStatus(.connected(latencyMs: Int(Date().timeIntervalSince(start) * 1000)))
+            case 401, 403: protectedSetConnectionStatus(.error(message: "Check API key"))
+            default: protectedSetConnectionStatus(.offline(reason: "HTTP \(http.statusCode)"))
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            protectedSetConnectionStatus(.offline(reason: Self.offlineMessage))
+        }
+    }
+
     // MARK: - Connection Test
     
     func testConnection() async -> ConnectionTestResult {

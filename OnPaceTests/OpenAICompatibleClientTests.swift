@@ -441,6 +441,24 @@ final class OpenAICompatibleClientTests: XCTestCase {
     
     // MARK: - Timeout Tests
     
+    func test_probe_marksConnected_withoutSendingAPrompt() async {
+        let transport = MockTransport()
+        let client = OpenAICompatibleClient(config: config, apiKeyStorage: apiKeyStorage, transport: transport)
+        XCTAssertEqual(client.connectionStatus, .unknown)
+        await client.probeConnection()
+        guard case .connected = client.connectionStatus else { return XCTFail("\(client.connectionStatus)") }
+        XCTAssertEqual(transport.requestCount, 1, "only GET /models")
+        XCTAssertNil(transport.lastRequestBody)
+    }
+
+    func test_probe_unreachable_marksOffline_andKeyProblemsMarkError() async {
+        let offline = OfflineMockTransport(simulatedError: URLError(.cannotConnectToHost))
+        let down = OpenAICompatibleClient(config: config, apiKeyStorage: apiKeyStorage, transport: offline)
+        await down.probeConnection()
+        XCTAssertEqual(down.connectionStatus, .offline(reason: "Can't reach your coach. Is Tailscale on?"))
+        XCTAssertEqual(offline.requestCount, 1, "a probe never retries")
+    }
+
     func test_transportTimeout_isReportedAsOffline_afterTheContractsOneRetry() async {
         // `URLSessionTransport` raises `TimeoutError` when a request exceeds its limit (covered in RealStreamPathTests).
         // The client treats it as "can't reach your coach": one retry after 1 s, then an offline status.

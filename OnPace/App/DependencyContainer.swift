@@ -111,6 +111,12 @@ final class DependencyContainer {
     /// Re-publishes `llmClient` so views reading `connectionStatus` refresh after a connection test
     /// (the client's own status is not observable).
     func coachStatusDidChange() { llmClient = llmClient }
+
+    /// Cheap status probe (launch, foreground, chip tap) so the chip is not stuck on "Not checked yet".
+    func refreshCoachStatus() async {
+        await llmClient.probeConnection()
+        coachStatusDidChange()
+    }
     
     // MARK: - Initialization
     

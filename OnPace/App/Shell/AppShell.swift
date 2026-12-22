@@ -12,6 +12,8 @@ import SwiftData
 struct AppShell: View {
     @Environment(AppRouter.self) private var router
     @Query private var plans: [TrainingPlan]
+    @Environment(DependencyContainer.self) private var deps
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         @Bindable var router = router
@@ -31,6 +33,7 @@ struct AppShell: View {
         }
         .confirmDestructive($router.confirm)
         .toast($router.toast, bottomInset: 64)
+        .task(id: scenePhase) { if scenePhase == .active { await deps.refreshCoachStatus() } }
         .onAppear { router.syncOnboarding(hasActivePlan: plans.current != nil) }
         .onChange(of: plans.current != nil) { _, hasPlan in router.syncOnboarding(hasActivePlan: hasPlan) }
     }

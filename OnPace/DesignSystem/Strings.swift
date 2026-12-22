@@ -409,7 +409,8 @@ enum Strings {
         static let offline = "Offline"
         static let notSetUp = "Not set up"
         static let checking = "Not checked yet"
-        static let offlineHint = "Open Tailscale and try again."
+        static let offlineHint = "Open Tailscale and try again. Checking again now."
+        static let checkNowHint = "Checking your coach now."
         static let notSetUpHint = "Add your coach server in Settings. Everything else works without it."
         static func accessibility(_ label: String) -> String { "Coach status: \(label)" }
     }

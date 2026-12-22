@@ -16,6 +16,9 @@ protocol LLMClient: Sendable {
     
     /// Test the connection to the LLM endpoint
     func testConnection() async -> ConnectionTestResult
+
+    /// Cheap reachability check (`GET /models`) that updates `connectionStatus`; sends no prompt. Default: nothing.
+    func probeConnection() async
     
     /// Stream chat responses (SSE streaming)
     func chatStream(
@@ -99,4 +102,8 @@ struct ChatResponse: Sendable {
 struct ThreadSummarizationContext: Sendable {
     let messages: [ChatMessage]
     let rollingSummary: String?
+}
+
+extension LLMClient {
+    func probeConnection() async {}
 }

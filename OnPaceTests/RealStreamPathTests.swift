@@ -186,6 +186,20 @@ final class RealStreamPathTests: XCTestCase {
         XCTAssertEqual(lines.filter { !$0.isEmpty }, ["data: A", "data: B"])
     }
 
+    func test_probe_mapsHTTPStatusToChipStatus_throughTheRealTransport() async {
+        let cfg = LLMConfig(baseURL: "https://test.ts.net/v1", modelName: "m")
+        for (status, expected) in [(401, CoachConnectionStatus.error(message: "Check API key")), (503, .offline(reason: "HTTP 503"))] {
+            StubURLProtocol.reset(.init(status: status, body: "{}"))
+            let client = OpenAICompatibleClient(config: cfg, apiKeyStorage: InMemoryAPIKeyStorage(apiKey: "k"), transport: stubbedTransport())
+            await client.probeConnection()
+            XCTAssertEqual(client.connectionStatus, expected, "status \(status)")
+        }
+        StubURLProtocol.reset(.init(status: 200, body: "{\"data\":[]}"))
+        let ok = OpenAICompatibleClient(config: cfg, apiKeyStorage: InMemoryAPIKeyStorage(apiKey: "k"), transport: stubbedTransport())
+        await ok.probeConnection()
+        guard case .connected = ok.connectionStatus else { return XCTFail("\(ok.connectionStatus)") }
+    }
+
     func test_urlSessionTransport_streamKeepsHTTPStatus() async {
         for status in [401, 404, 503] {
             StubURLProtocol.reset(.init(status: status, body: "{}"))
