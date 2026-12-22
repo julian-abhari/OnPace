@@ -357,4 +357,13 @@ enum TrainingConstants {
         static let halfMarathon: Double = 21_097.5
         static let marathon: Double = 42_195
     }
+    
+    // MARK: WorkoutKit export (HEALTHKIT_WORKOUTKIT.md §6)
+    
+    enum WorkoutExport {
+        /// Maximum steps after expanding block iterations.
+        static let maxExpandedSteps: Int = 40
+        /// Meters per kilometer, for pace (sec/km) -> speed (m/s).
+        static let metersPerKilometer: Double = 1_000
+    }
 }
