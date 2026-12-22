@@ -240,6 +240,10 @@ final class MockLLMClient: LLMClient, @unchecked Sendable {
     func generatePlanPersonalization(context: PlanPersonalizationContext) async throws -> PlanTweaks {
         throw MockError.notConfigured
     }
+    
+    func rawStructuredCompletion(task: CoachTask, snapshot: String, repair: RepairRequest?) async throws -> String {
+        throw MockError.notConfigured
+    }
 }
 
 /// Unconfigured coach: every call fails with `.notConfigured` so callers use rule-based fallbacks.
@@ -267,6 +271,8 @@ final class UnimplementedLLMClient: LLMClient, @unchecked Sendable {
     func summarizeThread(context: ThreadSummarizationContext) async throws -> String { throw LLMError.notConfigured }
 
     func generatePlanPersonalization(context: PlanPersonalizationContext) async throws -> PlanTweaks { throw LLMError.notConfigured }
+
+    func rawStructuredCompletion(task: CoachTask, snapshot: String, repair: RepairRequest?) async throws -> String { throw LLMError.notConfigured }
 }
 
 enum MockError: Error, Sendable {

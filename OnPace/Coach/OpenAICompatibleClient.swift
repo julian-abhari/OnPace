@@ -446,48 +446,7 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
         responseType: T.Type,
         mode: JSONMode
     ) async throws -> T {
-        let responseText: String
-        
-        // Get schema name for this task
-        let schemaName = CoachSchemas.schemaName(for: taskName)
-        
-        do {
-            responseText = try await callChat(
-                messages: buildStructuredPrompt(context: context, taskName: taskName),
-                stream: false,
-                jsonMode: mode,
-                schema: getSchemaDictForTask(taskName),
-                schemaName: schemaName
-            )
-        } catch let error as LLMError {
-            // On HTTP 400 mentioning response_format, downgrade ONE step and retry once
-            switch error {
-            case .jsonSchemaNotSupported:
-                if mode == .jsonSchema {
-                    protectedSetCurrentJSONMode(.jsonObject)  // Cache the working mode
-                    return try await callStructuredTaskWithMode(context: context, taskName: taskName, responseType: responseType, mode: .jsonObject)
-                }
-                throw error
-            case .jsonObjectNotSupported:
-                if mode == .jsonObject {
-                    protectedSetCurrentJSONMode(.promptOnly)  // Cache the working mode
-                    return try await callStructuredTaskWithMode(context: context, taskName: taskName, responseType: responseType, mode: .promptOnly)
-                }
-                throw error
-            case .badRequest where isResponseFormatError(error):
-                // HTTP 400 mentioning response_format - downgrade and retry once
-                if mode == .jsonSchema {
-                    protectedSetCurrentJSONMode(.jsonObject)
-                    return try await callStructuredTaskWithMode(context: context, taskName: taskName, responseType: responseType, mode: .jsonObject)
-                } else if mode == .jsonObject {
-                    protectedSetCurrentJSONMode(.promptOnly)
-                    return try await callStructuredTaskWithMode(context: context, taskName: taskName, responseType: responseType, mode: .promptOnly)
-                }
-                throw error
-            default:
-                throw error
-            }
-        }
+        let responseText = try await rawStructuredText(context: context, taskName: taskName, repair: nil, mode: mode)
         
         // Strip thinking tags if configured and present
         let cleaned: String
@@ -528,6 +487,49 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
             return try decoder.decode(T.self, from: data)
         } catch {
             throw LLMError.parsingError("Failed to decode \(T.self): \(error)")
+        }
+    }
+    
+    // MARK: - Raw structured completion (used by CoachService)
+    
+    func rawStructuredCompletion(task: CoachTask, snapshot: String, repair: RepairRequest?) async throws -> String {
+        // Start at the cached working mode; never above what the user's setting allows.
+        let cached = getCurrentJSONMode()
+        let start: JSONMode = (!config.useJSONSchemaMode && cached == .jsonSchema) ? .jsonObject : cached
+        return try await rawStructuredText(context: snapshot, taskName: task.rawValue, repair: repair, mode: start)
+    }
+    
+    /// One structured call with the JSON-mode ladder (json_schema -> json_object -> plain): a 400 on
+    /// `response_format` downgrades one step, caches the working mode, and retries. Returns raw content.
+    private func rawStructuredText(
+        context: String,
+        taskName: String,
+        repair: RepairRequest?,
+        mode: JSONMode
+    ) async throws -> String {
+        var messages = buildStructuredPrompt(context: context, taskName: taskName)
+        if let repair {
+            messages += PromptBuilder.buildRepairTurns(badOutput: repair.badOutput, problems: repair.problems)
+        }
+        
+        do {
+            return try await callChat(
+                messages: messages,
+                stream: false,
+                jsonMode: mode,
+                schema: getSchemaDictForTask(taskName),
+                schemaName: CoachSchemas.schemaName(for: taskName)
+            )
+        } catch let error as LLMError {
+            let downgraded: JSONMode?
+            switch error {
+            case .jsonSchemaNotSupported where mode == .jsonSchema: downgraded = .jsonObject
+            case .jsonObjectNotSupported where mode == .jsonObject: downgraded = .promptOnly
+            default: downgraded = nil
+            }
+            guard let downgraded else { throw error }
+            protectedSetCurrentJSONMode(downgraded)
+            return try await rawStructuredText(context: context, taskName: taskName, repair: repair, mode: downgraded)
         }
     }
     
@@ -802,6 +804,7 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
                 let content = try await performChatRequest(request, timeout: timeout, jsonMode: jsonMode)
                 return content
             } catch {
+                if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
                 let llmError = mapToLLMError(error)
                 if attempt < maxRetries, let delay = retryDelay(for: llmError) {
                     attempt += 1

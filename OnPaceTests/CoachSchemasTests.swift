@@ -429,291 +429,139 @@ final class CoachSchemasTests: XCTestCase {
         XCTAssertNil(result, "Should fail without comment")
     }
     
-    // MARK: - PlanOperationMapper Tests
+    // MARK: - PlanOperationDTO decoding (LLM_CONTRACT.md §6.1 examples, verbatim)
     
-    func test_PlanOperationMapper_convert_addRun_valid() {
-        let dto = PlanOperationDTO(
-            op: .addRun,
-            ref: nil,
-            date: "2027-12-30",  // Clearly future date
-            toType: .easy,
-            newDistanceM: 5000,
-            toDate: nil,
-            factor: nil,
-            afterWeekIndex: nil,
-            fromDate: nil,
-            untilDate: nil
-        )
-        
-        let result = PlanOperationMapper.convert(
-            dto,
-            knownRefIds: [],
-            calendar: .current,
-            today: Date(timeIntervalSinceReferenceDate: 600 * 24 * 365)  // ~2027
-        )
-        
-        switch result {
-        case .success(let planOp):
-            switch planOp {
-            case .addRun:
-                break  // Expected
-            default:
-                XCTFail("Expected addRun, got \(planOp)")
-            }
-        default:
-            XCTFail("Expected success, got \(result)")
+    private func decodeOp(_ json: String) throws -> PlanOperationDTO {
+        try JSONDecoder().decode(PlanOperationDTO.self, from: Data(json.utf8))
+    }
+    
+    func test_dto_decodesAddRun_contractShape() throws {
+        let op = try decodeOp(#"{ "op": "addRun", "date": "2026-12-27", "type": "easy", "distanceM": 5000 }"#)
+        XCTAssertEqual(op, PlanOperationDTO(op: .addRun, date: "2026-12-27", type: .easy, distanceM: 5000))
+    }
+    
+    func test_dto_decodesRemoveMoveChangeScale() throws {
+        XCTAssertEqual(try decodeOp(#"{ "op": "removeRun", "ref": "W6-D3" }"#), PlanOperationDTO(op: .removeRun, ref: "W6-D3"))
+        XCTAssertEqual(try decodeOp(#"{ "op": "moveRun", "ref": "W6-D3", "toDate": "2026-12-25" }"#),
+                       PlanOperationDTO(op: .moveRun, ref: "W6-D3", toDate: "2026-12-25"))
+        XCTAssertEqual(try decodeOp(#"{ "op": "changeType", "ref": "W6-D3", "toType": "easy", "newDistanceM": 6000 }"#),
+                       PlanOperationDTO(op: .changeType, ref: "W6-D3", toType: .easy, newDistanceM: 6000))
+        XCTAssertEqual(try decodeOp(#"{ "op": "scaleDistance", "ref": "W7-D4", "factor": 0.85 }"#),
+                       PlanOperationDTO(op: .scaleDistance, ref: "W7-D4", factor: 0.85))
+    }
+    
+    func test_dto_decodesStepBackAndPause_contractKeys() throws {
+        XCTAssertEqual(try decodeOp(#"{ "op": "insertStepBackWeek", "afterWeek": 6, "volumeFactor": 0.75 }"#),
+                       PlanOperationDTO(op: .insertStepBackWeek, afterWeek: 6, volumeFactor: 0.75))
+        XCTAssertEqual(try decodeOp(#"{ "op": "pausePlan", "from": "2026-12-23", "until": null }"#),
+                       PlanOperationDTO(op: .pausePlan, from: "2026-12-23"))
+    }
+    
+    func test_dto_runTypeEnum_matchesContractList() throws {
+        for type in ["easy", "long", "tempo", "intervals", "hills", "recovery", "strides", "race"] {
+            XCTAssertNoThrow(try decodeOp(#"{ "op": "addRun", "date": "2026-12-27", "type": "\#(type)", "distanceM": 5000 }"#), type)
+        }
+        XCTAssertThrowsError(try decodeOp(#"{ "op": "addRun", "date": "2026-12-27", "type": "rest", "distanceM": 5000 }"#))
+    }
+    
+    // MARK: - PlanOperationMapper
+    
+    private let tz = "America/Chicago"
+    private var today: CalendarDay { CalendarDay(year: 2026, month: 12, day: 21, timeZoneIdentifier: tz) }
+    private let w6d3 = UUID(uuidString: "00000000-0000-0000-0000-0000000006D3")!
+    private let w6d5 = UUID(uuidString: "00000000-0000-0000-0000-0000000006D5")!
+    private var refs: [String: UUID] { ["W6-D3": w6d3, "W6-D5": w6d5] }
+    
+    private func day(_ y: Int, _ m: Int, _ d: Int) -> Date { CalendarDay(year: y, month: m, day: d, timeZoneIdentifier: tz).date }
+    
+    func test_mapper_addRun_valid_usesPlanDayAndGivenDistance() {
+        let r = PlanOperationMapper.convert(PlanOperationDTO(op: .addRun, date: "2026-12-27", type: .easy, distanceM: 5000), refs: refs, today: today)
+        XCTAssertEqual(r, .success(.addRun(date: day(2026, 12, 27), type: .easy, distanceMeters: 5000, spec: nil)))
+    }
+    
+    func test_mapper_addRun_today_isAllowed_yesterday_isPast() {
+        let ok = PlanOperationMapper.convert(PlanOperationDTO(op: .addRun, date: "2026-12-21", type: .easy, distanceM: 5000), refs: refs, today: today)
+        XCTAssertFalse(ok.isError)
+        let past = PlanOperationMapper.convert(PlanOperationDTO(op: .addRun, date: "2026-12-20", type: .easy, distanceM: 5000), refs: refs, today: today)
+        XCTAssertEqual(past, .invalidDate("2026-12-20"))
+    }
+    
+    func test_mapper_addRun_pastDateFixture() {
+        let r = PlanOperationMapper.convert(PlanOperationDTO(op: .addRun, date: "2026-12-01", type: .easy, distanceM: 5000), refs: refs, today: today)
+        XCTAssertEqual(r, .invalidDate("2026-12-01"))
+    }
+    
+    func test_mapper_addRun_missingDistanceOrType_isInvalidNotDefaulted() {
+        XCTAssertEqual(PlanOperationMapper.convert(PlanOperationDTO(op: .addRun, date: "2026-12-27", type: .easy), refs: refs, today: today),
+                       .invalidField("addRun requires distanceM > 0"))
+        XCTAssertEqual(PlanOperationMapper.convert(PlanOperationDTO(op: .addRun, date: "2026-12-27", distanceM: 5000), refs: refs, today: today),
+                       .invalidField("addRun requires type"))
+        XCTAssertEqual(PlanOperationMapper.convert(PlanOperationDTO(op: .addRun, date: "2026-12-27", type: .easy, distanceM: 0), refs: refs, today: today),
+                       .invalidField("addRun requires distanceM > 0"))
+    }
+    
+    func test_mapper_impossibleAndMalformedDates_rejected() {
+        for bad in ["2027-02-31", "2026-13-01", "12/27/2026", "2026-12-27T10:00:00Z", "2026-1-5", ""] {
+            let r = PlanOperationMapper.convert(PlanOperationDTO(op: .addRun, date: bad, type: .easy, distanceM: 5000), refs: refs, today: today)
+            XCTAssertEqual(r, .invalidDate(bad), bad)
         }
     }
     
-    func test_PlanOperationMapper_convert_addRun_pastDate() {
-        let dto = PlanOperationDTO(
-            op: .addRun,
-            ref: nil,
-            date: "2025-01-01",  // Past date
-            toType: .easy,
-            newDistanceM: 5000,
-            toDate: nil,
-            factor: nil,
-            afterWeekIndex: nil,
-            fromDate: nil,
-            untilDate: nil
-        )
-        
-        let result = PlanOperationMapper.convert(dto, knownRefIds: [], calendar: .current)
-        
-        switch result {
-        case .invalidDate:
-            break  // Expected
-        default:
-            XCTFail("Expected invalidDate, got \(result)")
-        }
+    func test_mapper_refsResolveToTheRealWorkoutIDs() {
+        XCTAssertEqual(PlanOperationMapper.convert(PlanOperationDTO(op: .removeRun, ref: "W6-D3"), refs: refs, today: today),
+                       .success(.removeRun(workoutID: w6d3)))
+        XCTAssertEqual(PlanOperationMapper.convert(PlanOperationDTO(op: .scaleDistance, ref: "W6-D5", factor: 0.85), refs: refs, today: today),
+                       .success(.scaleDistance(workoutID: w6d5, factor: 0.85)))
+        XCTAssertEqual(PlanOperationMapper.convert(PlanOperationDTO(op: .changeType, ref: "W6-D3", toType: .easy, newDistanceM: 6000), refs: refs, today: today),
+                       .success(.changeType(workoutID: w6d3, to: .easy, newDistanceMeters: 6000)))
     }
     
-    func test_PlanOperationMapper_convert_addRun_missingType() {
-        let dto = PlanOperationDTO(
-            op: .addRun,
-            ref: nil,
-            date: "2027-12-30",  // Future date to avoid past-date check
-            toType: nil,  // Missing required type
-            newDistanceM: 5000,
-            toDate: nil,
-            factor: nil,
-            afterWeekIndex: nil,
-            fromDate: nil,
-            untilDate: nil
-        )
-        
-        let result = PlanOperationMapper.convert(dto, knownRefIds: [])
-        
-        // Missing toType should fail - we check for this in the converter
-        switch result {
-        case .invalidRefId:
-            break  // Expected - missing toType treated as invalid
-        case .invalidDate:
-            // Also acceptable - date parsing might fail first
-            break
-        default:
-            XCTFail("Expected invalidRefId or invalidDate, got \(result)")
-        }
+    func test_mapper_unknownRef_rejected() {
+        XCTAssertEqual(PlanOperationMapper.convert(PlanOperationDTO(op: .removeRun, ref: "W99-D1"), refs: refs, today: today), .invalidRefId("W99-D1"))
+        XCTAssertEqual(PlanOperationMapper.convert(PlanOperationDTO(op: .moveRun, toDate: "2026-12-30"), refs: refs, today: today), .invalidRefId("missing"))
     }
     
-    func test_PlanOperationMapper_convert_removeRun_validRef() {
-        let dto = PlanOperationDTO(
-            op: .removeRun,
-            ref: "W6-D3",
-            date: nil,
-            toType: nil,
-            newDistanceM: nil,
-            toDate: nil,
-            factor: nil,
-            afterWeekIndex: nil,
-            fromDate: nil,
-            untilDate: nil
-        )
-        
-        let result = PlanOperationMapper.convert(dto, knownRefIds: ["W6-D3", "W6-D5"])
-        
-        switch result {
-        case .success:
-            break  // Expected
-        default:
-            XCTFail("Expected success, got \(result)")
-        }
+    func test_mapper_moveRun_valid_and_pastTarget() {
+        XCTAssertEqual(PlanOperationMapper.convert(PlanOperationDTO(op: .moveRun, ref: "W6-D3", toDate: "2026-12-25"), refs: refs, today: today),
+                       .success(.moveRun(workoutID: w6d3, to: day(2026, 12, 25))))
+        XCTAssertEqual(PlanOperationMapper.convert(PlanOperationDTO(op: .moveRun, ref: "W6-D3", toDate: "2026-12-10"), refs: refs, today: today),
+                       .invalidDate("2026-12-10"))
     }
     
-    func test_PlanOperationMapper_convert_removeRun_unknownRef() {
-        let dto = PlanOperationDTO(
-            op: .removeRun,
-            ref: "W99-D1",  // Unknown ref
-            date: nil,
-            toType: nil,
-            newDistanceM: nil,
-            toDate: nil,
-            factor: nil,
-            afterWeekIndex: nil,
-            fromDate: nil,
-            untilDate: nil
-        )
-        
-        let result = PlanOperationMapper.convert(dto, knownRefIds: ["W6-D3"])
-        
-        switch result {
-        case .invalidRefId(let ref):
-            XCTAssertEqual(ref, "W99-D1")
-        default:
-            XCTFail("Expected invalidRefId, got \(result)")
+    func test_mapper_scaleDistance_requiresPositiveFactor() {
+        for f in [0.0, -0.5] {
+            XCTAssertEqual(PlanOperationMapper.convert(PlanOperationDTO(op: .scaleDistance, ref: "W6-D3", factor: f), refs: refs, today: today),
+                           .invalidField("scaleDistance requires factor > 0"))
         }
+        XCTAssertEqual(PlanOperationMapper.convert(PlanOperationDTO(op: .scaleDistance, ref: "W6-D3"), refs: refs, today: today),
+                       .invalidField("scaleDistance requires factor > 0"))
     }
     
-    func test_PlanOperationMapper_convert_moveRun_valid() {
-        let dto = PlanOperationDTO(
-            op: .moveRun,
-            ref: "W6-D3",
-            date: nil,
-            toType: nil,
-            newDistanceM: nil,
-            toDate: "2027-12-30",  // Clearly future date
-            factor: nil,
-            afterWeekIndex: nil,
-            fromDate: nil,
-            untilDate: nil
-        )
-        
-        let result = PlanOperationMapper.convert(
-            dto,
-            knownRefIds: ["W6-D3"],
-            calendar: .current,
-            today: Date(timeIntervalSinceReferenceDate: 600 * 24 * 365)
-        )
-        
-        switch result {
-        case .success:
-            break  // Expected
-        default:
-            XCTFail("Expected success, got \(result)")
-        }
+    func test_mapper_stepBackWeek_requiresReductionFactor() {
+        XCTAssertEqual(PlanOperationMapper.convert(PlanOperationDTO(op: .insertStepBackWeek, afterWeek: 6, volumeFactor: 0.75), refs: refs, today: today),
+                       .success(.insertStepBackWeek(afterWeekIndex: 6, volumeFactor: 0.75)))
+        XCTAssertTrue(PlanOperationMapper.convert(PlanOperationDTO(op: .insertStepBackWeek, afterWeek: 6), refs: refs, today: today).isError)
+        XCTAssertTrue(PlanOperationMapper.convert(PlanOperationDTO(op: .insertStepBackWeek, afterWeek: 6, volumeFactor: 1.2), refs: refs, today: today).isError)
+        XCTAssertTrue(PlanOperationMapper.convert(PlanOperationDTO(op: .insertStepBackWeek, afterWeek: -1, volumeFactor: 0.75), refs: refs, today: today).isError)
     }
     
-    func test_PlanOperationMapper_convert_moveRun_pastDate() {
-        let dto = PlanOperationDTO(
-            op: .moveRun,
-            ref: "W6-D3",
-            date: nil,
-            toType: nil,
-            newDistanceM: nil,
-            toDate: "2025-01-01",  // Past date
-            factor: nil,
-            afterWeekIndex: nil,
-            fromDate: nil,
-            untilDate: nil
-        )
-        
-        let result = PlanOperationMapper.convert(dto, knownRefIds: ["W6-D3"], calendar: .current)
-        
-        switch result {
-        case .invalidDate:
-            break  // Expected
-        default:
-            XCTFail("Expected invalidDate, got \(result)")
-        }
+    func test_mapper_pausePlan_openEndedAndBounded_untilBeforeFromRejected() {
+        XCTAssertEqual(PlanOperationMapper.convert(PlanOperationDTO(op: .pausePlan, from: "2026-12-23"), refs: refs, today: today),
+                       .success(.pausePlan(from: day(2026, 12, 23), until: nil)))
+        XCTAssertEqual(PlanOperationMapper.convert(PlanOperationDTO(op: .pausePlan, from: "2026-12-23", until: "2026-12-30"), refs: refs, today: today),
+                       .success(.pausePlan(from: day(2026, 12, 23), until: day(2026, 12, 30))))
+        XCTAssertEqual(PlanOperationMapper.convert(PlanOperationDTO(op: .pausePlan, from: "2026-12-23", until: "2026-12-22"), refs: refs, today: today),
+                       .invalidDate("2026-12-22"))
     }
     
-    func test_PlanOperationMapper_convert_scaleDistance_valid() {
-        let dto = PlanOperationDTO(
-            op: .scaleDistance,
-            ref: "W6-D3",
-            date: nil,
-            toType: nil,
-            newDistanceM: nil,
-            toDate: nil,
-            factor: 0.8,
-            afterWeekIndex: nil,
-            fromDate: nil,
-            untilDate: nil
-        )
-        
-        let result = PlanOperationMapper.convert(dto, knownRefIds: ["W6-D3"])
-        
-        switch result {
-        case .success:
-            break  // Expected
-        default:
-            XCTFail("Expected success, got \(result)")
-        }
+    func test_mapper_dayBoundaryUsesPlanTimeZone_notDeviceZone() {
+        // 2026-12-21 in Pacific/Auckland is already the 21st at 00:00 local; yesterday there is the 20th.
+        let nz = CalendarDay(year: 2026, month: 12, day: 21, timeZoneIdentifier: "Pacific/Auckland")
+        let r = PlanOperationMapper.convert(PlanOperationDTO(op: .addRun, date: "2026-12-21", type: .easy, distanceM: 5000), refs: refs, today: nz)
+        XCTAssertEqual(r, .success(.addRun(date: nz.date, type: .easy, distanceMeters: 5000, spec: nil)))
     }
     
-    func test_PlanOperationMapper_convert_scaleDistance_invalidFactor() {
-        let dto = PlanOperationDTO(
-            op: .scaleDistance,
-            ref: "W6-D3",
-            date: nil,
-            toType: nil,
-            newDistanceM: nil,
-            toDate: nil,
-            factor: -0.5,  // Invalid negative factor
-            afterWeekIndex: nil,
-            fromDate: nil,
-            untilDate: nil
-        )
-        
-        let result = PlanOperationMapper.convert(dto, knownRefIds: ["W6-D3"])
-        
-        switch result {
-        case .invalidRefId:
-            break  // Expected (negative factor treated as invalid)
-        default:
-            XCTFail("Expected invalidRefId, got \(result)")
-        }
-    }
-    
-    func test_PlanOperationMapper_convert_insertStepBackWeek_valid() {
-        let dto = PlanOperationDTO(
-            op: .insertStepBackWeek,
-            ref: nil,
-            date: nil,
-            toType: nil,
-            newDistanceM: nil,
-            toDate: nil,
-            factor: 0.75,
-            afterWeekIndex: 3,
-            fromDate: nil,
-            untilDate: nil
-        )
-        
-        let result = PlanOperationMapper.convert(dto, knownRefIds: [])
-        
-        switch result {
-        case .success:
-            break  // Expected
-        default:
-            XCTFail("Expected success, got \(result)")
-        }
-    }
-    
-    func test_PlanOperationMapper_convert_pausePlan_valid() {
-        let dto = PlanOperationDTO(
-            op: .pausePlan,
-            ref: nil,
-            date: nil,
-            toType: nil,
-            newDistanceM: nil,
-            toDate: nil,
-            factor: nil,
-            afterWeekIndex: nil,
-            fromDate: "2027-12-30",  // Clearly future date
-            untilDate: "2028-01-06"
-        )
-        
-        let result = PlanOperationMapper.convert(dto, knownRefIds: [])
-        
-        switch result {
-        case .success:
-            break  // Expected
-        default:
-            XCTFail("Expected success, got \(result)")
-        }
-    }
-    
+
     // MARK: - WorkoutSpecDTO Validation Tests
     
     func test_WorkoutSpecDTO_validate_valid() {

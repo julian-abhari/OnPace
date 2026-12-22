@@ -57,6 +57,33 @@ protocol LLMClient: Sendable {
     func generatePlanPersonalization(
         context: PlanPersonalizationContext
     ) async throws -> PlanTweaks
+    
+    /// Run one structured task and return the model's RAW message content (no thinking-strip, no decoding).
+    /// `CoachService` owns strip -> extract -> decode -> validate -> repair, so every stage is testable.
+    /// With `repair` set, the original prompt is followed by the bad output and a corrective user turn (LLM_CONTRACT §8).
+    func rawStructuredCompletion(
+        task: CoachTask,
+        snapshot: String,
+        repair: RepairRequest?
+    ) async throws -> String
+}
+
+// MARK: - Structured Tasks
+
+/// The structured (JSON) coach tasks of LLM_CONTRACT §3. Raw values are the schema/task names.
+enum CoachTask: String, Sendable, CaseIterable {
+    case adjustmentProposal = "adjustment_proposal"
+    case generatedWorkout = "generated_workout"
+    case weeklyReview = "weekly_review"
+    case todayRecommendation = "today_recommendation"
+    case runComment = "run_comment"
+    case planPersonalization = "plan_personalization"
+}
+
+/// The single repair turn: what the model said, and why it was rejected.
+struct RepairRequest: Sendable, Equatable {
+    let badOutput: String
+    let problems: [String]
 }
 
 // MARK: - Connection Status

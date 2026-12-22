@@ -248,6 +248,42 @@ Return only a JSON object matching this schema:
         ]
     }
     
+    /// System prompt for chat: same coaching rules, but plain text instead of the JSON-only rule.
+    static func chatSystemPrompt(units: String) -> String {
+        let base = getSystemPrompt(units: units)
+        let jsonRule = base.range(of: "8. Output only the JSON object")
+        let rules = jsonRule.map { String(base[..<$0.lowerBound]) } ?? base
+        return rules + """
+8. Reply in plain conversational text, no JSON and no markdown tables. Keep replies short.
+   You can discuss the plan and suggest changes, but you cannot apply them: tell the athlete
+   to use Plan Adjust for any change.
+"""
+    }
+    
+    /// Chat request: one system message (rules + fresh snapshot + rolling summary), then the recent turns.
+    static func buildChatMessages(
+        snapshotJSON: String,
+        rollingSummary: String?,
+        recent: [ChatMessage],
+        units: String
+    ) -> [ChatMessage] {
+        var system = chatSystemPrompt(units: units)
+        system += "\n\nCURRENT SNAPSHOT (rebuilt for this message):\n\(snapshotJSON)"
+        if let rollingSummary, !rollingSummary.isEmpty {
+            system += "\n\nEARLIER IN THIS CHAT (summary):\n\(rollingSummary)"
+        }
+        return [ChatMessage(role: .system, content: system)] + recent
+    }
+    
+    /// The one repair turn (LLM_CONTRACT §8): the bad output as the assistant, then the reasons it was rejected.
+    static func buildRepairTurns(badOutput: String, problems: [String]) -> [ChatMessage] {
+        let list = problems.isEmpty ? "it could not be parsed" : problems.joined(separator: "; ")
+        return [
+            ChatMessage(role: .assistant, content: badOutput),
+            ChatMessage(role: .user, content: "Your response was invalid: \(list). Return only a corrected JSON object.")
+        ]
+    }
+    
     /// Build prompt for thread summarization.
     static func buildSummarizeThreadPrompt(
         messages: [ChatMessage],

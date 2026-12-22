@@ -13,6 +13,109 @@ import Foundation
 /// JSON Schema definitions for coach task outputs.
 enum CoachSchemas {
     
+    /// One plan operation (LLM_CONTRACT.md §6.1). Fields are listed so the model sees exact key names.
+    static var planOperationSchema: [String: Any] {
+        let runTypes = ["easy", "long", "tempo", "intervals", "hills", "recovery", "strides", "race"]
+        return [
+            "type": "object",
+            "properties": [
+                "op": ["type": "string", "enum": ["addRun", "removeRun", "moveRun", "changeType", "scaleDistance", "insertStepBackWeek", "pausePlan"]],
+                "ref": ["type": "string"],
+                "date": ["type": "string"],
+                "type": ["type": "string", "enum": runTypes],
+                "distanceM": ["type": "number"],
+                "toDate": ["type": "string"],
+                "toType": ["type": "string", "enum": runTypes],
+                "newDistanceM": ["type": "number"],
+                "factor": ["type": "number"],
+                "afterWeek": ["type": "integer"],
+                "volumeFactor": ["type": "number"],
+                "from": ["type": "string"],
+                "until": ["type": ["string", "null"]]
+            ],
+            "required": ["op"]
+        ]
+    }
+
+    
+    static var weekNoteSchema: [String: Any] {
+        ["type": "object",
+         "properties": ["week": ["type": "integer"], "note": ["type": "string", "maxLength": 140]],
+         "required": ["week", "note"]]
+    }
+    
+    static var todaySuggestionSchema: [String: Any] {
+        ["type": "object",
+         "properties": [
+            "kind": ["type": "string", "enum": ["keep", "easier", "swap", "rest"]],
+            "reason": ["type": ["string", "null"]],
+            "operations": ["type": "array", "items": planOperationSchema, "maxItems": 2]
+         ],
+         "required": ["kind", "operations"]]
+    }
+    
+    /// WorkoutSpec as the model must emit it (LLM_CONTRACT.md §6.6).
+    static var workoutSpecSchema: [String: Any] {
+        let goal: [String: Any] = [
+            "type": "object",
+            "properties": [
+                "type": ["type": "string", "enum": ["open", "time", "distance"]],
+                "seconds": ["type": "integer"],
+                "meters": ["type": "number"]
+            ],
+            "required": ["type"]
+        ]
+        let target: [String: Any] = [
+            "type": ["object", "null"],
+            "properties": [
+                "type": ["type": "string", "enum": ["paceRange", "heartRateZone", "heartRateRange", "rpe"]],
+                "fastSecPerKm": ["type": "number"],
+                "slowSecPerKm": ["type": "number"],
+                "zone": ["type": "integer"],
+                "minBPM": ["type": "integer"],
+                "maxBPM": ["type": "integer"],
+                "level": ["type": "integer"],
+                "rpeDescription": ["type": "string"]
+            ]
+        ]
+        let step: [String: Any] = [
+            "type": "object",
+            "properties": ["name": ["type": "string"], "goal": goal, "target": target],
+            "required": ["name", "goal"]
+        ]
+        return [
+            "type": "object",
+            "properties": [
+                "displayName": ["type": "string"],
+                "location": ["type": "string", "enum": ["outdoor", "indoor"]],
+                "warmup": step,
+                "blocks": [
+                    "type": "array",
+                    "items": [
+                        "type": "object",
+                        "properties": [
+                            "iterations": ["type": "integer", "minimum": 1],
+                            "steps": [
+                                "type": "array",
+                                "items": [
+                                    "type": "object",
+                                    "properties": [
+                                        "purpose": ["type": "string", "enum": ["work", "recovery"]],
+                                        "step": step
+                                    ],
+                                    "required": ["purpose", "step"]
+                                ]
+                            ]
+                        ],
+                        "required": ["iterations", "steps"]
+                    ]
+                ],
+                "cooldown": step
+            ],
+            "required": ["displayName", "location", "blocks"]
+        ]
+    }
+    
     /// Get JSON schema for AdjustmentProposal.
     static var adjustmentProposalSchema: [String: Any] {
         [
@@ -23,7 +126,7 @@ enum CoachSchemas {
                 "rationale": ["type": "string", "maxLength": 500],
                 "operations": [
                     "type": "array",
-                    "items": ["$ref": "#/definitions/PlanOperation"],
+                    "items": planOperationSchema,
                     "maxItems": 6
                 ],
                 "safetyFlags": [
@@ -32,16 +135,7 @@ enum CoachSchemas {
                 ],
                 "followUpQuestion": ["type": ["string", "null"]]
             ],
-            "required": ["schemaVersion", "headline", "rationale", "operations", "safetyFlags"],
-            "definitions": [
-                "PlanOperation": [
-                    "type": "object",
-                    "properties": [
-                        "op": ["type": "string", "enum": ["addRun", "removeRun", "moveRun", "changeType", "scaleDistance", "insertStepBackWeek", "pausePlan"]]
-                    ],
-                    "required": ["op"]
-                ]
-            ]
+            "required": ["schemaVersion", "headline", "rationale", "operations", "safetyFlags"]
         ]
     }
     
@@ -51,7 +145,7 @@ enum CoachSchemas {
             "type": "object",
             "properties": [
                 "schemaVersion": ["type": "integer"],
-                "workout": ["$ref": "#/definitions/WorkoutSpec"],
+                "workout": workoutSpecSchema,
                 "rationale": ["type": "string", "maxLength": 200],
                 "effortHint": ["type": "string", "maxLength": 200],
                 "estimatedDistanceM": ["type": "number"],
@@ -92,7 +186,7 @@ enum CoachSchemas {
             "properties": [
                 "schemaVersion": ["type": "integer"],
                 "note": ["type": "string", "maxLength": 200],
-                "suggestion": ["$ref": "#/definitions/TodaySuggestion"]
+                "suggestion": todaySuggestionSchema
             ],
             "required": ["schemaVersion", "note", "suggestion"]
         ]
@@ -107,12 +201,12 @@ enum CoachSchemas {
                 "summary": ["type": "string", "maxLength": 280],
                 "weekNotes": [
                     "type": "array",
-                    "items": ["$ref": "#/definitions/WeekNote"],
+                    "items": weekNoteSchema,
                     "maxItems": 14
                 ],
                 "operations": [
                     "type": "array",
-                    "items": ["$ref": "#/definitions/PlanOperation"],
+                    "items": planOperationSchema,
                     "maxItems": 5
                 ]
             ],
@@ -311,10 +405,11 @@ struct RunComment: Codable, Equatable {
 // MARK: - Plan Operation DTO (for LLM communication)
 
 /// Result of converting a PlanOperationDTO to a real PlanOperation.
-enum PlanOperationConversion {
+enum PlanOperationConversion: Equatable {
     case success(PlanOperation)
-    case invalidRefId(String)      // Unknown workout ref ID
-    case invalidDate(Date)         // Past date or invalid calendar
+    case invalidRefId(String)      // Ref not present in the snapshot
+    case invalidDate(String)       // Unparseable, impossible, or in the past (message names the date)
+    case invalidField(String)      // Required field missing or out of range
     case unknownOperation(String)  // Unknown operation type
     
     var isError: Bool {
@@ -323,53 +418,64 @@ enum PlanOperationConversion {
         default: return true
         }
     }
+    
+    /// Short human-readable reason, fed back to the model in the repair turn.
+    var problem: String? {
+        switch self {
+        case .success: return nil
+        case .invalidRefId(let r): return "unknown ref \(r)"
+        case .invalidDate(let d): return "invalid or past date \(d)"
+        case .invalidField(let f): return f
+        case .unknownOperation(let o): return "unknown operation \(o)"
+        }
+    }
 }
 
-/// Plan operation DTO for LLM responses.
-/// Uses string ref IDs (e.g., "W6-D3") and ISO date strings.
-/// Converts to Core/Models/PlanOperation via PlanOperationMapper.
+/// Plan operation DTO for LLM responses (LLM_CONTRACT.md §6.1 field names).
+/// Uses short ref IDs (e.g., "W6-D3") and `YYYY-MM-DD` dates; converted by `PlanOperationMapper`.
 struct PlanOperationDTO: Codable, Equatable {
     let op: OperationType
     let ref: String?              // Workout ref ID (e.g., "W6-D3")
-    let date: String?             // ISO date string (YYYY-MM-DD)
-    let toType: RunTypeDTO?       // For changeType
-    let newDistanceM: Double?     // New distance in meters
-    let toDate: String?           // For moveRun
-    let factor: Double?           // For scaleDistance
-    let afterWeekIndex: Int?      // For insertStepBackWeek
-    let fromDate: String?         // For pausePlan (ISO date)
-    let untilDate: String?        // For pausePlan (optional ISO date)
+    let date: String?             // addRun: YYYY-MM-DD
+    let type: RunTypeDTO?         // addRun
+    let distanceM: Double?        // addRun
+    let toDate: String?           // moveRun
+    let toType: RunTypeDTO?       // changeType
+    let newDistanceM: Double?     // changeType (optional)
+    let factor: Double?           // scaleDistance
+    let afterWeek: Int?           // insertStepBackWeek
+    let volumeFactor: Double?     // insertStepBackWeek
+    let from: String?             // pausePlan
+    let until: String?            // pausePlan (optional)
     
     enum OperationType: String, Codable {
-        case addRun = "addRun"
-        case removeRun = "removeRun"
-        case moveRun = "moveRun"
-        case changeType = "changeType"
-        case scaleDistance = "scaleDistance"
-        case insertStepBackWeek = "insertStepBackWeek"
-        case pausePlan = "pausePlan"
+        case addRun, removeRun, moveRun, changeType, scaleDistance, insertStepBackWeek, pausePlan
     }
     
-    enum CodingKeys: String, CodingKey {
-        case op
-        case ref
-        case date
-        case toType
-        case newDistanceM
-        case toDate
-        case factor
-        case afterWeekIndex
-        case fromDate = "from"
-        case untilDate = "until"
+    init(
+        op: OperationType,
+        ref: String? = nil,
+        date: String? = nil,
+        type: RunTypeDTO? = nil,
+        distanceM: Double? = nil,
+        toDate: String? = nil,
+        toType: RunTypeDTO? = nil,
+        newDistanceM: Double? = nil,
+        factor: Double? = nil,
+        afterWeek: Int? = nil,
+        volumeFactor: Double? = nil,
+        from: String? = nil,
+        until: String? = nil
+    ) {
+        self.op = op; self.ref = ref; self.date = date; self.type = type; self.distanceM = distanceM
+        self.toDate = toDate; self.toType = toType; self.newDistanceM = newDistanceM; self.factor = factor
+        self.afterWeek = afterWeek; self.volumeFactor = volumeFactor; self.from = from; self.until = until
     }
 }
 
+/// Run types the model may name (LLM_CONTRACT.md §6.1). `rest` is not a run and is not allowed.
 enum RunTypeDTO: String, Codable {
-    case easy = "easy"
-    case tempo = "tempo"
-    case intervals = "intervals"
-    case long = "long"
-    case recovery = "recovery"
+    case easy, long, tempo, intervals, hills, recovery, strides, race
 }
 
 enum SafetyFlag: String, Codable {
@@ -382,238 +488,81 @@ enum SafetyFlag: String, Codable {
 
 // MARK: - Plan Operation Mapper
 
-/// Maps PlanOperationDTO (LLM output) to real PlanOperation (domain model).
-/// Handles validation failures gracefully - returns .invalidRefId, .invalidDate, or .unknownOperation
-/// instead of crashing on bad IDs/dates/unknown ops.
+/// Maps PlanOperationDTO (LLM output) to the domain `PlanOperation`.
+/// Never crashes or invents values: an unknown ref, a bad/past date, or a missing required field is reported
+/// as a typed error so the pipeline can repair or fall back. Plan days are `CalendarDay`s in the plan time zone.
 enum PlanOperationMapper {
     
-    /// Convert a DTO to a real PlanOperation.
-    /// - Parameters:
-    ///   - dto: The DTO from LLM output
-    ///   - knownRefIds: Set of valid workout ref IDs (e.g., ["W6-D3", "W6-D5"])
-    ///   - calendar: Calendar to validate dates against
-    ///   - today: Today's date for past-date checks
-    /// - Returns: .success with PlanOperation, or an error describing the problem
     static func convert(
         _ dto: PlanOperationDTO,
-        knownRefIds: Set<String>,
-        calendar: Calendar = .current,
-        today: Date = Date()
+        refs: [String: UUID],
+        today: CalendarDay
     ) -> PlanOperationConversion {
         switch dto.op {
         case .addRun:
-            // Validate date is not in the past
-            guard let dateString = dto.date,
-                  let date = Date(dateString) else {
-                return .invalidDate(Date())  // Invalid date format
-            }
-            
-            // Check if date is before today (not including today)
-            let calendar = Calendar.current
-            let todayStart = calendar.startOfDay(for: today)
-            if date < todayStart {
-                return .invalidDate(date)  // Past date
-            }
-            
-            guard let type = dto.toType else {
-                return .invalidRefId("addRun requires toType")  // Missing required field
-            }
-            
-            let runType = RunType.fromDTO(type)
-            let distanceMeters = dto.newDistanceM ?? 5000.0  // Default if missing
-            
-            let planOp = PlanOperation.addRun(
-                date: date,
-                type: runType,
-                distanceMeters: distanceMeters,
-                spec: nil  // LLM doesn't provide full WorkoutSpec in operations
-            )
-            return .success(planOp)
+            guard let dateString = dto.date else { return .invalidField("addRun requires date") }
+            guard let day = parseDay(dateString, like: today), !day.isBefore(today) else { return .invalidDate(dateString) }
+            guard let type = dto.type else { return .invalidField("addRun requires type") }
+            guard let distance = dto.distanceM, distance > 0 else { return .invalidField("addRun requires distanceM > 0") }
+            return .success(.addRun(date: day.date, type: RunType.fromDTO(type), distanceMeters: distance, spec: nil))
             
         case .removeRun:
-            guard let ref = dto.ref, knownRefIds.contains(ref) else {
-                return .invalidRefId(dto.ref ?? "unknown")
-            }
-            // Map ref to UUID - in real implementation, look up workout by ref
-            let workoutID = UUID()  // Placeholder - would need ref-to-UUID mapping
-            return .success(PlanOperation.removeRun(workoutID: workoutID))
+            guard let id = resolve(dto.ref, refs) else { return .invalidRefId(dto.ref ?? "missing") }
+            return .success(.removeRun(workoutID: id))
             
         case .moveRun:
-            guard let ref = dto.ref, knownRefIds.contains(ref) else {
-                return .invalidRefId(dto.ref ?? "unknown")
-            }
-            guard let toDateStr = dto.toDate,
-                  let toDate = Date(toDateStr) else {
-                return .invalidDate(Date())
-            }
-            
-            // Check if date is before today (not including today)
-            let calendar = Calendar.current
-            let todayStart = calendar.startOfDay(for: today)
-            if toDate < todayStart {
-                return .invalidDate(toDate)  // Can't move to past
-            }
-            
-            let workoutID = UUID()  // Placeholder
-            return .success(PlanOperation.moveRun(workoutID: workoutID, to: toDate))
+            guard let id = resolve(dto.ref, refs) else { return .invalidRefId(dto.ref ?? "missing") }
+            guard let toDate = dto.toDate else { return .invalidField("moveRun requires toDate") }
+            guard let day = parseDay(toDate, like: today), !day.isBefore(today) else { return .invalidDate(toDate) }
+            return .success(.moveRun(workoutID: id, to: day.date))
             
         case .changeType:
-            guard let ref = dto.ref, knownRefIds.contains(ref) else {
-                return .invalidRefId(dto.ref ?? "unknown")
-            }
-            guard let type = dto.toType else {
-                return .invalidRefId("changeType requires toType")
-            }
-            
-            let workoutID = UUID()  // Placeholder
-            let runType = RunType.fromDTO(type)
-            let newDistance = dto.newDistanceM  // Optional
-            
-            return .success(PlanOperation.changeType(
-                workoutID: workoutID,
-                to: runType,
-                newDistanceMeters: newDistance
-            ))
+            guard let id = resolve(dto.ref, refs) else { return .invalidRefId(dto.ref ?? "missing") }
+            guard let type = dto.toType else { return .invalidField("changeType requires toType") }
+            if let d = dto.newDistanceM, d <= 0 { return .invalidField("changeType newDistanceM must be > 0") }
+            return .success(.changeType(workoutID: id, to: RunType.fromDTO(type), newDistanceMeters: dto.newDistanceM))
             
         case .scaleDistance:
-            guard let ref = dto.ref, knownRefIds.contains(ref) else {
-                return .invalidRefId(dto.ref ?? "unknown")
-            }
-            guard let factor = dto.factor, factor > 0 else {
-                return .invalidRefId("scaleDistance requires positive factor")
-            }
-            
-            let workoutID = UUID()  // Placeholder
-            return .success(PlanOperation.scaleDistance(workoutID: workoutID, factor: factor))
+            guard let id = resolve(dto.ref, refs) else { return .invalidRefId(dto.ref ?? "missing") }
+            guard let factor = dto.factor, factor > 0 else { return .invalidField("scaleDistance requires factor > 0") }
+            return .success(.scaleDistance(workoutID: id, factor: factor))
             
         case .insertStepBackWeek:
-            guard let weekIndex = dto.afterWeekIndex, weekIndex >= 0 else {
-                return .invalidRefId("insertStepBackWeek requires non-negative afterWeekIndex")
+            guard let week = dto.afterWeek, week >= 0 else { return .invalidField("insertStepBackWeek requires afterWeek >= 0") }
+            guard let factor = dto.volumeFactor, factor > 0, factor < 1 else {
+                return .invalidField("insertStepBackWeek requires 0 < volumeFactor < 1")
             }
-            let volumeFactor = dto.factor ?? 0.75  // Default 75% volume
-            
-            return .success(PlanOperation.insertStepBackWeek(
-                afterWeekIndex: weekIndex,
-                volumeFactor: volumeFactor
-            ))
+            return .success(.insertStepBackWeek(afterWeekIndex: week, volumeFactor: factor))
             
         case .pausePlan:
-            guard let fromDateStr = dto.fromDate,
-                  let fromDate = Date(fromDateStr) else {
-                return .invalidDate(Date())
+            guard let fromString = dto.from else { return .invalidField("pausePlan requires from") }
+            guard let from = parseDay(fromString, like: today), !from.isBefore(today) else { return .invalidDate(fromString) }
+            var untilDate: Date?
+            if let untilString = dto.until {
+                guard let until = parseDay(untilString, like: today), !until.isBefore(from) else { return .invalidDate(untilString) }
+                untilDate = until.date
             }
-            
-            let untilDate = dto.untilDate.flatMap { Date($0) }
-            
-            return .success(PlanOperation.pausePlan(from: fromDate, until: untilDate))
+            return .success(.pausePlan(from: from.date, until: untilDate))
         }
     }
     
-    /// Convert real PlanOperation back to DTO (for round-trip testing).
-    static func toDTO(_ planOp: PlanOperation) -> PlanOperationDTO {
-        switch planOp {
-        case .addRun(let date, let type, let distanceMeters, _):
-            return PlanOperationDTO(
-                op: .addRun,
-                ref: nil,
-                date: ISO8601DateFormatter.string(from: date),
-                toType: RunTypeDTO.fromRunType(type),
-                newDistanceM: distanceMeters,
-                toDate: nil,
-                factor: nil,
-                afterWeekIndex: nil,
-                fromDate: nil,
-                untilDate: nil
-            )
-            
-        case .removeRun(let workoutID):
-            return PlanOperationDTO(
-                op: .removeRun,
-                ref: "workout-\(workoutID)",  // Placeholder ref
-                date: nil,
-                toType: nil,
-                newDistanceM: nil,
-                toDate: nil,
-                factor: nil,
-                afterWeekIndex: nil,
-                fromDate: nil,
-                untilDate: nil
-            )
-            
-        case .moveRun(let workoutID, let to):
-            return PlanOperationDTO(
-                op: .moveRun,
-                ref: "workout-\(workoutID)",
-                date: nil,
-                toType: nil,
-                newDistanceM: nil,
-                toDate: ISO8601DateFormatter().string(from: to),
-                factor: nil,
-                afterWeekIndex: nil,
-                fromDate: nil,
-                untilDate: nil
-            )
-            
-        case .changeType(let workoutID, let type, let newDistance):
-            return PlanOperationDTO(
-                op: .changeType,
-                ref: "workout-\(workoutID)",
-                date: nil,
-                toType: RunTypeDTO.fromRunType(type),
-                newDistanceM: newDistance,
-                toDate: nil,
-                factor: nil,
-                afterWeekIndex: nil,
-                fromDate: nil,
-                untilDate: nil
-            )
-            
-        case .scaleDistance(let workoutID, let factor):
-            return PlanOperationDTO(
-                op: .scaleDistance,
-                ref: "workout-\(workoutID)",
-                date: nil,
-                toType: nil,
-                newDistanceM: nil,
-                toDate: nil,
-                factor: factor,
-                afterWeekIndex: nil,
-                fromDate: nil,
-                untilDate: nil
-            )
-            
-        case .insertStepBackWeek(let afterWeekIndex, let volumeFactor):
-            return PlanOperationDTO(
-                op: .insertStepBackWeek,
-                ref: nil,
-                date: nil,
-                toType: nil,
-                newDistanceM: nil,
-                toDate: nil,
-                factor: volumeFactor,
-                afterWeekIndex: afterWeekIndex,
-                fromDate: nil,
-                untilDate: nil
-            )
-            
-        case .pausePlan(let from, let until):
-            return PlanOperationDTO(
-                op: .pausePlan,
-                ref: nil,
-                date: nil,
-                toType: nil,
-                newDistanceM: nil,
-                toDate: nil,
-                factor: nil,
-                afterWeekIndex: nil,
-                fromDate: ISO8601DateFormatter().string(from: from),
-                untilDate: until.map { ISO8601DateFormatter().string(from: $0) }
-            )
-        }
+    private static func resolve(_ ref: String?, _ refs: [String: UUID]) -> UUID? {
+        guard let ref else { return nil }
+        return refs[ref]
+    }
+    
+    /// Strict `YYYY-MM-DD` in the plan's time zone; rejects impossible dates like 2026-02-31.
+    static func parseDay(_ string: String, like today: CalendarDay) -> CalendarDay? {
+        let parts = string.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+              let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]),
+              (1...12).contains(m), (1...31).contains(d) else { return nil }
+        let day = CalendarDay(year: y, month: m, day: d, timeZoneIdentifier: today.timeZoneIdentifier)
+        let c = day.calendar.dateComponents([.year, .month, .day], from: day.date)
+        guard c.year == y, c.month == m, c.day == d else { return nil }
+        return day
     }
 }
-
-// MARK: - Helper Extensions
 
 extension RunType {
     static func fromDTO(_ dto: RunTypeDTO) -> RunType {
@@ -623,6 +572,9 @@ extension RunType {
         case .intervals: return .intervals
         case .long: return .long
         case .recovery: return .recovery
+        case .hills: return .hills
+        case .strides: return .strides
+        case .race: return .race
         }
     }
 }
@@ -635,9 +587,10 @@ extension RunTypeDTO {
         case .intervals: return .intervals
         case .long: return .long
         case .recovery: return .recovery
-        case .hills, .strides, .race, .rest:
-            // Map less common types to closest equivalent
-            return .easy
+        case .hills: return .hills
+        case .strides: return .strides
+        case .race: return .race
+        case .rest: return nil  // not a run; the model may not propose it
         }
     }
 }
