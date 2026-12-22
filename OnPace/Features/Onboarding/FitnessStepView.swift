@@ -51,7 +51,10 @@ struct FitnessStepView: View {
         case .notRequested:
             banner(symbol: "heart.text.square.fill", tint: ThemeColors.accent, title: Strings.Setup.healthPrefillTitle,
                    message: Strings.Setup.healthPrefillMessage, actionTitle: Strings.Setup.healthConnect) {
-                Task { await model.requestHealth(from: deps.healthDataSource) }
+                Task {
+                    await model.requestHealth(from: deps.healthDataSource)
+                    await deps.syncCoordinator?.run(.healthAuthorized)
+                }
             }
         case .loading:
             SkeletonCard(lines: 2)

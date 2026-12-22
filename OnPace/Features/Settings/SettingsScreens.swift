@@ -170,7 +170,8 @@ private struct HealthWatchContent: View {
 
     init(deps: DependencyContainer, context: ModelContext) {
         _model = State(initialValue: HealthWatchViewModel(health: deps.healthDataSource, watch: deps.watchExporter,
-                                                          store: deps.watchSettingsStore, context: context, clock: deps.clock))
+                                                          store: deps.watchSettingsStore, context: context, clock: deps.clock,
+                                                          sync: deps.syncCoordinator))
     }
 
     var body: some View {

@@ -81,7 +81,8 @@ final class PlanAdjustViewModel {
         self.context = context
         self.deps = deps
         self.trigger = trigger
-        self.applier = AdjustmentApplier(context: context, watch: deps.watchExporter, clock: deps.clock, undoStore: undoStore)
+        self.applier = AdjustmentApplier(context: context, watch: deps.watchExporter, clock: deps.clock, undoStore: undoStore,
+                                    watchSettings: deps.watchSettingsStore)
     }
 
     // MARK: Derived

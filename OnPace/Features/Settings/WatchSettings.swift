@@ -45,22 +45,26 @@ final class InMemoryWatchSettingsStore: WatchSettingsStoring, @unchecked Sendabl
     func save(_ settings: WatchSettings) { lock.lock(); defer { lock.unlock() }; self.settings = settings }
 }
 
-/// Which workouts belong on the Watch for the rolling window.
+/// The one source of truth for what belongs on the Watch (HEALTHKIT_WORKOUTKIT §7.1).
+///
+/// Desired = upcoming planned runs that are (a) inside the rolling window when "Keep the next 7 days" is on, or
+/// (b) marked as sent (`watchScheduledAt`), whatever the toggle says. Everything else (completed, missed,
+/// skipped, moved, paused, rest, past days, undecodable or invalid specs) is left off, so a moved original never
+/// sits next to its copy and sending one run never wipes the rest of the window.
 enum WatchWindow {
-    static let days = 7
+    static var days: Int { TrainingConstants.WatchExport.windowDays }
 
-    /// Planned, non-rest, valid workouts from `today` through `today + 6` (plan time zone). Everything else
-    /// (completed, missed, skipped, moved, paused, rest, undecodable or invalid specs) is left off the Watch.
-    static func desired(plan: TrainingPlan, today: CalendarDay) -> [DesiredWatchWorkout] {
+    static func desired(plan: TrainingPlan, today: CalendarDay, keepWindow: Bool = true,
+                        easyPaceGuard: Bool = false) -> [DesiredWatchWorkout] {
         let last = today.dayOffset(days - 1)
         return plan.allWorkouts.compactMap { workout in
             guard workout.status == .planned, workout.type != .rest else { return nil }
             let day = CalendarDay(date: workout.date, timeZoneIdentifier: plan.timeZoneIdentifier)
-            guard day.isBetween(today, last) else { return nil }
-            guard !workout.specJSON.isEmpty,
-                  let spec = try? JSONDecoder().decode(WorkoutSpec.self, from: workout.specJSON),
-                  spec.validate() == nil else { return nil }
+            guard !day.isBefore(today) else { return nil }
+            guard (keepWindow && !day.isAfter(last)) || workout.watchScheduledAt != nil else { return nil }
+            guard let spec = WatchExportSpec.make(for: workout, easyPaceGuard: easyPaceGuard), spec.validate() == nil else { return nil }
             return DesiredWatchWorkout(id: workout.id, spec: spec, day: day)
         }
+        .sorted { $0.day.date < $1.day.date }
     }
 }

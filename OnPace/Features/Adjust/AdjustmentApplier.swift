@@ -47,11 +47,14 @@ final class AdjustmentApplier {
     private let clock: Clock
     private let undoStore: AdjustmentUndoStoring
     private let gate: AdjustmentGate
+    private let watchSettings: any WatchSettingsStoring
 
     init(context: ModelContext, watch: WatchExporting, clock: Clock,
-         undoStore: AdjustmentUndoStoring = FileAdjustmentUndoStore(), gate: AdjustmentGate = AdjustmentGate()) {
+         undoStore: AdjustmentUndoStoring = FileAdjustmentUndoStore(), gate: AdjustmentGate = AdjustmentGate(),
+         watchSettings: any WatchSettingsStoring = InMemoryWatchSettingsStore()) {
         self.context = context
         self.watch = watch
+        self.watchSettings = watchSettings
         self.clock = clock
         self.undoStore = undoStore
         self.gate = gate
@@ -218,23 +221,18 @@ final class AdjustmentApplier {
 
     // MARK: Watch (HEALTHKIT_WORKOUTKIT §7.1: reconcile after any plan change)
 
-    /// Reconciles only when the user has put workouts on the watch. Anything no longer upcoming is cleared from
-    /// our bookkeeping; scheduling itself is idempotent in `WatchExporting.reconcile`.
+    /// One reconcile from the shared desired set (`WatchWindow.desired`): the rolling window when the toggle is on,
+    /// plus everything marked as sent. Moved, edited and new runs are picked up; nothing else is removed.
     func syncWatch(plan: TrainingPlan, today: CalendarDay) async -> WatchSyncOutcome {
-        let sent = plan.allWorkouts.filter { $0.watchScheduledAt != nil }
-        guard !sent.isEmpty else { return .notUsed }
-        var desired: [DesiredWatchWorkout] = []
-        for w in sent {
-            let day = CalendarDay(date: w.date, timeZoneIdentifier: plan.timeZoneIdentifier)
-            if w.status == .planned, !day.isBefore(today), let spec = WorkoutSpecAdjuster.decode(w.specJSON) {
-                desired.append(DesiredWatchWorkout(id: w.id, spec: spec, day: day))
-            } else if w.status != .planned || day.isBefore(today) {
-                w.watchScheduledAt = nil
-            }
+        let outcome = await WatchScheduleSync(exporter: watch, settings: watchSettings, clock: clock)
+            .reconcile(plan: plan, context: context)
+        switch outcome {
+        case .notUsed: return .notUsed
+        case .synced: return .synced
+        case .notAuthorized: return .failed("Watch scheduling is not authorized")
+        case .unavailable: return .failed(WatchExportResult.unavailableMessage)
+        case .failed(let message): return .failed(message)
         }
-        let result = await watch.reconcile(desired: desired)
-        try? save()
-        return result.errors.isEmpty ? .synced : .failed(result.errors.joined(separator: "; "))
     }
 
     private func save() throws {

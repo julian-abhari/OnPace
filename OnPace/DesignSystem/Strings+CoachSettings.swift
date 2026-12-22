@@ -228,12 +228,14 @@ extension Strings {
         static let keepSevenDays = "Keep the next 7 days on my Watch"
         static let keepSevenDaysHelp = "Next Mile keeps your coming week of workouts on your Watch, and refreshes it as your plan changes."
         static let paceGuard = "Easy-day pace guard"
-        static let paceGuardHelp = "Adds a gentle alert to easy runs when you drift faster than planned."
+        static let paceGuardHelp = "Adds a heart-rate zone 2 alert to easy and long runs on your Watch, so easy days stay easy."
         static let resetWatch = "Reset Watch workouts"
         static let resetWatchHelp = "Removes every scheduled workout from your Watch. Turn on the 7-day toggle or send workouts again any time."
         static let watchResetDone = "Watch workouts removed"
         static let watchResetFailed = "Couldn't reach your Watch workouts. Try again."
         static let watchUnavailable = "Watch workouts need a device with WorkoutKit."
+        static let watchNotAuthorized = "Next Mile doesn't have permission to schedule workouts on your Watch yet. Check Next Mile in Settings and try again."
+        static let watchSyncFailed = "Couldn't update your Watch workouts. We'll try again next time you open the app."
 
         // Profile & goals
         static let profileSection = "You"

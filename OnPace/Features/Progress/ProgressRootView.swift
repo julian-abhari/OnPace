@@ -20,6 +20,7 @@ struct ProgressRootView: View {
     @AppStorage(ChartScrubHaptics.storageKey) private var scrubHaptics = false
     @Query(sort: \CompletedRun.startDate, order: .reverse) private var runs: [CompletedRun]
     @Environment(AppRouter.self) private var router
+    @Environment(DependencyContainer.self) private var deps
 
     private static var initialSegment: Segment {
         #if DEBUG
@@ -47,6 +48,7 @@ struct ProgressRootView: View {
             .frame(maxWidth: .infinity)
         }
         .task { await debugScroll(proxy) }
+        .refreshable { await deps.syncCoordinator?.run(.pullToRefresh) }
         .screenBackground()
         .navigationTitle(Strings.Tab.progress)
         .toolbar {

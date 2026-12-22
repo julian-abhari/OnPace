@@ -12,7 +12,7 @@ import SwiftData
 struct WorkoutDetailRoot: View {
     let id: UUID
     @Environment(DependencyContainer.self) private var deps
-    var body: some View { WorkoutDetailScreen(id: id, exporter: deps.watchExporter, clock: deps.clock) }
+    var body: some View { WorkoutDetailScreen(id: id, exporter: deps.watchExporter, clock: deps.clock, settings: deps.watchSettingsStore) }
 }
 
 struct WorkoutDetailScreen: View {
@@ -26,9 +26,9 @@ struct WorkoutDetailScreen: View {
     @State private var actions: WorkoutActions
     @State private var confirmSkip = false
 
-    init(id: UUID, exporter: any WatchExporting, clock: any Clock) {
+    init(id: UUID, exporter: any WatchExporting, clock: any Clock, settings: any WatchSettingsStoring = InMemoryWatchSettingsStore()) {
         self.id = id
-        _actions = State(initialValue: WorkoutActions(exporter: exporter, clock: clock))
+        _actions = State(initialValue: WorkoutActions(exporter: exporter, clock: clock, settings: settings))
     }
 
     private var plan: TrainingPlan? { plans.current }
