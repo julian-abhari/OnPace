@@ -842,24 +842,45 @@ final class PlanValidatorTests: XCTestCase {
         XCTAssertNotEqual(a.identity, PlanViolation.longRunShareTooLow(weekIndex: 3, share: 0.2, allowedMin: 0.25, runDays: 4).identity)
     }
 
-    func testGateAcceptsAnEditInAWeekThatAlreadyHadTheSameViolation() {
-        // Baseline: long run 12 of 25 km = 48% on 4 run days (G3 max 40%). Trimming an easy run moves the share to 12/22.5 = 53%:
-        // the violation's numbers change, but it is the same existing problem in the same week, not a new one.
+    private func gateFixtureWithLongRunOverShare() -> (week: WeekSnapshot, plan: PlanSnapshot, ctx: PlanValidationContext) {
+        // Baseline: long run 12 of 25 km = 48% on 4 run days (G3 max 40%).
         let w = week(index: 0, phase: .base, workouts: [
             workout(date: "2026-01-05", type: .easy, km: 5),
             workout(date: "2026-01-07", type: .easy, km: 4),
             workout(date: "2026-01-09", type: .easy, km: 4),
             workout(date: "2026-01-11", type: .long, km: 12),
         ])
-        let p = plan(race: nil, weeks: [w])
-        let ctx = context(today: "2026-01-01")
-        XCTAssertTrue(validator.validate(plan: p, context: ctx).violations.contains { if case .longRunShareExceeded = $0 { return true }; return false },
+        return (w, plan(race: nil, weeks: [w]), context(today: "2026-01-01"))
+    }
+
+    func testGateAcceptsAnEasingEditInAWeekThatAlreadyHadTheViolation() {
+        let f = gateFixtureWithLongRunOverShare()
+        XCTAssertTrue(validator.validate(plan: f.plan, context: f.ctx).violations.contains { if case .longRunShareExceeded = $0 { return true }; return false },
                       "fixture must start with the G3 violation")
-        let trim = PlanOperation.scaleDistance(workoutID: w.workouts[0].id, factor: 0.9)
-        XCTAssertTrue(AdjustmentGate().newViolations([trim], plan: p, context: ctx).isEmpty)
+        // Long run 12 -> 10.8 km: share 10.8 / 23.8 = 45%, better than 48%. Same problem, smaller.
+        let easeLong = PlanOperation.scaleDistance(workoutID: f.week.workouts[3].id, factor: 0.9)
+        XCTAssertTrue(AdjustmentGate().newViolations([easeLong], plan: f.plan, context: f.ctx).isEmpty)
         // A different rule is still new and still refused: +50% on the long run breaks the per-run edit limit (G10).
-        let tooBig = PlanOperation.scaleDistance(workoutID: w.workouts[3].id, factor: 1.5)
-        XCTAssertTrue(AdjustmentGate().newViolations([tooBig], plan: p, context: ctx).contains { if case .perRunEditExceeded = $0 { return true }; return false })
+        let tooBig = PlanOperation.scaleDistance(workoutID: f.week.workouts[3].id, factor: 1.5)
+        XCTAssertTrue(AdjustmentGate().newViolations([tooBig], plan: f.plan, context: f.ctx).contains { if case .perRunEditExceeded = $0 { return true }; return false })
+    }
+
+    func testGateRejectsAnEditThatMakesAnExistingViolationWorse() {
+        let f = gateFixtureWithLongRunOverShare()
+        // Trimming an easy run 5 -> 4.5 km moves the share from 12/25 = 48% to 12/24.5 = 49%: the same G3 violation, worse.
+        let worse = PlanOperation.scaleDistance(workoutID: f.week.workouts[0].id, factor: 0.9)
+        let found = AdjustmentGate().newViolations([worse], plan: f.plan, context: f.ctx)
+        XCTAssertTrue(found.contains { if case .longRunShareExceeded = $0 { return true }; return false }, "\(found)")
+    }
+
+    func testViolationSeverityGrowsInTheDirectionThatBreaksTheRule() {
+        let small = PlanViolation.longRunShareExceeded(weekIndex: 0, share: 0.48, allowedMax: 0.4, runDays: 4)
+        let big = PlanViolation.longRunShareExceeded(weekIndex: 0, share: 0.49, allowedMax: 0.4, runDays: 4)
+        XCTAssertEqual(small.severity, 0.08, accuracy: 1e-9)
+        XCTAssertGreaterThan(big.severity, small.severity)
+        XCTAssertEqual(PlanViolation.targetBMITooLow(bmi: 17, minAllowed: 18.5).severity, 1.5, accuracy: 1e-9)
+        XCTAssertGreaterThan(PlanViolation.targetBMITooLow(bmi: 16, minAllowed: 18.5).severity, PlanViolation.targetBMITooLow(bmi: 17, minAllowed: 18.5).severity)
+        XCTAssertEqual(PlanViolation.weightLossRateExceeded(weeklyPercent: 0.012, maxAllowed: 0.01).severity, 0.012, accuracy: 1e-9)
     }
 }
 

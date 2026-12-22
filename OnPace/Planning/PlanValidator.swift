@@ -91,6 +91,34 @@ enum PlanViolation: Equatable, CustomStringConvertible {
         }
     }
 
+    /// How badly the rule is broken: the offending magnitude, larger = worse, in the direction that breaks the rule
+    /// (excess over the limit, or shortfall under a minimum). Zero for yes/no violations. Compared only between
+    /// violations with the same `identity`, so units need not match across rules.
+    var severity: Double {
+        switch self {
+        case .weeklyVolumeIncreaseExceeded(_, _, let new, let maxAllowed): return new - maxAllowed
+        case .longRunShareExceeded(_, let share, let allowedMax, _): return share - allowedMax
+        case .longRunShareTooLow(_, let share, let allowedMin, _): return allowedMin - share
+        case .longRunCapExceeded(_, let distance, let cap): return distance - cap
+        case .longRunGrowthExceeded(_, let prev, let new, let maxGrowth): return (new - prev) - maxGrowth
+        case .tooManyHardSessions(_, let count, let allowedMax): return Double(count - allowedMax)
+        case .insufficientRestDays(_, let count, let required): return Double(required - count)
+        case .tooManyConsecutiveRunDays(_, let count, let maxAllowed): return Double(count - maxAllowed)
+        case .taperVolumeIncrease(_, let prev, let new): return new - prev
+        case .weightLossRateExceeded(let weekly, _): return weekly
+        case .targetBMITooLow(let bmi, let minAllowed): return minAllowed - bmi
+        case .perRunEditExceeded(_, let original, let new, let maxPercent):
+            return original > 0 ? abs(new - original) / original - maxPercent : abs(new - original)
+        case .tempoSessionTooLong(_, let minutes, let maxAllowed): return minutes - maxAllowed
+        case .intervalFastMinutesExceeded(_, let minutes, let maxAllowed): return minutes - maxAllowed
+        case .hillRepsExceeded(_, let reps, let maxAllowed): return Double(reps - maxAllowed)
+        case .sessionDurationExceeded(_, let minutes, let maxAllowed): return minutes - maxAllowed
+        case .recoveryWeekFrequencyViolation, .hardDaysAdjacent, .fuelFlagBlocksIncrease, .volumeAndIntensityIncreasedSameWeek,
+             .operationOnPastDate, .operationOnCompletedWorkout, .raceWeekNewStressor, .raceDateWouldMove, .invalidOperation:
+            return 0
+        }
+    }
+
     /// What this violation is about, without its numbers: the case plus the week (or workout) it points at.
     /// `AdjustmentGate` compares plans by identity, not payload: any edit in a week changes the figures inside a
     /// violation that week already had, and that must not make an existing problem look new.
