@@ -26,3 +26,11 @@ CoachConnectionViewModel 27, SettingsViewModel 25, CoachChatViewModel 20, ChatTe
 - Estimated distance/time in F2 uses the profile easy pace and is labeled as an estimate.
 - Gotcha: after changing `DependencyContainer` layout, do `xcodebuild clean build`. A stale incremental build crashed on launch (EXC_BAD_ACCESS in `ObservationRegistrar.access`).
 - Known visual nits: Health access value wraps awkwardly; chat chip row clips at the right edge (it scrolls).
+
+## Verification status (final)
+- **Unit suite (OnPaceTests), run after merging main:** 1010 tests, 0 unexpected failures (the "3 failures" XCTest prints are expected-failure cases, "0 unexpected").
+- **UI smoke test (OnPaceUITests): NOT run on this branch.** The machine was at load ~950 from other sessions, so a UI run was not reliable. Run it before merging.
+- **Screenshots** (`Design/screenshots/p3-c/`, 14 files): chat (not set up, offline, connected light/dark), F2 preview (light/dark), F3 review (light, offline+dark, rule-based), settings (light/dark), profile, health & watch, coach connection (light/dark). All viewed.
+- **AX XXXL: not re-verified after fixes.** First AX pass showed (1) F2 metric tiles breaking "Distance" into "Dis/tan/ce" and (2) the F1 chip row filling the screen. Fixed in code (tiles stack vertically at accessibility sizes; chip row capped at accessibility1) and the build succeeds, but I could not capture a clean AX screenshot afterwards (simulator hung under load). Please eyeball F1/F2/F3 at AX XXXL.
+- Not captured: F2/F3 in the invalid-spec and no-plan states (covered by unit tests only), Coach Connection test success/failure banners.
+- Launch-arg gotcha for screenshot scripts: in zsh, pass args as an array or `${=VAR}`; a quoted string becomes one argument and the app opens onboarding.
