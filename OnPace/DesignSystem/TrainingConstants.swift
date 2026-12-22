@@ -373,4 +373,30 @@ enum TrainingConstants {
         /// Non-stream request timeout (seconds)
         static let nonStreamTimeoutSeconds: TimeInterval = 120
     }
+    
+    // MARK: WorkoutKit export (HEALTHKIT_WORKOUTKIT.md §6)
+    
+    enum WorkoutExport {
+        /// Maximum steps after expanding block iterations.
+        static let maxExpandedSteps: Int = 40
+        /// Meters per kilometer, for pace (sec/km) -> speed (m/s).
+        static let metersPerKilometer: Double = 1_000
+    }
+    
+    // MARK: Health sync (HEALTHKIT_WORKOUTKIT.md §3, §4)
+    
+    enum HealthSync {
+        /// Initial backfill windows.
+        static let workoutBackfillMonths: Int = 12
+        static let bodyMassBackfillMonths: Int = 12
+        static let energyBackfillDays: Int = 90
+        /// Days of energy re-aggregated on every sync (late-syncing food apps, basal accrual).
+        static let energyRefreshDays: Int = 7
+        /// Look-back used to find "the latest weight" for a day.
+        static let weightLookbackDays: Int = 30
+        /// Upper bound for one workout fetch.
+        static let maxWorkoutsPerFetch: Int = 2_000
+        /// Source key for samples whose bundle ID is unknown.
+        static let unknownSourceKey = "unknown.source"
+    }
 }

@@ -47,6 +47,9 @@ final class DependencyContainer {
         container.llmClient = MockLLMClient()
         container.watchExporter = MockWatchExporter()
         container.clock = MockClock()
+        container.energyAggregator = MockEnergyAggregator()
+        container.runMatcher = MockRunMatcher()
+        container.missDetector = MockMissDetector()
         return container
     }
     
@@ -56,6 +59,11 @@ final class DependencyContainer {
     var llmClient: LLMClient = MockLLMClient()
     var watchExporter: WatchExporting = MockWatchExporter()
     var clock: Clock = SystemClock()
+    
+    // M3 services (Health sync, matching, misses)
+    var energyAggregator: EnergyAggregating = MockEnergyAggregator()
+    var runMatcher: RunMatching = MockRunMatcher()
+    var missDetector: MissDetecting = MockMissDetector()
     
     // MARK: - Initialization
     
@@ -67,10 +75,10 @@ final class DependencyContainer {
     }
     
     /// Configure live services (called once at app launch)
-    func configureLiveServices() {
-        healthDataSource = UnimplementedHealthDataSource()
+    func configureLiveServices(planTimeZoneIdentifier: String = "America/Chicago") {
+        healthDataSource = RealHealthDataSource.live(planTimeZoneIdentifier: planTimeZoneIdentifier)
         
-        // Load persisted LLM config snapshot from UserDefaults
+        // Load persisted LLM config snapshot from UserDefaults (the API key lives in the Keychain, never here)
         let llmConfig: LLMConfig
         if let snapshot = LLMConfigSnapshot.load() {
             llmConfig = snapshot.toConfig()
@@ -79,8 +87,11 @@ final class DependencyContainer {
         }
         
         llmClient = OpenAICompatibleClient(config: llmConfig)
-        watchExporter = RealWatchExporter()
+        watchExporter = WatchExporterFactory.live()
         clock = SystemClock()
+        energyAggregator = EnergyAggregator(healthDataSource: healthDataSource, clock: clock, planTimeZoneIdentifier: planTimeZoneIdentifier)
+        runMatcher = RunMatcher()
+        missDetector = MissDetector(clock: clock, planTimeZoneIdentifier: planTimeZoneIdentifier)
     }
 }
 
@@ -104,6 +115,28 @@ protocol HealthDataSource: Sendable {
     func queryWeight(
         around date: Date
     ) async throws -> WeightSample?
+    
+    /// Query dietary energy by source with entry counts (for multi-source handling).
+    func queryDietaryEnergyBySource(
+        for date: Date
+    ) async -> [String: (kcal: Double, count: Int)]
+    
+    /// Query basal energy samples in a range (for "so far" calculation).
+    func queryBasalEnergySamples(
+        from: Date,
+        to: Date
+    ) async -> [EnergySample]
+    
+    /// Query weight samples in a range (for 7-day average).
+    func queryWeightSamples(
+        in range: ClosedRange<Date>
+    ) async -> [WeightSample]
+    
+    /// Anchored incremental read of running workouts (spec §3.2), including deletions.
+    func workoutChanges(since anchor: Data?) async throws -> HealthChanges<WorkoutSummary>
+    
+    /// Anchored incremental read of body mass samples, including deletions.
+    func bodyMassChanges(since anchor: Data?) async throws -> HealthChanges<WeightSample>
 }
 
 enum HealthAuthState: Sendable {
@@ -116,7 +149,8 @@ enum HealthAuthState: Sendable {
     }
 }
 
-struct WorkoutSummary: Sendable {
+struct WorkoutSummary: Sendable, Equatable {
+    /// The HKWorkout UUID.
     let id: UUID
     let startDate: Date
     let endDate: Date
@@ -124,6 +158,24 @@ struct WorkoutSummary: Sendable {
     let durationSeconds: Double
     let avgHeartRate: Double?
     let activeEnergyKcal: Double?
+    let sourceBundleID: String?
+    let isIndoor: Bool
+    
+    init(
+        id: UUID, startDate: Date, endDate: Date, distanceMeters: Double, durationSeconds: Double,
+        avgHeartRate: Double?, activeEnergyKcal: Double?,
+        sourceBundleID: String? = nil, isIndoor: Bool = false
+    ) {
+        self.id = id
+        self.startDate = startDate
+        self.endDate = endDate
+        self.distanceMeters = distanceMeters
+        self.durationSeconds = durationSeconds
+        self.avgHeartRate = avgHeartRate
+        self.activeEnergyKcal = activeEnergyKcal
+        self.sourceBundleID = sourceBundleID
+        self.isIndoor = isIndoor
+    }
 }
 
 struct ActiveEnergySummary: Sendable {
@@ -131,70 +183,121 @@ struct ActiveEnergySummary: Sendable {
     let basalKcal: Double
 }
 
-struct WeightSample: Sendable {
+struct WeightSample: Sendable, Equatable {
     let date: Date
     let kg: Double
-}
-
-// Unimplemented stub - placeholder for future HealthKit implementation
-final class UnimplementedHealthDataSource: HealthDataSource, @unchecked Sendable {
-    var authorizationStatus: HealthAuthState = .notDetermined
+    /// The HKQuantitySample UUID; nil for values that do not come from a stored sample.
+    let hkUUID: UUID?
+    let sourceBundleID: String?
     
-    func requestAuthorization() async -> Bool {
-        // TODO: Implement HealthKit authorization in M3
-        return false
-    }
-    
-    func queryWorkouts(after: Date, limit: Int) async throws -> [WorkoutSummary] {
-        // TODO: Implement HealthKit workout query in M3
-        return []
-    }
-    
-    func queryEnergy(for date: Date, sourceBundleID: String?) async throws -> ActiveEnergySummary {
-        // TODO: Implement HealthKit energy query in M3
-        return ActiveEnergySummary(activeKcal: 0, basalKcal: 0)
-    }
-    
-    func queryWeight(around date: Date) async throws -> WeightSample? {
-        // TODO: Implement HealthKit weight query in M3
-        return nil
+    init(date: Date, kg: Double, hkUUID: UUID? = nil, sourceBundleID: String? = nil) {
+        self.date = date
+        self.kg = kg
+        self.hkUUID = hkUUID
+        self.sourceBundleID = sourceBundleID
     }
 }
 
-// Mock implementation for testing
+// Mock implementation for testing (single shared fake for HealthDataSource).
 final class MockHealthDataSource: HealthDataSource, @unchecked Sendable {
+    enum FakeError: Error { case scriptedFailure }
+
     var authorizationStatus: HealthAuthState = .authorizedOrUnknown
-    
+
     private(set) var workouts: [WorkoutSummary] = []
     private(set) var weightSamples: [WeightSample] = []
-    
+    private(set) var dietaryEnergyBySource: [Date: [String: (kcal: Double, count: Int)]] = [:]
+    private(set) var basalEnergySamples: [EnergySample] = []
+
+    /// Scripted energy summary per day. When nil and no scripted value exists, queryEnergy throws.
+    var scriptedEnergyByDate: [Date: ActiveEnergySummary] = [:]
+    var shouldThrowOnQueryEnergy = false
+
     func requestAuthorization() async -> Bool {
         authorizationStatus = .authorizedOrUnknown
         return true
     }
-    
+
     func queryWorkouts(after: Date, limit: Int) async throws -> [WorkoutSummary] {
         workouts.filter { $0.startDate > after }.prefix(limit).map { $0 }
     }
-    
+
     func queryEnergy(for date: Date, sourceBundleID: String?) async throws -> ActiveEnergySummary {
-        // Return scripted values for testing
-        return ActiveEnergySummary(activeKcal: 450, basalKcal: 1600)
+        if shouldThrowOnQueryEnergy { throw FakeError.scriptedFailure }
+        if let scripted = scriptedEnergyByDate[date] { return scripted }
+        // No scripted value => unknown/empty read. Throw so callers treat as unknown (nil), never 0.
+        throw FakeError.scriptedFailure
     }
-    
+
     func queryWeight(around date: Date) async throws -> WeightSample? {
         weightSamples.last
     }
-    
+
+    func queryDietaryEnergyBySource(for date: Date) async -> [String: (kcal: Double, count: Int)] {
+        dietaryEnergyBySource[date] ?? [:]
+    }
+
+    func queryBasalEnergySamples(from: Date, to: Date) async -> [EnergySample] {
+        basalEnergySamples.filter { $0.date >= from && $0.date <= to }
+    }
+
+    func queryWeightSamples(in range: ClosedRange<Date>) async -> [WeightSample] {
+        weightSamples.filter { $0.date >= range.lowerBound && $0.date <= range.upperBound }
+    }
+
+    /// Scripted anchored-query feeds (tests).
+    var scriptedWorkoutChanges = HealthChanges<WorkoutSummary>()
+    var scriptedBodyMassChanges = HealthChanges<WeightSample>()
+    private(set) var workoutChangeAnchorsRequested: [Data?] = []
+    var shouldThrowOnChanges = false
+
+    func workoutChanges(since anchor: Data?) async throws -> HealthChanges<WorkoutSummary> {
+        workoutChangeAnchorsRequested.append(anchor)
+        if shouldThrowOnChanges { throw FakeError.scriptedFailure }
+        return scriptedWorkoutChanges
+    }
+
+    func bodyMassChanges(since anchor: Data?) async throws -> HealthChanges<WeightSample> {
+        if shouldThrowOnChanges { throw FakeError.scriptedFailure }
+        return scriptedBodyMassChanges
+    }
+
     /// Add a workout for testing
     func addWorkout(_ summary: WorkoutSummary) {
         workouts.append(summary)
     }
-    
+
+    /// Script active/basal energy for a date.
+    func scriptEnergy(for date: Date, activeKcal: Double, basalKcal: Double) {
+        scriptedEnergyByDate[date] = ActiveEnergySummary(activeKcal: activeKcal, basalKcal: basalKcal)
+    }
+
+    /// Script dietary energy for a date (for testing multi-source handling).
+    func scriptDietaryEnergy(for date: Date, sourceID: String, kcal: Double, count: Int) {
+        if dietaryEnergyBySource[date] == nil {
+            dietaryEnergyBySource[date] = [:]
+        }
+        dietaryEnergyBySource[date]?[sourceID] = (kcal, count)
+    }
+
+    /// Script basal energy samples for testing "so far" calculation.
+    func scriptBasalSamples(_ samples: [EnergySample]) {
+        basalEnergySamples = samples
+    }
+
+    /// Script a weight sample.
+    func scriptWeight(_ sample: WeightSample) {
+        weightSamples.append(sample)
+    }
+
     /// Clear all mocked data
     func clear() {
         workouts.removeAll()
         weightSamples.removeAll()
+        dietaryEnergyBySource.removeAll()
+        basalEnergySamples.removeAll()
+        scriptedEnergyByDate.removeAll()
+        shouldThrowOnQueryEnergy = false
     }
 }
 
@@ -279,62 +382,55 @@ enum MockError: Error, Sendable {
     case notConfigured
 }
 
-// MARK: - WatchExporting Protocol & Implementations
+// MARK: - WatchExporting mock
 
-/// Protocol for exporting workouts to Apple Watch. Enables testing without device.
-protocol WatchExporting: Sendable {
-    func scheduleWorkout(_ spec: WorkoutSpec) async throws -> WatchExportResult
-    
-    func previewWorkout(_ spec: WorkoutSpec) async throws -> Void
-    
-    func removeScheduledWorkouts(for planID: UUID) async throws -> Void
-}
-
-enum WatchExportResult: Sendable, Equatable {
-    case scheduled(workoutPlanID: UUID)
-    case previewShown
-    case notAuthorized
-    case validationFailed(String)
-    case failed(String)  // Error description instead of Error type
-}
-
-// Real implementation (requires Apple Watch pairing)
-final class RealWatchExporter: WatchExporting {
-    func scheduleWorkout(_ spec: WorkoutSpec) async throws -> WatchExportResult {
-        // Implementation in M5
-        return .notAuthorized
-    }
-    
-    func previewWorkout(_ spec: WorkoutSpec) async throws -> Void {
-        // Implementation in M5
-    }
-    
-    func removeScheduledWorkouts(for planID: UUID) async throws -> Void {
-        // Implementation in M5
-    }
-}
-
-// Mock implementation for testing
+/// Scriptable mock for tests: records schedules, can be told to fail. The protocol and the
+/// real implementation live in Watch/WatchExportService.swift.
 final class MockWatchExporter: WatchExporting, @unchecked Sendable {
-    private(set) var scheduledWorkouts: [UUID: WorkoutSpec] = [:]
+    private let lock = NSLock()
+    private var _scheduled: [UUID: (spec: WorkoutSpec, day: CalendarDay)] = [:]
+    var resultOverride: WatchExportResult?
     
-    func scheduleWorkout(_ spec: WorkoutSpec) async throws -> WatchExportResult {
-        let id = UUID()
-        scheduledWorkouts[id] = spec
-        return .scheduled(workoutPlanID: id)
+    var scheduledWorkouts: [UUID: (spec: WorkoutSpec, day: CalendarDay)] {
+        lock.lock(); defer { lock.unlock() }
+        return _scheduled
     }
     
-    func previewWorkout(_ spec: WorkoutSpec) async throws -> Void {
-        // Mock just records it
+    func scheduleWorkout(_ spec: WorkoutSpec, workoutID: UUID, on day: CalendarDay) async -> WatchExportResult {
+        if let override = resultOverride { return override }
+        lock.lock(); defer { lock.unlock() }
+        _scheduled[workoutID] = (spec, day)
+        return .scheduled(workoutPlanID: workoutID, droppedAlerts: [])
     }
     
-    func removeScheduledWorkouts(for planID: UUID) async throws -> Void {
-        scheduledWorkouts.removeAll()
+    func removeScheduledWorkout(workoutID: UUID) async -> WatchRemoveResult {
+        lock.lock(); defer { lock.unlock() }
+        return _scheduled.removeValue(forKey: workoutID) == nil ? .notScheduled : .removed
     }
     
-    /// Clear all mocked exports
+    func isScheduled(workoutID: UUID) async -> Bool? {
+        lock.lock(); defer { lock.unlock() }
+        return _scheduled[workoutID] != nil
+    }
+    
+    func reconcile(desired: [DesiredWatchWorkout]) async -> ReconciliationResult {
+        lock.lock(); defer { lock.unlock() }
+        let desiredIDs = Set(desired.map(\.id))
+        var result = ReconciliationResult()
+        for id in _scheduled.keys where !desiredIDs.contains(id) {
+            _scheduled.removeValue(forKey: id)
+            result.removedCount += 1
+        }
+        for item in desired {
+            if _scheduled[item.id] == nil { result.scheduledCount += 1 } else { result.unchangedCount += 1 }
+            _scheduled[item.id] = (item.spec, item.day)
+        }
+        return result
+    }
+    
     func clear() {
-        scheduledWorkouts.removeAll()
+        lock.lock(); defer { lock.unlock() }
+        _scheduled.removeAll()
     }
 }
 
@@ -399,5 +495,230 @@ final class MockClock: Clock, @unchecked Sendable {
     /// Set the mock clock to a specific date
     func setTo(_ date: Date) {
         currentDate = date
+    }
+}
+
+// MARK: - M3 Service Protocols & Mocks
+
+/// Protocol for energy aggregation (M3).
+protocol EnergyAggregating: Sendable {
+    func dailyEnergy(for date: Date, preferredSourceID: String?) async -> DailyEnergy
+    func dailyEnergy(in range: ClosedRange<Date>, preferredSourceID: String?) async -> [DailyEnergy]
+}
+
+/// Mock implementation for testing.
+final class MockEnergyAggregator: EnergyAggregating, @unchecked Sendable {
+    private(set) var scriptedEnergy: [Date: DailyEnergy] = [:]
+    
+    func dailyEnergy(for date: Date, preferredSourceID: String?) async -> DailyEnergy {
+        scriptedEnergy[date] ?? DailyEnergy(
+            date: date,
+            activeKcal: 450,
+            basalKcal: 1600,
+            intakeKcal: 2000,
+            intakeEntryCount: 3,
+            intakeSourceBundleID: "com.example.foodtracker",
+            isPartialDay: false,
+            intakeNeedsSourceChoice: false
+        )
+    }
+    
+    func dailyEnergy(in range: ClosedRange<Date>, preferredSourceID: String?) async -> [DailyEnergy] {
+        var results: [DailyEnergy] = []
+        var current = range.lowerBound
+        
+        while current <= range.upperBound {
+            results.append(await dailyEnergy(for: current, preferredSourceID: preferredSourceID))
+            current = Calendar.current.date(byAdding: .day, value: 1, to: current)!
+        }
+        
+        return results
+    }
+    
+    /// Script energy for a specific date.
+    func scriptEnergy(_ energy: DailyEnergy) {
+        scriptedEnergy[energy.date] = energy
+    }
+    
+    /// Clear all scripted data.
+    func clear() {
+        scriptedEnergy.removeAll()
+    }
+}
+
+/// Protocol for run matching (M3).
+protocol RunMatching: Sendable {
+    func findMatch(
+        runID: UUID,
+        runStartDate: Date,
+        runDistanceMeters: Double,
+        runDurationSeconds: Double?,
+        plannedWorkouts: [PlannedWorkoutView],
+        matchedRunIDs: Set<UUID>,
+        planTimeZoneIdentifier: String
+    ) -> MatchResult
+}
+
+extension RunMatching {
+    func findMatch(
+        runStartDate: Date,
+        runDistanceMeters: Double,
+        plannedWorkouts: [PlannedWorkoutView],
+        matchedRunIDs: Set<UUID>,
+        planTimeZoneIdentifier: String
+    ) -> MatchResult {
+        findMatch(
+            runID: UUID(),
+            runStartDate: runStartDate,
+            runDistanceMeters: runDistanceMeters,
+            runDurationSeconds: nil,
+            plannedWorkouts: plannedWorkouts,
+            matchedRunIDs: matchedRunIDs,
+            planTimeZoneIdentifier: planTimeZoneIdentifier
+        )
+    }
+}
+
+/// Mock implementation for testing.
+final class MockRunMatcher: RunMatching, @unchecked Sendable {
+    private(set) var scriptedMatches: [(runDate: Date, distance: Double, result: MatchResult)] = []
+
+    func findMatch(
+        runID: UUID = UUID(),
+        runStartDate: Date,
+        runDistanceMeters: Double,
+        runDurationSeconds: Double? = nil,
+        plannedWorkouts: [PlannedWorkoutView],
+        matchedRunIDs: Set<UUID>,
+        planTimeZoneIdentifier: String
+    ) -> MatchResult {
+        if let scripted = scriptedMatches.first(where: {
+            Calendar(identifier: .gregorian).isDate($0.runDate, inSameDayAs: runStartDate) &&
+            abs($0.distance - runDistanceMeters) < 10
+        }) {
+            return scripted.result
+        }
+
+        guard let workout = plannedWorkouts.first else {
+            return .noMatch(reason: .noPlannedWorkouts)
+        }
+
+        let target = workout.targetDistanceMeters > 0 ? workout.targetDistanceMeters : 1
+        let ratio = min(runDistanceMeters / target, 1.0)
+        return ratio >= 0.5 ?
+            .matched(plannedWorkoutID: workout.id, completionRatio: ratio) :
+            .partialMatch(plannedWorkoutID: workout.id, completionRatio: ratio)
+    }
+
+    func scriptMatch(runDate: Date, distance: Double, result: MatchResult) {
+        scriptedMatches.append((runDate, distance, result))
+    }
+
+    func clear() {
+        scriptedMatches.removeAll()
+    }
+}
+
+/// Protocol for miss detection (M3).
+/// Per spec B4: operates on real PlannedWorkout model, not side types.
+protocol MissDetecting: Sendable {
+    func detectMisses(
+        plannedWorkouts: [PlannedWorkout],
+        matchedRunIDs: Set<UUID>,
+        unknownHistory: Bool
+    ) async -> [MissDetectionEvent]
+    
+    /// Count consecutive misses per spec §10: walk backward from latest, skip paused/skipped/sick/injured,
+    /// STOP at any completed run, count trailing .missed.
+    func countConsecutiveMisses(plannedWorkouts: [PlannedWorkout], upToDate: Date) -> Int
+}
+
+/// Mock implementation for testing.
+final class MockMissDetector: MissDetecting, @unchecked Sendable {
+    private(set) var scriptedMisses: [UUID: MissReason] = [:]  // workoutID -> reason
+    private var consecutiveCountOverride: Int?
+    
+    func detectMisses(
+        plannedWorkouts: [PlannedWorkout],
+        matchedRunIDs: Set<UUID>,
+        unknownHistory: Bool
+    ) async -> [MissDetectionEvent] {
+        
+        if unknownHistory {
+            return []  // Don't auto-mark when history is unknown
+        }
+        
+        var events: [MissDetectionEvent] = []
+        
+        for workout in plannedWorkouts {
+            if let reason = scriptedMisses[workout.id] {
+                let isCounting = ![.sick, .injured].contains(reason)
+                events.append(MissDetectionEvent(
+                    workoutID: workout.id,
+                    date: workout.date,
+                    reason: reason,
+                    isCounting: isCounting
+                ))
+            }
+        }
+        
+        return events
+    }
+    
+    /// Count consecutive misses per spec §10: walk backward, skip paused/skipped/sick/injured,
+    /// STOP at completed, count trailing missed.
+    func countConsecutiveMisses(plannedWorkouts: [PlannedWorkout], upToDate: Date) -> Int {
+        if let override = consecutiveCountOverride {
+            return override
+        }
+        
+        // Filter to workouts on or before upToDate, excluding rest days
+        let relevantWorkouts = plannedWorkouts.filter { $0.date <= upToDate && $0.type != .rest }
+        
+        var consecutiveCount = 0
+        
+        for workout in relevantWorkouts.reversed() {
+            // STOP at any completed run
+            if workout.status == .completed {
+                return 0
+            }
+            
+            // Skip paused/skipped
+            if workout.status == .paused || workout.status == .skipped {
+                continue
+            }
+            
+            // Check for sick/injured reason
+            if workout.status == .missed {
+                let isNonCounting = [.sick, .injured].contains(workout.missReason ?? .busy)
+                if isNonCounting {
+                    continue  // Skip but don't break streak
+                }
+                consecutiveCount += 1
+            }
+            
+            // Moved counts as a miss
+            if workout.status == .moved {
+                consecutiveCount += 1
+            }
+        }
+        
+        return consecutiveCount
+    }
+    
+    /// Script a miss for a specific workout.
+    func scriptMiss(workoutID: UUID, reason: MissReason) {
+        scriptedMisses[workoutID] = reason
+    }
+    
+    /// Override consecutive count for testing.
+    func setConsecutiveCountOverride(_ count: Int?) {
+        consecutiveCountOverride = count
+    }
+    
+    /// Clear all scripted data.
+    func clear() {
+        scriptedMisses.removeAll()
+        consecutiveCountOverride = nil
     }
 }
