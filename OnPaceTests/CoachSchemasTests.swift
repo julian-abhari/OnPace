@@ -734,3 +734,122 @@ final class CoachSchemasTests: XCTestCase {
         return try? JSONDecoder().decode(T.self, from: data)
     }
 }
+
+// MARK: - Schema integrity & raw completion (C5)
+
+final class CoachSchemaIntegrityTests: XCTestCase {
+    
+    private func containsRef(_ value: Any) -> Bool {
+        if let d = value as? [String: Any] { return d["$ref"] != nil || d.values.contains { containsRef($0) } }
+        if let a = value as? [Any] { return a.contains { containsRef($0) } }
+        return false
+    }
+    
+    func test_noTaskSchemaHasADanglingRef() {
+        let schemas: [String: [String: Any]] = [
+            "adjustment": CoachSchemas.adjustmentProposalSchema, "workout": CoachSchemas.generatedWorkoutSchema,
+            "weekly": CoachSchemas.weeklyReviewSchema, "today": CoachSchemas.todayRecSchema,
+            "tweaks": CoachSchemas.planTweaksSchema, "comment": CoachSchemas.runCommentSchema
+        ]
+        for (name, schema) in schemas {
+            XCTAssertFalse(containsRef(schema), "\(name) schema references a definition that does not exist")
+            XCTAssertNoThrow(try JSONSerialization.data(withJSONObject: schema), name)
+        }
+    }
+    
+    func test_operationSchema_advertisesExactlyTheContractKeys() {
+        let props = (CoachSchemas.planOperationSchema["properties"] as? [String: Any]).map { Set($0.keys) }
+        XCTAssertEqual(props, ["op", "ref", "date", "type", "distanceM", "toDate", "toType", "newDistanceM",
+                               "factor", "afterWeek", "volumeFactor", "from", "until"])
+    }
+}
+
+final class RawStructuredCompletionTests: XCTestCase {
+    
+    private func makeClient(_ transport: LLMAuthenticatedTransport, sleeper: Sleeper = RecordingSleeper()) -> OpenAICompatibleClient {
+        OpenAICompatibleClient(
+            config: LLMConfig(baseURL: "https://test.ts.net/v1", modelName: "m"),
+            apiKeyStorage: InMemoryAPIKeyStorage(apiKey: "k"),
+            transport: transport, sleeper: sleeper)
+    }
+    
+    private func messages(of request: URLRequest?) throws -> [[String: Any]] {
+        let body = try JSONSerialization.jsonObject(with: XCTUnwrap(request?.httpBody)) as? [String: Any]
+        return try XCTUnwrap(body?["messages"] as? [[String: Any]])
+    }
+    
+    func test_returnsRawContent_unstrippedAndUndecoded() async throws {
+        let raw = "<think>hmm</think>{\"a\":1}"
+        let content = String(data: try JSONSerialization.data(withJSONObject: [raw]), encoding: .utf8)!.dropFirst().dropLast()
+        let transport = MockByteStreamTransport(nonStreamResponse: "{\"choices\":[{\"message\":{\"content\":\(content)}}]}")
+        let result = try await makeClient(transport).rawStructuredCompletion(task: .adjustmentProposal, snapshot: "{}", repair: nil)
+        XCTAssertEqual(result, raw)
+    }
+    
+    func test_repairAppendsBadOutputThenCorrectiveTurn_perContract() async throws {
+        let transport = MockByteStreamTransport()
+        _ = try await makeClient(transport).rawStructuredCompletion(
+            task: .adjustmentProposal, snapshot: "{}",
+            repair: RepairRequest(badOutput: "{oops", problems: ["missing field 'rationale' at root", "schemaVersion must be 1, got 2"]))
+        let msgs = try messages(of: transport.lastRequest)
+        XCTAssertEqual(msgs.suffix(2).map { $0["role"] as? String }, ["assistant", "user"])
+        XCTAssertEqual(msgs[msgs.count - 2]["content"] as? String, "{oops")
+        XCTAssertEqual(msgs.last?["content"] as? String,
+                       "Your response was invalid: missing field 'rationale' at root; schemaVersion must be 1, got 2. Return only a corrected JSON object.")
+    }
+    
+    func test_withoutRepair_requestEndsWithTheUserSnapshotTurn() async throws {
+        let transport = MockByteStreamTransport()
+        _ = try await makeClient(transport).rawStructuredCompletion(task: .runComment, snapshot: "{\"today\":\"2026-12-21\"}", repair: nil)
+        let msgs = try messages(of: transport.lastRequest)
+        XCTAssertEqual(msgs.map { $0["role"] as? String }, ["system", "user"])
+        XCTAssertTrue((msgs[1]["content"] as? String)?.contains("{\"today\":\"2026-12-21\"}") == true)
+    }
+    
+    func test_cancellation_isNotRetriedAndNotMappedToNetworkError() async {
+        let sleeper = RecordingSleeper()
+        let transport = OfflineMockTransport(simulatedError: CancellationError())
+        do {
+            _ = try await makeClient(transport, sleeper: sleeper).rawStructuredCompletion(task: .runComment, snapshot: "{}", repair: nil)
+            XCTFail("expected CancellationError")
+        } catch is CancellationError {
+        } catch { XCTFail("\(error)") }
+        XCTAssertEqual(transport.requestCount, 1)
+        XCTAssertTrue(sleeper.recordedDelays.isEmpty)
+    }
+    
+    func test_urlSessionCancelled_isCancellation() async {
+        let transport = OfflineMockTransport(simulatedError: URLError(.cancelled))
+        do {
+            _ = try await makeClient(transport).rawStructuredCompletion(task: .runComment, snapshot: "{}", repair: nil)
+            XCTFail("expected CancellationError")
+        } catch is CancellationError {
+        } catch { XCTFail("\(error)") }
+    }
+    
+    func test_jsonModeLadder_cachesWorkingMode_forTheNextCall() async throws {
+        let transport = SchemaRejectingTransport()
+        let client = makeClient(transport)
+        _ = try await client.rawStructuredCompletion(task: .runComment, snapshot: "{}", repair: nil)
+        XCTAssertEqual(transport.formats, ["json_schema", "json_object"], "one 400 on json_schema, then downgrade")
+        _ = try await client.rawStructuredCompletion(task: .runComment, snapshot: "{}", repair: nil)
+        XCTAssertEqual(transport.formats, ["json_schema", "json_object", "json_object"], "next call starts at the cached mode")
+    }
+}
+
+/// Rejects response_format json_schema with a 400 that names response_format; accepts anything else.
+final class SchemaRejectingTransport: LLMAuthenticatedTransport, @unchecked Sendable {
+    private(set) var formats: [String] = []
+    func data(for request: URLRequest, timeoutSeconds: TimeInterval) async throws -> (Data, URLResponse) {
+        let body = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
+        let type = ((body?["response_format"] as? [String: Any])?["type"] as? String) ?? "none"
+        formats.append(type)
+        if type == "json_schema" {
+            return (Data(#"{"error":{"message":"response_format json_schema is not supported"}}"#.utf8),
+                    HTTPURLResponse(url: request.url!, statusCode: 400, httpVersion: nil, headerFields: nil)!)
+        }
+        return (Data(#"{"choices":[{"message":{"content":"{}"}}]}"#.utf8),
+                HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+    func stream(for request: URLRequest) -> AsyncThrowingStream<String, Error> { AsyncThrowingStream(String.self) { $0.finish() } }
+}

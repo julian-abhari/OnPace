@@ -153,7 +153,6 @@ enum CoachPipeline {
     
     private static let calorieAdvicePatterns: [String] = [
         #"(eat|consume|take in|aim for|target|budget|limit|stay (under|below)|cap)\b[^.\n]{0,40}\d[\d,]*\s*(kcal|cals?|calories)"#,
-        #"\d[\d,]*\s*(kcal|cals?|calories)\s*(a|per)\s*day"#,
         #"\b(eat|eating) (less|fewer)\b"#,
         #"\b(cut|reduce|slash|restrict) (your )?(calories|intake|food)\b"#,
         #"\bcalorie (target|goal|budget|deficit)\b"#

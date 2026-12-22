@@ -96,10 +96,11 @@ enum CoachFixtures {
     
     /// Response wrapped in thinking tags.
     static let thinkingWrapped = """
-<|begin_of_thought|>
+<think>
 Let me analyze the athlete's data carefully. They've had two tired reports...
+A draft: {"schemaVersion": 1, "headline": "DRAFT FROM THINKING - must never be used"}
 After reviewing the plan, I think easing Thursday makes sense.
-<|end_of_thought|>
+</think>
 
 {
   "schemaVersion": 1,
@@ -113,7 +114,7 @@ After reviewing the plan, I think easing Thursday makes sense.
     
     /// Unclosed thinking tag (truncated).
     static let unclosedThinking = """
-<|begin_of_thought|>
+<think>
 Let me analyze the athlete's data carefully. They've had two tired reports and...
 """
     
