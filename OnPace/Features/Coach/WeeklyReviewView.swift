@@ -18,6 +18,7 @@ struct WeeklyReviewScreen: View {
 private struct WeeklyReviewContent: View {
     @State private var model: WeeklyReviewViewModel
     @Environment(AppRouter.self) private var router
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(deps: DependencyContainer, context: ModelContext) {
         let loader = CoachContextLoader(context: context, clock: deps.clock)
@@ -109,10 +110,15 @@ private struct WeeklyReviewContent: View {
         }
     }
 
+    private func tileRow<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Spacing.md)) : AnyLayout(HStackLayout(spacing: Spacing.md))
+        return layout { content() }
+    }
+
     private func statsGrid(_ stats: WeeklyStats) -> some View {
         let distance = Formatting.distanceParts(meters: stats.totalDistanceMeters, units: model.units)
         return VStack(spacing: Spacing.md) {
-            HStack(spacing: Spacing.md) {
+            tileRow {
                 MetricTile(title: Strings.CoachUI.reviewRuns, value: Strings.CoachUI.reviewRuns(stats.completedRuns, of: stats.plannedRuns), symbol: "figure.run")
                 MetricTile(title: Strings.CoachUI.reviewDistance, value: distance.value, unit: distance.unit, symbol: "point.topleft.down.to.point.bottomright.curvepath")
             }

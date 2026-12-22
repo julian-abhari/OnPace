@@ -21,6 +21,7 @@ private struct GeneratedWorkoutContent: View {
     @State private var showDays = false
     @State private var rejection: [String]?
     @Environment(AppRouter.self) private var router
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(draft: GeneratedWorkoutDraft, deps: DependencyContainer, context: ModelContext) {
         let loader = CoachContextLoader(context: context, clock: deps.clock)
@@ -81,12 +82,17 @@ private struct GeneratedWorkoutContent: View {
         let est = model.estimate
         let distance = Formatting.distanceParts(meters: est.meters, units: model.units)
         return VStack(alignment: .leading, spacing: Spacing.xs) {
-            HStack(spacing: Spacing.md) {
+            tileRow {
                 MetricTile(title: Strings.CoachUI.estDistance, value: distance.value, unit: distance.unit, symbol: "point.topleft.down.to.point.bottomright.curvepath")
                 MetricTile(title: Strings.CoachUI.estDuration, value: Formatting.duration(seconds: est.seconds), symbol: "clock")
             }
             Text(Strings.CoachUI.estimateNote).font(AppFont.caption).foregroundStyle(ThemeColors.textSecondary)
         }
+    }
+
+    private func tileRow<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Spacing.md)) : AnyLayout(HStackLayout(spacing: Spacing.md))
+        return layout { content() }
     }
 
     private var badge: some View {

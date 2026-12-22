@@ -213,6 +213,7 @@ private struct CoachChatContent: View {
                     .disabled(!model.isEnabled(chip))
                     .opacity(model.isEnabled(chip) ? 1 : 0.4)
                     .accessibilityHint(chip.needsCoach && model.availability != .ready ? Strings.CoachUI.chipNeedsCoach : "")
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 }
             }
         }
