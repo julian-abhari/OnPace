@@ -147,8 +147,8 @@ final class GeneratedWorkoutViewModel {
             existing.rationale = draft.rationale
             existing.status = .planned
             existing.missReason = nil
-            existing.watchScheduledAt = nil
-            existing.watchWorkoutID = nil
+            // A run that was on the Watch keeps its marker: the Watch reconcile (plan edit trigger) replaces the old
+            // workout with this one instead of leaving the old one behind.
             existing.planVersionCreated = version
         } else if let week = plan.week(containing: day) {
             week.workouts.append(PlannedWorkout(

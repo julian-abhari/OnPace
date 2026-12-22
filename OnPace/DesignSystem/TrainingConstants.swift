@@ -137,6 +137,11 @@ enum TrainingConstants {
         
         /// G5: Rest days
         static let minRestDaysPerWeek: Int = 2
+        /// v1 run days per week: G5 needs at least `minRestDaysPerWeek` non-run days (ORCHESTRATION decision 2).
+        /// Onboarding and Settings both offer this range; a saved value outside it is clamped.
+        static let minRunDaysPerWeek: Int = 2
+        static let maxRunDaysPerWeek: Int = 7 - minRestDaysPerWeek
+        static let runDaysPerWeekRange: ClosedRange<Int> = minRunDaysPerWeek...maxRunDaysPerWeek
         static let maxConsecutiveRunDays: Int = 3
         
         

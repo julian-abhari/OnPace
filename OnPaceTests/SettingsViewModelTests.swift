@@ -226,6 +226,8 @@ final class SettingsViewModelTests: XCTestCase {
         XCTAssertEqual(vm.scheduleError, Strings.SettingsUI.errTooManyDays)
         vm.blockedWeekdays = [1, 2]
         XCTAssertNil(vm.scheduleError)
+        vm.daysPerWeek = 5
+        XCTAssertNil(vm.scheduleError)
     }
 
     func test_easyPaceRange() {
@@ -264,9 +266,13 @@ final class SettingsViewModelTests: XCTestCase {
 
     // MARK: Data
 
-    private func makeData(keys: InMemoryAPIKeyStorage, store: InMemoryLLMConfigStore, watch: MockWatchExporter = MockWatchExporter(), dir: URL) -> LocalDataService {
-        LocalDataService(context: context, keyStorage: keys, configStore: store, watch: watch,
-                         clock: MockClock(referenceDate: day(21).date), exportDirectory: dir)
+    func makeData(keys: InMemoryAPIKeyStorage, store: InMemoryLLMConfigStore, watch: MockWatchExporter = MockWatchExporter(), dir: URL) -> LocalDataService {
+        // Never the real preferences or Application Support folder: the test host is the app itself.
+        let suite = "OnPaceTests-\(UUID().uuidString)"
+        return LocalDataService(context: context, keyStorage: keys, configStore: store, watch: watch,
+                                clock: MockClock(referenceDate: day(21).date), exportDirectory: dir,
+                                defaults: UserDefaults(suiteName: suite) ?? .standard, defaultsDomain: suite,
+                                undoLogDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("undo-\(UUID().uuidString)"))
     }
 
     func test_export_containsDataButNeverTheKey() throws {
@@ -294,7 +300,8 @@ final class SettingsViewModelTests: XCTestCase {
         _ = await watch.reconcile(desired: WatchWindow.desired(plan: plan, today: day(21)))
         let keys = InMemoryAPIKeyStorage(apiKey: "k")
         let store = InMemoryLLMConfigStore(snapshot: LLMConfigSnapshot(baseURL: "https://x/v1", modelName: "m"))
-        try await makeData(keys: keys, store: store, watch: watch, dir: FileManager.default.temporaryDirectory).deleteAll()
+        let outcome = try await makeData(keys: keys, store: store, watch: watch, dir: FileManager.default.temporaryDirectory).deleteAll()
+        XCTAssertEqual(outcome, DeleteAllOutcome(watchWorkoutsRemain: false))
 
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<TrainingPlan>()), 0)
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<PlannedWorkout>()), 0)
@@ -318,8 +325,8 @@ final class SettingsViewModelTests: XCTestCase {
         bad.prepareExport()
         XCTAssertNil(bad.exportURL)
         XCTAssertEqual(bad.errorMessage, Strings.SettingsUI.exportFailed)
-        let ok = await vm.deleteAll()
-        XCTAssertTrue(ok)
+        let outcome = await vm.deleteAll()
+        XCTAssertEqual(outcome, DeleteAllOutcome(watchWorkoutsRemain: false))
     }
 
     func test_disclaimerStatesNotMedicalAdviceAndRest() {
