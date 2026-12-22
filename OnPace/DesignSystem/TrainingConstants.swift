@@ -191,6 +191,7 @@ enum TrainingConstants {
         static let peakVolumeCap6Days: Double = 65_000
         
         /// Race distance scaling factors for the caps above (spec §6)
+        static let volumeScaleHalf: Double = 1.0
         static let volumeScale5K: Double = 0.70
         static let volumeScale10K: Double = 0.85
         static let volumeScaleMarathon: Double = 1.30
@@ -218,9 +219,20 @@ enum TrainingConstants {
         /// Recovery-week long run as a fraction of the preceding non-recovery long run (section 11: 8 → 6 km).
         static let recoveryLongRunFactor: Double = 0.75
         
-        /// Taper volume reduction vs the peak week, per taper week (spec "~−15% / ~−35%"; section 11 table: 38 → 32 → 24 km,
-        /// i.e. −15.8% and −36.8%, so the second reduction is 0.37).
-        static let taperVolumeReductions: [Double] = [0.15, 0.37]
+        /// Taper volume reduction vs the peak week, per taper week.
+        /// Half (spec "~−15% / ~−35%"; section 11 table 38 → 32 → 24 km = −15.8% / −36.8%, so the second is 0.37).
+        static let taperVolumeReductionsHalf: [Double] = [0.15, 0.37]
+        /// 5K / 10K: one taper week (spec §6: 7-10 days). Extension of the half numbers, see STATUS "Needs verification".
+        static let taperVolumeReductions5K10K: [Double] = [0.20]
+        /// Marathon: three taper weeks (spec §6: 14-21 days). Extension of the half numbers.
+        static let taperVolumeReductionsMarathon: [Double] = [0.15, 0.30, 0.45]
+        
+        /// Weekly volume of the prepended maintain/base block relative to baseline: every 4th week of the cycle
+        /// is a step-back at this factor (spec §7 Maintain: 3 weeks at baseline, 1 week at ~80%).
+        static let maintainRecoveryFactor: Double = 0.80
+        
+        /// Fewer weeks than this cannot hold a taper, a race week and any build: refuse instead of compressing.
+        static let absoluteMinimumWeeks: Int = 4
         
         /// Long run share of volume in taper weeks (section 11: 11/32 and 8/24).
         static let taperLongRunShare: Double = 0.34
@@ -269,6 +281,41 @@ enum TrainingConstants {
     // MARK: Phase Patterns
     
     enum PhasePattern {
+        /// 5K (spec §6): 2 base · recovery · 3 build · recovery · 2 peak · 1 taper · race
+        static let fiveK: [Phase] = [
+            .base, .base,
+            .recovery,
+            .build, .build, .build,
+            .recovery,
+            .peak, .peak,
+            .taper,
+            .race,
+        ]
+        
+        /// 10K: the half pattern scaled (3 base · recovery · 3 build · recovery · 2 peak · 1 taper · race)
+        static let tenK: [Phase] = [
+            .base, .base, .base,
+            .recovery,
+            .build, .build, .build,
+            .recovery,
+            .peak, .peak,
+            .taper,
+            .race,
+        ]
+        
+        /// Marathon (spec §6: extend base/build, taper 3 weeks). No more than 3 non-recovery weeks in a row (G2).
+        static let marathon: [Phase] = [
+            .base, .base, .base,
+            .recovery,
+            .build, .build, .build,
+            .recovery,
+            .build, .build,
+            .recovery,
+            .peak, .peak, .peak,
+            .taper, .taper, .taper,
+            .race,
+        ]
+        
         /// Half marathon 14 weeks (spec §6): 3 base · recovery · 3 build · recovery · 3 peak · 2 taper · race
         static let halfMarathon: [Phase] = [
             .base, .base, .base,
