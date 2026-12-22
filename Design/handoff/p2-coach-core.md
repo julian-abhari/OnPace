@@ -40,11 +40,18 @@ Existing, compiling but UNREVIEWED + largely UNTESTED: Coach/{ThinkingStripper,L
 
 ## Slice queue (each = fresh agent)
 - [x] C1: ThinkingStripper (think tags: closed, unterminated, nested, none, multiple) + LLMConfig + Keychain protocol + in-memory double (key never encoded; accessibility AfterFirstUnlock for the real one). Real tests for both.
-- [ ] C2: OpenAICompatibleClient conforms to LLMClient: non-stream + SSE chat stream, timeouts per contract, cancellation (keeps partial text), json_schema -> json_object -> plain mode ladder, extra request body, connection test; injectable URLSession/transport; URLProtocol tests. Wire it in `configureLiveServices()`.
+- [x] C2: OpenAICompatibleClient conforms to LLMClient: non-stream + SSE chat stream, timeouts per contract, cancellation (keeps partial text), json_schema -> json_object -> plain mode ladder, extra request body, connection test; injectable URLSession/transport; URLProtocol tests. Wire it in `configureLiveServices()`.
 - [x] C3: ContextBudgeter (token estimate + rolling summary trigger) + CoachSchemas (Codable + JSON Schema for each task) with decode tests incl. wrong-schema cases.
 - [x] C4: PromptBuilder (system prompts + compact snapshots) with tests asserting no names/raw samples/calorie prescriptions, and size budgets.
-- [ ] C5: CoachService pipeline: decode -> schema validate -> ONE repair attempt (real, via client) -> rule-based fallback; PlanValidating protocol (stub conformer in tests only); cancellation; all section 11 fixtures (valid, invalid JSON, thinking-tagged, truncated, wrong schema) with contract-asserting tests.
-- [ ] C6: Append "Phase 2-C" to Design/STATUS.md incl. Needs-server-verification (spike S2: 10-run schema reliability, Tailscale ATS/HTTPS).
+- [x] C5: CoachService pipeline: decode -> schema validate -> ONE repair attempt (real, via client) -> rule-based fallback; PlanValidating protocol (stub conformer in tests only); cancellation; all section 11 fixtures (valid, invalid JSON, thinking-tagged, truncated, wrong schema) with contract-asserting tests.
+- [x] C6: Append "Phase 2-C" to Design/STATUS.md incl. Needs-server-verification (spike S2: 10-run schema reliability, Tailscale ATS/HTTPS).
 
 ## Verify
 `xcodebuild -project OnPace.xcodeproj -scheme OnPace -destination 'platform=iOS Simulator,id=EEBFD75E-C07F-4AFE-96D4-8478E4270885' -only-testing:OnPaceTests test 2>&1 | grep -E "error:|warning:|Executed|TEST"`
+
+
+# Sonnet builder pass (this session)
+- Item 0 done: retry/timeout tests are real; bugs fixed (5xx never retried and crashed the test run; stream timeouts could not fire without incoming lines; cancel dropped partial text; cancellation was mapped to a network error).
+- C5 done: `CoachService` + `CoachPipeline`; `PlanValidating` redefined as `violations(for:) -> [String]` (adapter needed at merge, see STATUS.md Phase 2-C). Contract mismatches in DTO/mapper/schemas fixed.
+- C6 done: STATUS.md "Phase 2-C" incl. "Needs your server".
+- Verified by tests: everything above (397 unit tests green). NOT verified: any real model behavior (needs your server).

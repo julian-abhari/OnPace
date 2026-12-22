@@ -105,7 +105,7 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
     
     // MARK: - Properties
     
-    private(set) var connectionStatus: CoachConnectionStatus = .notConfigured
+    private(set) var connectionStatus: CoachConnectionStatus
     private var currentJSONMode: JSONMode = .jsonSchema
     
     private let config: LLMConfig
@@ -181,6 +181,7 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
         sleeper: Sleeper = SystemSleeper()
     ) {
         self.config = config
+        self.connectionStatus = config.isConfigured ? .unknown : .notConfigured
         self.apiKeyStorage = apiKeyStorage
         self.transport = transport
         self.sleeper = sleeper

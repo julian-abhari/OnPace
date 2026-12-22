@@ -90,6 +90,7 @@ struct RepairRequest: Sendable, Equatable {
 
 enum CoachConnectionStatus: Sendable, Equatable {
     case notConfigured
+    case unknown                       // configured, but no request made yet
     case connected(latencyMs: Int)
     case offline(reason: String)
     case error(message: String)

@@ -357,12 +357,11 @@ final class CoachServiceTests: XCTestCase {
         XCTAssertEqual(client.calls.count, 2)
     }
     
-    func test_notConfigured_skipsTheNetworkEntirely() async throws {
-        let client = ScriptedLLMClient(raw: [CoachFixtures.validAdjustmentProposal])
-        client.connectionStatus = .notConfigured
+    func test_notConfigured_fallsBack_withoutRepair() async throws {
+        let client = ScriptedLLMClient([.failure(LLMError.notConfigured)])
         let result = try await adjust(service(client))
         guard case .fallback(_, .notConfigured) = result else { return XCTFail("\(result)") }
-        XCTAssertTrue(client.calls.isEmpty)
+        XCTAssertEqual(client.calls.count, 1)
     }
     
     func test_cancellation_propagates_notAFallback() async {
@@ -568,16 +567,15 @@ final class CoachServiceTests: XCTestCase {
         XCTAssertTrue(msgs.isEmpty)
     }
     
-    func test_chat_notConfigured_neverCallsTheClient() async {
+    func test_chat_notConfigured_surfacesTypedError() async {
         let client = ScriptedLLMClient([])
-        client.connectionStatus = .notConfigured
+        client.chatResult = .failure(LLMError.notConfigured)
         do {
             _ = try await service(client).sendChat("hello", snapshot: "{}", onChunk: { _ in })
             XCTFail("expected error")
         } catch let error as CoachChatError {
             XCTAssertEqual(error, .unavailable(.notConfigured))
         } catch { XCTFail("\(error)") }
-        XCTAssertTrue(client.chatPrompts.isEmpty)
     }
     
     func test_chat_cancelledStream_keepsPartialReplyInTranscript() async throws {

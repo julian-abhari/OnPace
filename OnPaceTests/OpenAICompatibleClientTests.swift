@@ -313,7 +313,9 @@ final class OpenAICompatibleClientTests: XCTestCase {
         )
         
         // The client should handle mode downgrade internally
-        XCTAssertEqual(client.connectionStatus, .notConfigured)
+        XCTAssertEqual(client.connectionStatus, .unknown, "configured but not yet contacted must not claim notConfigured")
+        XCTAssertEqual(OpenAICompatibleClient(config: LLMConfig(), apiKeyStorage: apiKeyStorage, transport: mockTransport).connectionStatus,
+                       .notConfigured)
     }
     
     func test_jsonModeDowngrade_onHTTP400_responseFormat() async throws {

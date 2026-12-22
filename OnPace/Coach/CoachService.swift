@@ -200,8 +200,6 @@ actor CoachService {
             return .unavailable(reason: reason)
         }
         
-        if client.connectionStatus == .notConfigured { return fallen(.notConfigured) }
-        
         var repair: RepairRequest?
         for attemptIndex in 0...1 {
             let raw: String
@@ -262,8 +260,6 @@ actor CoachService {
         snapshot: String,
         onChunk: @Sendable (String) -> Void
     ) async throws -> ChatReply {
-        if client.connectionStatus == .notConfigured { throw CoachChatError.unavailable(.notConfigured) }
-        
         let didSummarize = await compactIfNeeded()
         chatMessages.append(ChatMessage(role: .user, content: text))
         
