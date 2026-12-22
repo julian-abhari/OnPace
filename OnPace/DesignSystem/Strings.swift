@@ -457,6 +457,12 @@ enum Strings {
         static func diffAccessibility(label: String, before: String, after: String) -> String {
             "\(label), \(before) to \(after)"
         }
+        static func effortLine(_ effort: String) -> String { "Effort: \(effort)" }
+        static func whyLine(_ why: String) -> String { "Why: \(why)" }
+        static let missedLabel = "Missed"
+        static let movedLabel = "Moved"
+        static let skippedLabel = "Skipped"
+        static let pausedLabel = "Paused"
         static let loadingAccessibility = "Loading"
         static let completedAccessibility = "Completed"
         static let missedAccessibility = "Not completed"
