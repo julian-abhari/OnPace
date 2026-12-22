@@ -43,3 +43,7 @@ The owner is unavailable; these keep the stricter/safer reading. Spec files are 
 
 ## Reviewer findings (Sonnet 5.5, Dec 21): Design/review/review-{planning,health,coach}.md
 Blockers/majors are mandatory work items; each branch's handoff lists them. Reviews were taken against branch snapshots that predate the Phase 1 CalendarDay fix — re-verify against merged code (merge `main` into the branch before starting).
+
+## Owner decisions (Dec 22 2026)
+- **Moved runs and consecutive misses:** a `.moved` workout does NOT count toward consecutive misses and does not break the streak (same as paused/skipped). Tuesday missed and moved, then the Thursday copy missed, counts as 1 (HEALTHKIT_WORKOUTKIT §5.3: "moving counts as handling the first miss"). Implemented in `MissDetector.countConsecutiveMisses`; tests in `MissDetectorTests`.
+

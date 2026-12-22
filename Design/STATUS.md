@@ -148,3 +148,32 @@ Also verify: `.strictStartDate` day sums against the Health app's daily totals (
 
 ## Phase 2+
 Pending. See `BUILD_PLAN.md` for milestone breakdown.
+
+---
+
+## Review fixes B1: Health sync and Watch (branch julian-abhari/nm-b1-sync)
+
+### Done
+- **Sync wired into the app (blocker).** New `SyncCoordinator` (`App/SyncCoordinator.swift`) builds `HealthSyncService` from the live `ModelContainer` and runs it on launch, on foreground, after Health access is granted (onboarding and Settings re-check), after a new plan is activated, and on pull-to-refresh in Today, Plan and Progress. Runs never overlap: a trigger that arrives mid-run folds into one follow-up pass. The coordinator publishes `healthState`, `lastSyncedAt`, `revision` and `watchMessage` for the UI. `detectMisses` is now synchronous, so SwiftData models never cross executors.
+- **Authorization and time zone.** Health state is refreshed on every pass and observable. Live Health services are built from the active plan's time zone and rebuilt when it changes; the `America/Chicago` defaults are gone (before a plan exists the services use the device zone, because no plan day exists yet).
+- **One Watch window.** `WatchWindow.desired` is the only desired-set implementation: rolling 7 days when the toggle is on, plus every run marked sent, minus moved/completed/skipped/paused/past runs. `WatchScheduleSync` reconciles on launch, foreground, plan activation, plan edits (apply, undo, move, skip) and Settings, and rewrites the `watchScheduledAt` markers from the result. A moved sent run carries its marker to the copy. Dead `Features/Watch/WatchWindow.swift` and its tests are deleted. Turning the toggle on requests scheduling permission; "not authorized" and "unavailable" have their own messages.
+- **Matching.** A manual unmatch sets `CompletedRun.userUnmatched` and sync no longer re-matches it; the adjacent-day "No" is stored in `CompletedRun.adjacentPromptDeclined`. Both are additive attributes with defaults (lightweight migration, tested against a store written with the old shape). One `MissEvent` per workout.
+- **Intake (spec §4).** An unchosen source is never picked arbitrarily (nil + choose prompt). Deficit math uses only logged days (>= 1 entry), not today, and excludes < 800 kcal days unless there are >= 3. Weight needs >= 2 samples per 7-day window or is "limited data".
+- **Easy-day pace guard.** When on, easy and long runs export with a heart-rate zone 2 alert on by-feel steps (`EasyPaceGuard`, applied for Today, Workout Detail, the window and reconcile).
+- **Moved runs (owner decision Dec 22 2026).** `.moved` neither counts nor breaks the consecutive-miss streak. Recorded in `ORCHESTRATION.md`.
+
+### Deviations / notes
+- `HEALTHKIT_WORKOUTKIT.md` is unchanged except where noted in `ORCHESTRATION.md`: the guard uses HR zone 2 (the spec allows "HR zone 2 or an optional alert").
+- Spec §7.1 "sent" markers: a run the user sent stays on the Watch after the toggle is turned off, as long as it is upcoming and planned.
+- Settings help text for the pace guard changed to describe the zone 2 alert.
+- `MissDetecting.detectMisses` lost `async` (protocol, detector, mock and tests).
+
+### Not fixed here
+- Runs without distance statistics (owner decision pending); observer queries / background delivery; duration never reaches the matcher (M6 third bullet); M8 weight rule is applied in the adjustment input builder only.
+- Test named `testMissDetector_busySickBusy_returns1` asserts 2 (sick is skipped, two counting misses). It is not about moves, so it was left as is.
+
+### Needs device verification
+- The sync path against real HealthKit (authorization refresh, anchored queries, background/foreground timing).
+- Scheduling permission prompt when the toggle is turned on; the Watch window rolling forward; moved/skipped runs disappearing from the Watch; the zone 2 alert showing on easy and long runs.
+- Pull-to-refresh and foreground sync on a device with real data; store migration on an existing install.
+
