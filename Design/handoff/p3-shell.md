@@ -49,4 +49,4 @@ Put your screen's own files in their own folder (e.g. `OnPace/Features/Today/`).
 Reviewed on iPhone simulator (light, dark, AX5; files in `Design/screenshots/p3-shell/`, names `<tab>-<empty|sample>-<light|dark|ax5>.png`).
 - Fixed after review: coach chip was clipped in the nav bar (now in content), plan-row phase pill wrapped ("Ba/se"), workout card header was cramped at AX5.
 - Open: Settings rows align the icon with the first text line, not the centre, when a chip sits under the title. Tab roots are mostly empty space below content (shell stand-ins). The floating iOS 26 tab bar overlaps scrolled content (system behaviour). Shimmer, toast, PermissionExplainer and ProposalCard are only verified in previews code, not screenshotted in the running app. Phase colours on tinted pills were judged by eye, not measured for contrast.
-- Test counts: full unit suite 572 tests, 0 failures (includes 22 new in `ShellTests.swift`); UI smoke test passes.
+- Test counts: full unit suite 572 tests, 0 failures (includes 14 new in `ShellTests.swift`); UI smoke test passes.
