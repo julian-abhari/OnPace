@@ -45,6 +45,17 @@ enum TrainingConstants {
         static let thresholdFrom10KMultiplier: Double = 1.02
         static let thresholdFrom5KMultiplier: Double = 1.06
         static let thresholdFromHalfMultiplier: Double = 0.96
+        /// A tempo / threshold run is already at T (source adjustment 1.0)
+        static let thresholdFromTempoMultiplier: Double = 1.0
+        
+        /// Two distances to neighbouring zones closer than this (as multiples of T) are a tie
+        static let classificationTieEpsilon: Double = 1e-9
+        
+        /// Equivalent-effort estimate uses the median of the last N efforts (spec §3)
+        static let equivalentEffortCount: Int = 3
+        
+        /// An effort within this fraction of 5K / 10K / half distance uses that source's multiplier (else Riegel to 10K)
+        static let standardDistanceTolerance: Double = 0.05
     }
     
     // MARK: Riegel Projection Constants
@@ -75,6 +86,18 @@ enum TrainingConstants {
         
         /// Best recent effort window (weeks)
         static let recentEffortWindowWeeks: Int = 8
+        
+        /// Days in a week (effort window is counted in days)
+        static let daysPerWeek: Int = 7
+        
+        /// Efforts within this distance ratio of the goal distance are "similar" (high confidence)
+        static let similarDistanceRatio: Double = 1.5
+        
+        /// Distance of the stand-in effort built from easy pace when there is no recent effort (a 10K, meters)
+        static let fallbackEstimateDistanceMeters: Double = 10_000
+        
+        /// Suggested target is rounded to the nearest N seconds per mile (spec §4 step 5)
+        static let suggestedTargetRoundingSecondsPerMile: Double = 5
     }
     
     // MARK: Plan Guardrails (PlanValidator rules)

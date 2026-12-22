@@ -2,8 +2,9 @@
 //  FeasibilityCheckerTests.swift
 //  OnPaceTests
 //
-//  Test feasibility calculations per TRAINING_TEMPLATES.md §4.
-//  Uses Riegel formula: T2 = T1 × (D2 / D1)^1.06
+//  TRAINING_TEMPLATES.md §4. Expected numbers are hand-computed from the spec (Riegel exponent 1.06,
+//  gain = min(0.4% x weeks, 6%), halved for regular/experienced, +1% returning, r thresholds 1.0 / 1.05)
+//  and written as literals; nothing is computed with the code under test.
 //
 
 import XCTest
@@ -11,499 +12,259 @@ import XCTest
 
 final class FeasibilityCheckerTests: XCTestCase {
 
-    func testRiegelProjection_5Kto10K() {
-        // Given: 5K time of 23:00 (1380 seconds)
-        let effort = FeasibilityInput.RecentEffort(
-            distanceMeters: 5_000,
-            timeSeconds: 1380.0
-        )
+    private let zone = "America/Los_Angeles"
+    private let halfMeters = 21_097.5
 
-        // When: Project to 10K using Riegel
-        let checker = FeasibilityChecker()
-        let input = FeasibilityInput(
-            bestEffort: effort,
-            targetTimeSeconds: 3000.0, // 50:00 target
-            goalDistanceMeters: 10_000,
-            weeksAvailable: 8,
-            experienceLevel: .regular,
-            isReturningAfterGap: false,
-            easyPaceSecPerKm: nil
-        )
-
-        let result = checker.check(input: input)
-
-        // Then: T2 = 1380 × (10000/5000)^1.06 = 1380 × 2^1.06
-        // 2^1.06 ≈ 2.085
-        let expectedTime = 1380.0 * pow(2.0, 1.06)
-        XCTAssertEqual(result.predictedTimeSeconds, expectedTime, accuracy: 1.0)
+    private func day(_ year: Int, _ month: Int, _ day: Int) -> CalendarDay {
+        CalendarDay(year: year, month: month, day: day, timeZoneIdentifier: zone)
     }
 
-    func testRiegelProjection_10KtoHalf() {
-        // Given: 10K time of 45:00 (2700 seconds)
-        let effort = FeasibilityInput.RecentEffort(
-            distanceMeters: 10_000,
-            timeSeconds: 2700.0
-        )
+    private var today: CalendarDay { day(2026, 3, 1) }
+    /// 19 days before `today`, well inside the 8-week window.
+    private var recent: CalendarDay { day(2026, 2, 10) }
 
-        // When: Project to half-marathon
-        let checker = FeasibilityChecker()
-        let input = FeasibilityInput(
-            bestEffort: effort,
-            targetTimeSeconds: 5700.0, // 95:00 target
-            goalDistanceMeters: 21_097.5,
-            weeksAvailable: 12,
-            experienceLevel: .regular,
-            isReturningAfterGap: false,
-            easyPaceSecPerKm: nil
-        )
-
-        let result = checker.check(input: input)
-
-        // Then: T2 = 2700 × (21097.5/10000)^1.06
-        let distanceRatio = 21_097.5 / 10_000
-        let expectedTime = 2700.0 * pow(distanceRatio, 1.06)
-        XCTAssertEqual(result.predictedTimeSeconds, expectedTime, accuracy: 1.0)
+    private func effort(_ meters: Double, _ seconds: Double, on date: CalendarDay? = nil) -> FeasibilityInput.RecentEffort {
+        FeasibilityInput.RecentEffort(distanceMeters: meters, timeSeconds: seconds, date: date ?? recent)
     }
 
-    func testTrainingGain_CappedAt6Percent() {
-        // Given: 16 weeks available (would be 6.4% gain without cap)
-        let effort = FeasibilityInput.RecentEffort(
-            distanceMeters: 10_000,
-            timeSeconds: 3000.0
+    private func input(
+        efforts: [FeasibilityInput.RecentEffort],
+        goalMeters: Double,
+        targetSeconds: Double,
+        weeks: Int,
+        experience: ExperienceLevel = .new,
+        returning: Bool = false,
+        easyPace: Double? = nil
+    ) -> FeasibilityInput {
+        FeasibilityInput(
+            efforts: efforts, today: today, targetTimeSeconds: targetSeconds, goalDistanceMeters: goalMeters,
+            weeksAvailable: weeks, experienceLevel: experience, isReturningAfterGap: returning, easyPaceSecPerKm: easyPace
         )
-
-        let checker = FeasibilityChecker()
-        let input = FeasibilityInput(
-            bestEffort: effort,
-            targetTimeSeconds: 3000.0,
-            goalDistanceMeters: 10_000,
-            weeksAvailable: 16, // More than 15 weeks would exceed cap
-            experienceLevel: .new,
-            isReturningAfterGap: false,
-            easyPaceSecPerKm: nil
-        )
-
-        let result = checker.check(input: input)
-
-        // Then: Gain should be capped at 6%
-        XCTAssertEqual(result.gainPercent, 0.06, accuracy: 0.001)
     }
 
-    func testTrainingGain_HalvedForExperienced() {
-        // Given: 10 weeks available (4% base gain)
-        let effort = FeasibilityInput.RecentEffort(
-            distanceMeters: 10_000,
-            timeSeconds: 3000.0
-        )
+    // MARK: Riegel projection
 
-        let checker = FeasibilityChecker()
-        let input = FeasibilityInput(
-            bestEffort: effort,
-            targetTimeSeconds: 3000.0,
-            goalDistanceMeters: 10_000,
-            weeksAvailable: 10,
-            experienceLevel: .experienced,
-            isReturningAfterGap: false,
-            easyPaceSecPerKm: nil
-        )
-
-        let result = checker.check(input: input)
-
-        // Then: Gain should be halved for experienced (4% × 0.5 = 2%)
-        XCTAssertEqual(result.gainPercent, 0.02, accuracy: 0.001)
+    func test_riegel_5Kto10K() throws {
+        // 1380 x 2^1.06 = 2877.2
+        let result = try FeasibilityChecker().check(input: input(
+            efforts: [effort(5_000, 1380)], goalMeters: 10_000, targetSeconds: 3000, weeks: 8, experience: .regular))
+        XCTAssertEqual(result.predictedTimeSeconds, 2877.2, accuracy: 0.1)
     }
 
-    func testReturningRunnerPenalty() {
-        // Given: 10 weeks available, returning after gap
-        let effort = FeasibilityInput.RecentEffort(
-            distanceMeters: 10_000,
-            timeSeconds: 3000.0
-        )
-
-        let checker = FeasibilityChecker()
-        let input = FeasibilityInput(
-            bestEffort: effort,
-            targetTimeSeconds: 3000.0,
-            goalDistanceMeters: 10_000,
-            weeksAvailable: 10,
-            experienceLevel: .regular,
-            isReturningAfterGap: true,
-            easyPaceSecPerKm: nil
-        )
-
-        let result = checker.check(input: input)
-
-        // Then: Gain calculation for regular runner returning after gap
-        // Base gain = 10 × 0.4% = 4%, halved for regular = 2%, +1% bonus = 3%
-        XCTAssertEqual(result.gainPercent, 0.03, accuracy: 0.001)
+    func test_riegel_10KtoHalf() throws {
+        // 2700 x (21097.5 / 10000)^1.06 = 5957.3
+        let result = try FeasibilityChecker().check(input: input(
+            efforts: [effort(10_000, 2700)], goalMeters: halfMeters, targetSeconds: 5700, weeks: 12, experience: .regular))
+        XCTAssertEqual(result.predictedTimeSeconds, 5957.3, accuracy: 0.1)
     }
 
-    func testFeasibilityStatus_Realistic() {
-        // Given: Predicted time equals target with gain
-        let effort = FeasibilityInput.RecentEffort(
-            distanceMeters: 10_000,
-            timeSeconds: 2700.0 // 45:00 10K
-        )
+    // MARK: Training gain
 
+    func test_gain_isFourTenthsPercentPerWeekCappedAtSixPercent() throws {
         let checker = FeasibilityChecker()
-        // Target: 10K in 45:00 with 8 weeks training
-        let input = FeasibilityInput(
-            bestEffort: effort,
-            targetTimeSeconds: 2700.0,
-            goalDistanceMeters: 10_000,
-            weeksAvailable: 8,
-            experienceLevel: .new,
-            isReturningAfterGap: false,
-            easyPaceSecPerKm: nil
-        )
+        let e = [effort(5_000, 1500)]
+        XCTAssertEqual(try checker.check(input: input(efforts: e, goalMeters: 10_000, targetSeconds: 3000, weeks: 10)).gainPercent, 0.04, accuracy: 1e-9)
+        XCTAssertEqual(try checker.check(input: input(efforts: e, goalMeters: 10_000, targetSeconds: 3000, weeks: 15)).gainPercent, 0.06, accuracy: 1e-9)
+        XCTAssertEqual(try checker.check(input: input(efforts: e, goalMeters: 10_000, targetSeconds: 3000, weeks: 40)).gainPercent, 0.06, accuracy: 1e-9)
+    }
 
-        let result = checker.check(input: input)
+    func test_gain_isHalvedForRegularAndExperiencedRunners() throws {
+        let checker = FeasibilityChecker()
+        let e = [effort(5_000, 1500)]
+        for level in [ExperienceLevel.regular, .experienced] {
+            let gain = try checker.check(input: input(efforts: e, goalMeters: 10_000, targetSeconds: 3000, weeks: 15, experience: level)).gainPercent
+            XCTAssertEqual(gain, 0.03, accuracy: 1e-9, "\(level)")
+        }
+        XCTAssertEqual(try checker.check(input: input(efforts: e, goalMeters: 10_000, targetSeconds: 3000, weeks: 15, experience: .returning)).gainPercent, 0.06, accuracy: 1e-9)
+    }
 
-        // Then: Should be realistic (r ≤ 1.0)
+    func test_gain_addsOnePercentWhenReturningAfterAGap_afterHalving() throws {
+        let gain = try FeasibilityChecker().check(input: input(
+            efforts: [effort(5_000, 1500)], goalMeters: 10_000, targetSeconds: 3000, weeks: 15, experience: .regular, returning: true)).gainPercent
+        XCTAssertEqual(gain, 0.04, accuracy: 1e-9)   // 0.06 / 2 + 0.01
+    }
+
+    func test_gain_isZeroForZeroOrNegativeWeeks() throws {
+        let e = [effort(5_000, 1500)]
+        XCTAssertEqual(try FeasibilityChecker().check(input: input(efforts: e, goalMeters: 10_000, targetSeconds: 3000, weeks: 0)).gainPercent, 0)
+        XCTAssertEqual(try FeasibilityChecker().check(input: input(efforts: e, goalMeters: 10_000, targetSeconds: 3000, weeks: -5)).gainPercent, 0)
+    }
+
+    func test_returningBonusIsReachableThroughCheckPaceFeasibility() throws {
+        let result = try FeasibilityChecker().checkPaceFeasibility(
+            targetPaceSecPerKm: 300, goalDistanceMeters: 10_000, recentEfforts: [effort(5_000, 1500)],
+            today: today, weeksAvailable: 10, experienceLevel: .new, isReturningAfterGap: true)
+        XCTAssertEqual(result.gainPercent, 0.05, accuracy: 1e-9)   // 0.04 + 0.01
+        XCTAssertEqual(result.targetTimeSeconds, 3000, accuracy: 1e-9)
+    }
+
+    // MARK: Status thresholds: 5K 25:00 -> predicted 10K 3127.4 s; new runner, 10 weeks, gain 4%
+
+    func test_status_realisticWhenRatioAtOrBelowOne() throws {
+        // r = 3127.4 / (3200 x 1.04) = 0.940
+        let result = try FeasibilityChecker().check(input: input(efforts: [effort(5_000, 1500)], goalMeters: 10_000, targetSeconds: 3200, weeks: 10))
         XCTAssertEqual(result.status, .realistic)
     }
 
-    func testFeasibilityStatus_Ambitious() {
-        // Given: Target slightly faster than predicted
-        let effort = FeasibilityInput.RecentEffort(
-            distanceMeters: 10_000,
-            timeSeconds: 2700.0 // 45:00 10K
-        )
-
-        let checker = FeasibilityChecker()
-        // Target: 10K in 43:00 (2580 seconds) - slightly aggressive
-        let input = FeasibilityInput(
-            bestEffort: effort,
-            targetTimeSeconds: 2580.0,
-            goalDistanceMeters: 10_000,
-            weeksAvailable: 6,
-            experienceLevel: .regular,
-            isReturningAfterGap: false,
-            easyPaceSecPerKm: nil
-        )
-
-        let result = checker.check(input: input)
-
-        // Then: Should be ambitious (1.0 < r ≤ 1.05)
+    func test_status_ambitiousWhenRatioBetweenOneAndOnePointZeroFive() throws {
+        // r = 3127.4 / (3000 x 1.04) = 1.002
+        let result = try FeasibilityChecker().check(input: input(efforts: [effort(5_000, 1500)], goalMeters: 10_000, targetSeconds: 3000, weeks: 10))
         XCTAssertEqual(result.status, .ambitious)
     }
 
-    func testFeasibilityStatus_Unlikely() {
-        // Given: Target much faster than possible
-        let effort = FeasibilityInput.RecentEffort(
-            distanceMeters: 10_000,
-            timeSeconds: 3600.0 // 60:00 10K
-        )
-
-        let checker = FeasibilityChecker()
-        // Target: 10K in 40:00 (2400 seconds) - elite level
-        let input = FeasibilityInput(
-            bestEffort: effort,
-            targetTimeSeconds: 2400.0,
-            goalDistanceMeters: 10_000,
-            weeksAvailable: 8,
-            experienceLevel: .new,
-            isReturningAfterGap: false,
-            easyPaceSecPerKm: nil
-        )
-
-        let result = checker.check(input: input)
-
-        // Then: Should be unlikely (r > 1.05)
+    func test_status_unlikelyWhenRatioAboveOnePointZeroFive() throws {
+        // r = 3127.4 / (2800 x 1.04) = 1.074
+        let result = try FeasibilityChecker().check(input: input(efforts: [effort(5_000, 1500)], goalMeters: 10_000, targetSeconds: 2800, weeks: 10))
         XCTAssertEqual(result.status, .unlikely)
     }
 
-    func testSuggestedTargetTime() {
-        // Given: Predicted time of 3200 seconds, target 3000 seconds
-        let effort = FeasibilityInput.RecentEffort(
-            distanceMeters: 10_000,
-            timeSeconds: 3200.0
-        )
+    // MARK: 8-week window, 3 km floor, dates
 
+    func test_effortExactlyEightWeeksOldIsUsed_oneDayOlderIsNot() throws {
         let checker = FeasibilityChecker()
-        let input = FeasibilityInput(
-            bestEffort: effort,
-            targetTimeSeconds: 3000.0,
-            goalDistanceMeters: 10_000,
-            weeksAvailable: 8,
-            experienceLevel: .new,
-            isReturningAfterGap: false,
-            easyPaceSecPerKm: nil
-        )
-
-        let result = checker.check(input: input)
-
-        // Then: Suggested target = predicted / (1 + gain)
-        let expectedSuggested = result.predictedTimeSeconds / (1 + result.gainPercent)
-        XCTAssertEqual(result.suggestedTargetTimeSeconds, expectedSuggested, accuracy: 0.1)
+        let fiftySixDaysAgo = day(2026, 1, 4)    // 2026-03-01 minus 56 days
+        let fiftySevenDaysAgo = day(2026, 1, 3)
+        let used = try checker.check(input: input(efforts: [effort(5_000, 1500, on: fiftySixDaysAgo)], goalMeters: 10_000, targetSeconds: 3000, weeks: 10))
+        XCTAssertNotNil(used.basedOn)
+        XCTAssertFalse(used.suggestTimeTrial)
+        let stale = try checker.check(input: input(efforts: [effort(5_000, 1500, on: fiftySevenDaysAgo)], goalMeters: 10_000, targetSeconds: 3000, weeks: 10))
+        XCTAssertNil(stale.basedOn)
+        XCTAssertTrue(stale.suggestTimeTrial)
+        XCTAssertEqual(stale.confidence, .low)
     }
 
-    func testConfidence_HighForSimilarDistance() {
-        // Given: Recent 10K effort, targeting 10K
-        let effort = FeasibilityInput.RecentEffort(
-            distanceMeters: 10_000,
-            timeSeconds: 2700.0
-        )
-
-        let checker = FeasibilityChecker()
-        let input = FeasibilityInput(
-            bestEffort: effort,
-            targetTimeSeconds: 2700.0,
-            goalDistanceMeters: 10_000,
-            weeksAvailable: 8,
-            experienceLevel: .regular,
-            isReturningAfterGap: false,
-            easyPaceSecPerKm: nil
-        )
-
-        let result = checker.check(input: input)
-
-        // Then: High confidence (similar distance)
-        XCTAssertEqual(result.confidence, .high)
+    func test_aTwoYearOldPersonalBestDoesNotDriveThePrediction() throws {
+        let old = effort(5_000, 1200, on: day(2024, 3, 1))     // 20:00 5K two years ago
+        let current = effort(5_000, 1500)
+        let result = try FeasibilityChecker().check(input: input(efforts: [old, current], goalMeters: 10_000, targetSeconds: 3000, weeks: 10))
+        XCTAssertEqual(result.basedOn, current)
+        XCTAssertEqual(result.predictedTimeSeconds, 3127.4, accuracy: 0.1)
     }
 
-    func testConfidence_MediumForLargeExtrapolation() {
-        // Given: 5K effort, targeting half-marathon (large extrapolation)
-        let effort = FeasibilityInput.RecentEffort(
-            distanceMeters: 5_000,
-            timeSeconds: 1380.0
-        )
-
-        let checker = FeasibilityChecker()
-        let input = FeasibilityInput(
-            bestEffort: effort,
-            targetTimeSeconds: 6000.0,
-            goalDistanceMeters: 21_097.5,
-            weeksAvailable: 12,
-            experienceLevel: .regular,
-            isReturningAfterGap: false,
-            easyPaceSecPerKm: nil
-        )
-
-        let result = checker.check(input: input)
-
-        // Then: Medium confidence (distance ratio > 4)
-        XCTAssertEqual(result.confidence, .medium)
+    func test_futureDatedAndUnderThreeKilometreEffortsAreIgnored() throws {
+        let future = effort(5_000, 1200, on: day(2026, 3, 5))
+        let short = effort(2_900, 600)
+        let result = try FeasibilityChecker().check(input: input(efforts: [future, short], goalMeters: 10_000, targetSeconds: 3000, weeks: 10, easyPace: 391))
+        XCTAssertNil(result.basedOn)
+        XCTAssertTrue(result.suggestTimeTrial)
     }
 
-    func testConfidence_LowForEasyPaceFallback() {
-        // Given: No race data, only easy pace
-        let checker = FeasibilityChecker()
-        let input = FeasibilityInput(
-            bestEffort: nil,
-            targetTimeSeconds: 3600.0,
-            goalDistanceMeters: 10_000,
-            weeksAvailable: 8,
-            experienceLevel: .regular,
-            isReturningAfterGap: false,
-            easyPaceSecPerKm: 391.0 // Only easy pace available
-        )
+    func test_exactlyThreeKilometresIsEligible() throws {
+        let result = try FeasibilityChecker().check(input: input(efforts: [effort(3_000, 800)], goalMeters: 5_000, targetSeconds: 1500, weeks: 8))
+        XCTAssertNotNil(result.basedOn)
+    }
 
-        let result = checker.check(input: input)
+    // MARK: Best effort = fastest Riegel-equivalent, not the closest distance
 
-        // Then: Low confidence (fallback from easy pace)
+    func test_bestEffortIsTheFastestEquivalentAtTheGoalDistance() throws {
+        // Half marathon goal. 5K 23:00 -> 6348.3 s; 10K 48:20 -> 6398.6 s. The 10K is closer in distance but slower-equivalent.
+        let fiveK = effort(5_000, 1380)
+        let tenK = effort(10_000, 2900)
+        let result = try FeasibilityChecker().check(input: input(efforts: [tenK, fiveK], goalMeters: halfMeters, targetSeconds: 6300, weeks: 12))
+        XCTAssertEqual(result.basedOn, fiveK)
+        XCTAssertEqual(result.predictedTimeSeconds, 6348.3, accuracy: 0.1)
+
+        // Make the 10K the faster equivalent (47:30 -> 2850 s -> 6288.2): picked even though 5K is listed first.
+        let faster10K = effort(10_000, 2850)
+        let result2 = try FeasibilityChecker().check(input: input(efforts: [fiveK, faster10K], goalMeters: halfMeters, targetSeconds: 6300, weeks: 12))
+        XCTAssertEqual(result2.basedOn, faster10K)
+        XCTAssertEqual(result2.predictedTimeSeconds, 6288.2, accuracy: 0.1)
+    }
+
+    // MARK: Confidence
+
+    func test_confidence_lowWhenGoalIsMoreThanFourTimesTheEffortDistance() throws {
+        // 5K -> half: 21097.5 / 5000 = 4.22 > 4
+        let result = try FeasibilityChecker().check(input: input(efforts: [effort(5_000, 1380)], goalMeters: halfMeters, targetSeconds: 6300, weeks: 12))
         XCTAssertEqual(result.confidence, .low)
     }
 
-    func testPaceFeasibilityCheck() {
-        // Given: Recent efforts including a 10K
-        let recentEfforts = [
-            FeasibilityInput.RecentEffort(distanceMeters: 5_000, timeSeconds: 1500.0),
-            FeasibilityInput.RecentEffort(distanceMeters: 10_000, timeSeconds: 3200.0)
-        ]
-
+    func test_confidence_exactlyFourTimesIsNotLow_andModerateExtrapolationIsMedium() throws {
         let checker = FeasibilityChecker()
-
-        // When: Check feasibility of 5:00/km pace for 10K
-        let result = checker.checkPaceFeasibility(
-            targetPaceSecPerKm: 300.0,
-            goalDistanceMeters: 10_000,
-            recentEfforts: recentEfforts,
-            weeksAvailable: 8,
-            experienceLevel: .regular
-        )
-
-        // Then: Should have a valid result
-        XCTAssertGreaterThan(result.predictedTimeSeconds, 0)
-        XCTAssertNotNil(result.status)
+        let exactlyFour = try checker.check(input: input(efforts: [effort(5_000, 1380)], goalMeters: 20_000, targetSeconds: 5900, weeks: 12))
+        XCTAssertEqual(exactlyFour.confidence, .medium)
+        let tenToHalf = try checker.check(input: input(efforts: [effort(10_000, 2700)], goalMeters: halfMeters, targetSeconds: 5700, weeks: 12))
+        XCTAssertEqual(tenToHalf.confidence, .medium)
     }
 
-    func testHandComputedExample_5Kto10K() {
-        // Hand-computed example from spec:
-        // 5K in 23:00 (1380s) → predict 10K time
-        // T2 = 1380 × (10000/5000)^1.06 = 1380 × 2.085 ≈ 2877s (47:57)
-
-        let effort = FeasibilityInput.RecentEffort(
-            distanceMeters: 5_000,
-            timeSeconds: 1380.0
-        )
-
+    func test_confidence_highForSimilarDistance() throws {
         let checker = FeasibilityChecker()
-        let input = FeasibilityInput(
-            bestEffort: effort,
-            targetTimeSeconds: 2877.0,
-            goalDistanceMeters: 10_000,
-            weeksAvailable: 8,
-            experienceLevel: .new,
-            isReturningAfterGap: false,
-            easyPaceSecPerKm: nil
-        )
-
-        let result = checker.check(input: input)
-
-        // Verify Riegel calculation
-        XCTAssertEqual(result.predictedTimeSeconds, 2877.0, accuracy: 5.0)
+        XCTAssertEqual(try checker.check(input: input(efforts: [effort(10_000, 2700)], goalMeters: 10_000, targetSeconds: 2650, weeks: 8)).confidence, .high)
+        XCTAssertEqual(try checker.check(input: input(efforts: [effort(8_000, 2160)], goalMeters: 10_000, targetSeconds: 2750, weeks: 8)).confidence, .high)
     }
 
-    func testExperienceLevelGainFactors() {
-        let baseEffort = FeasibilityInput.RecentEffort(
-            distanceMeters: 10_000,
-            timeSeconds: 3000.0
-        )
+    // MARK: No usable data: a low-confidence estimate, not a verdict
 
-        let checker = FeasibilityChecker()
-
-        // Test each experience level with 10 weeks (4% base gain)
-        let newRunner = checker.check(input: FeasibilityInput(
-            bestEffort: baseEffort, targetTimeSeconds: 3000.0,
-            goalDistanceMeters: 10_000, weeksAvailable: 10,
-            experienceLevel: .new, isReturningAfterGap: false, easyPaceSecPerKm: nil
-        ))
-
-        let regularRunner = checker.check(input: FeasibilityInput(
-            bestEffort: baseEffort, targetTimeSeconds: 3000.0,
-            goalDistanceMeters: 10_000, weeksAvailable: 10,
-            experienceLevel: .regular, isReturningAfterGap: false, easyPaceSecPerKm: nil
-        ))
-
-        let experiencedRunner = checker.check(input: FeasibilityInput(
-            bestEffort: baseEffort, targetTimeSeconds: 3000.0,
-            goalDistanceMeters: 10_000, weeksAvailable: 10,
-            experienceLevel: .experienced, isReturningAfterGap: false, easyPaceSecPerKm: nil
-        ))
-
-        // New runner gets full 4% gain
-        XCTAssertEqual(newRunner.gainPercent, 0.04, accuracy: 0.001)
-
-        // Regular and experienced get halved (2%)
-        XCTAssertEqual(regularRunner.gainPercent, 0.02, accuracy: 0.001)
-        XCTAssertEqual(experiencedRunner.gainPercent, 0.02, accuracy: 0.001)
-    }
-
-    func testSummaryContainsPaceInfo() {
-        let effort = FeasibilityInput.RecentEffort(
-            distanceMeters: 10_000,
-            timeSeconds: 2700.0
-        )
-
-        let checker = FeasibilityChecker()
-        let input = FeasibilityInput(
-            bestEffort: effort,
-            targetTimeSeconds: 2700.0,
-            goalDistanceMeters: 10_000,
-            weeksAvailable: 8,
-            experienceLevel: .regular,
-            isReturningAfterGap: false,
-            easyPaceSecPerKm: nil
-        )
-
-        let result = checker.check(input: input)
-
-        // Then: Summary should contain pace information
-        XCTAssertTrue(result.summary.contains("Predicted"))
-        XCTAssertTrue(result.summary.contains("Goal"))
-    }
-
-    func testRealWorldScenario_HalfMarathonGoal() {
-        // Scenario: Runner with 10K PR of 50:00 wants to run half in 1:55
-        let effort = FeasibilityInput.RecentEffort(
-            distanceMeters: 10_000,
-            timeSeconds: 3000.0 // 50:00
-        )
-
-        let checker = FeasibilityChecker()
-        let input = FeasibilityInput(
-            bestEffort: effort,
-            targetTimeSeconds: 6900.0, // 1:55:00 = 6900 seconds
-            goalDistanceMeters: 21_097.5,
-            weeksAvailable: 14,
-            experienceLevel: .regular,
-            isReturningAfterGap: false,
-            easyPaceSecPerKm: nil
-        )
-
-        let result = checker.check(input: input)
-
-        // Predicted half time from 10K using Riegel
-        let distanceRatio = 21_097.5 / 10_000
-        let predictedTime = 3000.0 * pow(distanceRatio, 1.06)
-
-        XCTAssertEqual(result.predictedTimeSeconds, predictedTime, accuracy: 5.0)
-
-        // With 14 weeks and regular experience (2% max gain halved to 1%)
-        // Should be realistic or ambitious depending on target
-        XCTAssertNotNil(result.status)
-    }
-
-    func testFallbackResultWhenNoData() {
-        // Given: No effort data at all
-        let checker = FeasibilityChecker()
-        let input = FeasibilityInput(
-            bestEffort: nil,
-            targetTimeSeconds: 3000.0,
-            goalDistanceMeters: 10_000,
-            weeksAvailable: 8,
-            experienceLevel: .regular,
-            isReturningAfterGap: false,
-            easyPaceSecPerKm: nil // No easy pace either
-        )
-
-        let result = checker.check(input: input)
-
-        // Then: Should return fallback with low confidence
+    func test_noData_usesEasyPaceEstimateWithLowConfidenceAndAsksForATimeTrial() throws {
+        // Easy 391 s/km -> T = 331.36 -> 10K pace = T / 1.02 = 324.86 -> estimated 10K 3248.6 s.
+        // Goal 10K in 55:00 (3300 s), 12 weeks, regular: gain 2.4% -> r = 3248.6 / (3300 x 1.024) = 0.961 -> realistic.
+        let result = try FeasibilityChecker().check(input: input(
+            efforts: [], goalMeters: 10_000, targetSeconds: 3300, weeks: 12, experience: .regular, easyPace: 391))
+        XCTAssertEqual(result.predictedTimeSeconds, 3248.6, accuracy: 0.1)
+        XCTAssertEqual(result.status, .realistic)
         XCTAssertEqual(result.confidence, .low)
+        XCTAssertTrue(result.suggestTimeTrial)
+        XCTAssertNil(result.basedOn)
+    }
+
+    func test_noDataAndNoEasyPace_usesTheDefaultEasyPaceInsteadOfFailing() throws {
+        let withDefault = try FeasibilityChecker().check(input: input(efforts: [], goalMeters: 10_000, targetSeconds: 3300, weeks: 12, experience: .regular, easyPace: nil))
+        XCTAssertEqual(withDefault.predictedTimeSeconds, 3248.6, accuracy: 0.1)
+        XCTAssertEqual(withDefault.confidence, .low)
+    }
+
+    func test_noData_aTrulyAggressiveGoalCanStillBeUnlikelyButByTheNumbers() throws {
+        // Same estimate (3248.6 s) against a 45:00 10K (2700 s): r = 3248.6 / (2700 x 1.024) = 1.175.
+        let result = try FeasibilityChecker().check(input: input(efforts: [], goalMeters: 10_000, targetSeconds: 2700, weeks: 12, experience: .regular, easyPace: 391))
         XCTAssertEqual(result.status, .unlikely)
+        XCTAssertTrue(result.suggestTimeTrial)
     }
 
-    func testDistanceExtrapolationLowConfidenceThreshold() {
-        // Given: 5K effort, targeting marathon (ratio > 4)
-        let effort = FeasibilityInput.RecentEffort(
-            distanceMeters: 5_000,
-            timeSeconds: 1380.0
-        )
+    // MARK: Suggested target
 
+    func test_suggestedTarget_isTpredOverOnePlusGainRoundedToFiveSecondsPerMile() throws {
+        // 5K 23:00 -> 10K 2877.2 s; 8 weeks regular: gain 1.6% -> 2831.9 s = 455.75 s/mi -> 455 s/mi -> x 6.21371 mi = 2827.2 s.
+        let result = try FeasibilityChecker().check(input: input(
+            efforts: [effort(5_000, 1380)], goalMeters: 10_000, targetSeconds: 3000, weeks: 8, experience: .regular))
+        XCTAssertEqual(result.suggestedTargetTimeSeconds, 2827.2, accuracy: 0.1)
+        let pacePerMile = result.suggestedTargetTimeSeconds / (10_000 / 1609.344)
+        XCTAssertEqual(pacePerMile, 455, accuracy: 1e-6)
+    }
+
+    // MARK: Bad input never crashes
+
+    func test_zeroOrNonFiniteDistancesAndTimesNeverCrash() throws {
+        let junk = [effort(0, 0), effort(0, 1500), effort(5_000, 0), effort(.nan, 1500), effort(5_000, .infinity), effort(-5_000, 1500)]
+        let result = try FeasibilityChecker().check(input: input(efforts: junk, goalMeters: 10_000, targetSeconds: 3000, weeks: 10, easyPace: 391))
+        XCTAssertNil(result.basedOn)
+        XCTAssertTrue(result.predictedTimeSeconds.isFinite)
+    }
+
+    func test_invalidGoalOrTargetThrows() {
         let checker = FeasibilityChecker()
-        let input = FeasibilityInput(
-            bestEffort: effort,
-            targetTimeSeconds: 10800.0, // 3:00:00 marathon
-            goalDistanceMeters: 42_195,
-            weeksAvailable: 16,
-            experienceLevel: .regular,
-            isReturningAfterGap: false,
-            easyPaceSecPerKm: nil
-        )
-
-        let result = checker.check(input: input)
-
-        // Then: Low confidence due to large extrapolation (>4x distance)
-        XCTAssertEqual(result.confidence, .medium) // Medium for >4x extrapolation
+        XCTAssertThrowsError(try checker.check(input: input(efforts: [], goalMeters: 0, targetSeconds: 3000, weeks: 8))) {
+            XCTAssertEqual($0 as? FeasibilityError, .nonPositiveGoalDistance)
+        }
+        XCTAssertThrowsError(try checker.check(input: input(efforts: [], goalMeters: 10_000, targetSeconds: 0, weeks: 8))) {
+            XCTAssertEqual($0 as? FeasibilityError, .nonPositiveTargetTime)
+        }
+        XCTAssertThrowsError(try checker.check(input: input(efforts: [], goalMeters: -1, targetSeconds: 3000, weeks: 8)))
     }
 
-    func testStatusDisplayName() {
+    // MARK: Copy
+
+    func test_statusAndConfidenceDisplayNames() {
         XCTAssertEqual(FeasibilityResult.Status.realistic.displayName, "Realistic")
         XCTAssertEqual(FeasibilityResult.Status.ambitious.displayName, "Ambitious")
         XCTAssertEqual(FeasibilityResult.Status.unlikely.displayName, "Unlikely for this timeline")
-    }
-
-    func testConfidenceLevelDisplayName() {
         XCTAssertEqual(FeasibilityResult.ConfidenceLevel.high.displayName, "High confidence")
-        XCTAssertEqual(FeasibilityResult.ConfidenceLevel.medium.displayName, "Medium confidence")
-        XCTAssertEqual(FeasibilityResult.ConfidenceLevel.low.displayName, "Low confidence (based on easy pace only)")
+        XCTAssertEqual(FeasibilityResult.ConfidenceLevel.low.displayName, "Low confidence")
     }
 
-    func testStatusDescription() {
-        XCTAssertTrue(FeasibilityResult.Status.realistic.description.contains("realistic"))
-        XCTAssertTrue(FeasibilityResult.Status.ambitious.description.contains("ambitious"))
-        XCTAssertTrue(FeasibilityResult.Status.unlikely.description.contains("timeline"))
+    func test_summaryStatesPredictedAndGoalPace() throws {
+        // 10K, predicted 3127.4 s (312.7 s/km, 52 min), goal 3000 s (300 s/km, 50 min).
+        let result = try FeasibilityChecker().check(input: input(efforts: [effort(5_000, 1500)], goalMeters: 10_000, targetSeconds: 3000, weeks: 10))
+        XCTAssertTrue(result.summary.contains("Predicted: 52 min (313 sec/km)"), result.summary)
+        XCTAssertTrue(result.summary.contains("Goal: 50 min (300 sec/km)"), result.summary)
     }
 }

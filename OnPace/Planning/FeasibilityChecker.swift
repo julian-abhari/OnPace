@@ -7,15 +7,21 @@
 
 import Foundation
 
-/// Result of a feasibility check for a race goal.
-struct FeasibilityResult {
+/// Result of a feasibility check for a race goal. Guidance, not a verdict.
+struct FeasibilityResult: Equatable {
     let status: Status
     let predictedTimeSeconds: Double
     let targetTimeSeconds: Double
     let gainPercent: Double
     let confidence: ConfidenceLevel
+    let predictedDistanceMeters: Double
+    let targetDistanceMeters: Double
+    /// The effort the prediction was based on; nil when it came from the easy-pace estimate.
+    let basedOn: FeasibilityInput.RecentEffort?
+    /// True when there is no usable effort from the last 8 weeks: ask for a time trial or a recent race result.
+    let suggestTimeTrial: Bool
 
-    enum Status {
+    enum Status: Equatable {
         case realistic      // r ≤ 1.0
         case ambitious      // 1.0 < r ≤ 1.05
         case unlikely       // r > 1.05
@@ -40,16 +46,16 @@ struct FeasibilityResult {
         }
     }
 
-    enum ConfidenceLevel {
-        case high      // Recent race at similar distance
-        case medium    // Extrapolated from different distance
-        case low       // Fallback estimate only
+    enum ConfidenceLevel: Equatable {
+        case high      // Recent effort at a similar distance
+        case medium    // Extrapolated from a different distance
+        case low       // Extrapolated more than 4x, or estimated from easy pace only
 
         var displayName: String {
             switch self {
             case .high: "High confidence"
             case .medium: "Medium confidence"
-            case .low: "Low confidence (based on easy pace only)"
+            case .low: "Low confidence"
             }
         }
     }
@@ -66,19 +72,29 @@ struct FeasibilityResult {
         )
     }
 
-    /// Suggested target time (what's achievable with training gain).
+    /// Suggested target: `Tpred / (1 + gain)`, rounded to the nearest 5 s/mi (spec §4 step 5).
     var suggestedTargetTimeSeconds: Double {
-        predictedTimeSeconds / (1 + gainPercent)
+        let raw = predictedTimeSeconds / (1 + gainPercent)
+        let miles = Distance(meters: targetDistanceMeters).miles
+        guard miles > 0 else { return raw }
+        let step = TrainingConstants.Feasibility.suggestedTargetRoundingSecondsPerMile
+        let roundedPacePerMile = (raw / miles / step).rounded() * step
+        return roundedPacePerMile * miles
     }
+}
 
-    let predictedDistanceMeters: Double
-    let targetDistanceMeters: Double
+enum FeasibilityError: Error, Equatable {
+    case nonPositiveGoalDistance
+    case nonPositiveTargetTime
 }
 
 /// Input data for feasibility checking.
 struct FeasibilityInput {
-    /// Best recent effort (from Health or user input).
-    let bestEffort: RecentEffort?
+    /// Recent efforts (any age; the checker applies the 8-week window and the 3 km floor).
+    let efforts: [RecentEffort]
+
+    /// Today in the plan's time zone (from the Clock).
+    let today: CalendarDay
 
     /// User's target time for the goal distance.
     let targetTimeSeconds: Double
@@ -95,58 +111,74 @@ struct FeasibilityInput {
     /// Whether runner is returning after a gap (>14 days).
     let isReturningAfterGap: Bool
 
-    /// Optional easy pace if no race data.
+    /// Easy pace, used only when no recent effort exists.
     let easyPaceSecPerKm: Double?
 
-    struct RecentEffort {
+    struct RecentEffort: Equatable {
         let distanceMeters: Double
         let timeSeconds: Double
+        /// Calendar day of the effort in the plan's time zone.
+        let date: CalendarDay
     }
 }
 
 /// Feasibility checker using Riegel formula.
 struct FeasibilityChecker {
 
-    /// Check feasibility of a race goal.
-    func check(input: FeasibilityInput) -> FeasibilityResult {
-        // Step 1: Get best recent effort or estimate
-        let baseEffort = input.bestEffort ?? estimateFromEasyPace(easyPace: input.easyPaceSecPerKm)
-
-        guard let effort = baseEffort else {
-            // No data at all - return worst case
-            return fallbackResult(input: input)
+    func check(input: FeasibilityInput) throws -> FeasibilityResult {
+        guard input.goalDistanceMeters.isFinite, input.goalDistanceMeters > 0 else {
+            throw FeasibilityError.nonPositiveGoalDistance
         }
-
-        // Step 2: Riegel projection T2 = T1 × (D2 / D1)^1.06
+        guard input.targetTimeSeconds.isFinite, input.targetTimeSeconds > 0 else {
+            throw FeasibilityError.nonPositiveTargetTime
+        }
         let riegelExponent = TrainingConstants.Feasibility.riegelExponent
-        let distanceRatio = input.goalDistanceMeters / effort.distanceMeters
-        let predictedTime = effort.timeSeconds * pow(distanceRatio, riegelExponent)
 
-        // Step 3: Calculate training gain
-        let baseGain = Double(input.weeksAvailable) * TrainingConstants.Feasibility.maxWeeklyGainPercent
-        let maxGain = TrainingConstants.Feasibility.absoluteMaxGainPercent
+        // Step 1: best recent effort = the eligible effort with the fastest Riegel-equivalent time at the goal distance.
+        let eligible = input.efforts.filter { isEligible($0, today: input.today) }
+        let best = eligible.min {
+            riegelTime($0, to: input.goalDistanceMeters) < riegelTime($1, to: input.goalDistanceMeters)
+        }
 
-        var gainPercent: Double
-        if baseGain > maxGain {
-            gainPercent = maxGain
+        let effort: FeasibilityInput.RecentEffort?
+        let predicted: Double
+        let confidence: FeasibilityResult.ConfidenceLevel
+        if let best {
+            effort = best
+            predicted = riegelTime(best, to: input.goalDistanceMeters)
+            let distanceRatio = input.goalDistanceMeters / best.distanceMeters
+            // Step 2: D2/D1 > 4 → low confidence.
+            if distanceRatio > TrainingConstants.Feasibility.distanceExtrapolationLowConfidence {
+                confidence = .low
+            } else if isSimilarDistance(best.distanceMeters, input.goalDistanceMeters) {
+                confidence = .high
+            } else {
+                confidence = .medium
+            }
         } else {
-            gainPercent = baseGain
+            // No usable effort: T-derived estimate (spec §3 fallback), low confidence, ask for a time trial.
+            effort = nil
+            let easyPace = input.easyPaceSecPerKm.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+                ?? TrainingConstants.Workout.defaultEasyPaceSecPerKm
+            let threshold = easyPace / TrainingConstants.PaceZone.easyPaceToThresholdMultiplier
+            let pace10K = threshold / TrainingConstants.PaceZone.thresholdFrom10KMultiplier
+            let estimateDistance = TrainingConstants.Feasibility.fallbackEstimateDistanceMeters
+            let estimateTime = pace10K * estimateDistance / 1000
+            predicted = estimateTime * pow(input.goalDistanceMeters / estimateDistance, riegelExponent)
+            confidence = .low
         }
 
-        // Halve for experienced runners
-        let experienceFactor = input.experienceLevel.gainFactor
-        gainPercent *= experienceFactor
-
-        // Add bonus for returning after gap (fitness temporarily below baseline)
+        // Step 3: allowed gain = min(0.4% × weeks, 6%), halved for regular/experienced, +1% when returning after a gap.
+        let weeks = Double(max(input.weeksAvailable, 0))
+        var gain = min(weeks * TrainingConstants.Feasibility.maxWeeklyGainPercent,
+                       TrainingConstants.Feasibility.absoluteMaxGainPercent)
+        gain *= input.experienceLevel.gainFactor
         if input.isReturningAfterGap {
-            gainPercent += TrainingConstants.Feasibility.returningRunnerBonus
+            gain += TrainingConstants.Feasibility.returningRunnerBonus
         }
 
-        // Step 4: Calculate feasibility ratio r = Tpred / (Ttarget × (1 + gain))
-        let adjustedTarget = input.targetTimeSeconds * (1 + gainPercent)
-        let r = predictedTime / adjustedTarget
-
-        // Step 5: Determine status
+        // Step 4: r = Tpred / (Ttarget × (1 + gain))
+        let r = predicted / (input.targetTimeSeconds * (1 + gain))
         let status: FeasibilityResult.Status
         if r <= TrainingConstants.Feasibility.feasibilityRealisticMax {
             status = .realistic
@@ -156,113 +188,61 @@ struct FeasibilityChecker {
             status = .unlikely
         }
 
-        // Step 6: Determine confidence
-        let confidence: FeasibilityResult.ConfidenceLevel
-        if input.bestEffort != nil {
-            // Check distance extrapolation
-            if distanceRatio > TrainingConstants.Feasibility.distanceExtrapolationLowConfidence {
-                confidence = .medium  // Large extrapolation
-            } else if isSimilarDistance(effort.distanceMeters, input.goalDistanceMeters) {
-                confidence = .high
-            } else {
-                confidence = .medium
-            }
-        } else {
-            confidence = .low  // Fallback from easy pace
-        }
-
         return FeasibilityResult(
             status: status,
-            predictedTimeSeconds: predictedTime,
+            predictedTimeSeconds: predicted,
             targetTimeSeconds: input.targetTimeSeconds,
-            gainPercent: gainPercent,
+            gainPercent: gain,
             confidence: confidence,
             predictedDistanceMeters: input.goalDistanceMeters,
-            targetDistanceMeters: input.goalDistanceMeters
+            targetDistanceMeters: input.goalDistanceMeters,
+            basedOn: effort,
+            suggestTimeTrial: effort == nil
         )
     }
 
-    /// Check if a goal pace is feasible given recent efforts.
+    /// Check a goal pace (sec/km) against recent efforts.
     func checkPaceFeasibility(
         targetPaceSecPerKm: Double,
         goalDistanceMeters: Double,
         recentEfforts: [FeasibilityInput.RecentEffort],
+        today: CalendarDay,
         weeksAvailable: Int,
-        experienceLevel: OnPace.ExperienceLevel
-    ) -> FeasibilityResult {
-        let targetTime = targetPaceSecPerKm * (goalDistanceMeters / 1000)
-
-        // Find best equivalent effort
-        let bestEffort = findBestEquivalentEffort(
-            recentEfforts: recentEfforts,
-            targetDistance: goalDistanceMeters
-        )
-
+        experienceLevel: OnPace.ExperienceLevel,
+        isReturningAfterGap: Bool = false,
+        easyPaceSecPerKm: Double? = nil
+    ) throws -> FeasibilityResult {
         let input = FeasibilityInput(
-            bestEffort: bestEffort,
-            targetTimeSeconds: targetTime,
+            efforts: recentEfforts,
+            today: today,
+            targetTimeSeconds: targetPaceSecPerKm * (goalDistanceMeters / 1000),
             goalDistanceMeters: goalDistanceMeters,
             weeksAvailable: weeksAvailable,
             experienceLevel: experienceLevel,
-            isReturningAfterGap: false,
-            easyPaceSecPerKm: nil as Double?
+            isReturningAfterGap: isReturningAfterGap,
+            easyPaceSecPerKm: easyPaceSecPerKm
         )
-
-        return check(input: input)
+        return try check(input: input)
     }
 
     // MARK: - Private Helpers
 
-    private func estimateFromEasyPace(easyPace: Double?) -> FeasibilityInput.RecentEffort? {
-        guard let easyPaceSecPerKm = easyPace else { return nil }
-
-        // Estimate threshold pace from easy pace
-        let thresholdPace = easyPaceSecPerKm / TrainingConstants.PaceZone.easyPaceToThresholdMultiplier
-
-        // Use a 10K equivalent (rough estimate)
-        let estimatedDistance = 10_000.0
-        let estimatedTime = thresholdPace * (estimatedDistance / 1000)
-
-        return FeasibilityInput.RecentEffort(
-            distanceMeters: estimatedDistance,
-            timeSeconds: estimatedTime
-        )
+    /// Within the last 8 weeks (not in the future), at least 3 km, with a positive finite time.
+    private func isEligible(_ effort: FeasibilityInput.RecentEffort, today: CalendarDay) -> Bool {
+        guard effort.distanceMeters.isFinite, effort.timeSeconds.isFinite,
+              effort.distanceMeters >= TrainingConstants.Feasibility.minEquivalentEffortDistanceMeters,
+              effort.timeSeconds > 0 else { return false }
+        let daysAgo = CalendarDayRange(start: effort.date, end: today).count - 1
+        let windowDays = TrainingConstants.Feasibility.recentEffortWindowWeeks * TrainingConstants.Feasibility.daysPerWeek
+        return daysAgo >= 0 && daysAgo <= windowDays
     }
 
-    private func fallbackResult(input: FeasibilityInput) -> FeasibilityResult {
-        // Conservative estimate based on easy pace only
-        let estimatedTime = (input.easyPaceSecPerKm ?? 391) * (input.goalDistanceMeters / 1000)
-
-        return FeasibilityResult(
-            status: .unlikely,
-            predictedTimeSeconds: estimatedTime * 1.2,  // Conservative multiplier
-            targetTimeSeconds: input.targetTimeSeconds,
-            gainPercent: 0,
-            confidence: .low,
-            predictedDistanceMeters: input.goalDistanceMeters,
-            targetDistanceMeters: input.goalDistanceMeters
-        )
+    private func riegelTime(_ effort: FeasibilityInput.RecentEffort, to distanceMeters: Double) -> Double {
+        effort.timeSeconds * pow(distanceMeters / effort.distanceMeters, TrainingConstants.Feasibility.riegelExponent)
     }
 
     private func isSimilarDistance(_ d1: Double, _ d2: Double) -> Bool {
-        let ratio = max(d1, d2) / min(d1, d2)
-        return ratio < 1.5  // Within 50% is "similar" for confidence purposes
-    }
-
-    private func findBestEquivalentEffort(
-        recentEfforts: [FeasibilityInput.RecentEffort],
-        targetDistance: Double
-    ) -> FeasibilityInput.RecentEffort? {
-        // Filter to efforts within 8 weeks and ≥3km
-        let eligible = recentEfforts.filter { $0.distanceMeters >= TrainingConstants.Feasibility.minEquivalentEffortDistanceMeters }
-
-        guard !eligible.isEmpty else { return nil }
-
-        // Find effort closest in distance to target
-        let closest = eligible.min(by: { e1, e2 in
-            abs(e1.distanceMeters - targetDistance) < abs(e2.distanceMeters - targetDistance)
-        })
-
-        return closest
+        guard d1 > 0, d2 > 0 else { return false }
+        return max(d1, d2) / min(d1, d2) < TrainingConstants.Feasibility.similarDistanceRatio
     }
 }

@@ -2,7 +2,8 @@
 //  PaceZonesTests.swift
 //  OnPaceTests
 //
-//  Test pace zone calculations per TRAINING_TEMPLATES.md §3.
+//  TRAINING_TEMPLATES.md §3. Expected numbers are hand-computed from the spec multipliers
+//  (T = 300 s/km makes every zone edge a whole number) and written as literals.
 //
 
 import XCTest
@@ -10,262 +11,191 @@ import XCTest
 
 final class PaceZonesTests: XCTestCase {
 
-    func testThresholdPaceFrom10K() {
-        // Given: Recent 10K time of 50:00 (3000 seconds)
-        let pace10K = 300.0 // sec/km
+    private let zone = "America/Los_Angeles"
 
-        // When: Estimate threshold pace
-        let threshold = ThresholdPace.from10K(pace10K: pace10K)
-
-        // Then: T = pace10K × 1.02
-        XCTAssertEqual(threshold.secPerKm, 306.0, accuracy: 0.01)
-        XCTAssertEqual(threshold.confidence, .high)
+    private func day(_ month: Int, _ day: Int) -> CalendarDay {
+        CalendarDay(year: 2026, month: month, day: day, timeZoneIdentifier: zone)
     }
 
-    func testThresholdPaceFrom5K() {
-        // Given: Recent 5K time of 23:00 (1380 seconds)
-        let pace5K = 276.0 // sec/km
-
-        // When: Estimate threshold pace
-        let threshold = ThresholdPace.from5K(pace5K: pace5K)
-
-        // Then: T = pace5K × 1.06
-        XCTAssertEqual(threshold.secPerKm, 292.56, accuracy: 0.01)
-        XCTAssertEqual(threshold.confidence, .high)
+    /// Zones for T = 300 s/km:
+    /// repetition 264-279, interval 282-291, tempo 297-309, half 309-318, marathon 324-336, easy 345-390.
+    private var zones: PaceZones {
+        PaceZones(thresholdPace: ThresholdPace(secPerKm: 300, confidence: .high))
     }
 
-    func testThresholdPaceFromHalf() {
-        // Given: Recent half-marathon time of 1:55:00 (6900 seconds)
-        let paceHalf = 327.0 // sec/km
+    // MARK: Threshold pace sources
 
-        // When: Estimate threshold pace
-        let threshold = ThresholdPace.fromHalf(paceHalf: paceHalf)
-
-        // Then: T = paceHalf × 0.96
-        XCTAssertEqual(threshold.secPerKm, 313.92, accuracy: 0.01)
-        XCTAssertEqual(threshold.confidence, .high)
+    func test_thresholdFrom10K_is102Percent() {
+        XCTAssertEqual(ThresholdPace.from10K(pace10K: 300)?.secPerKm ?? 0, 306, accuracy: 1e-9)
+        XCTAssertEqual(ThresholdPace.from10K(pace10K: 300)?.confidence, .high)
     }
 
-    func testThresholdPaceFromEasyPaceFallback() {
-        // Given: Only easy pace available (391 sec/km = 10:30/mi)
-        let easyPace = 391.0
-
-        // When: Estimate threshold pace
-        let threshold = ThresholdPace.fromEasyPace(easyPaceSecPerKm: easyPace)
-
-        // Then: T = easyPace / 1.18
-        XCTAssertEqual(threshold.secPerKm, 331.36, accuracy: 0.01)
-        XCTAssertEqual(threshold.confidence, .low)
+    func test_thresholdFrom5K_is106Percent() {
+        XCTAssertEqual(ThresholdPace.from5K(pace5K: 270)?.secPerKm ?? 0, 286.2, accuracy: 1e-9)
     }
 
-    func testPaceZonesEasyZone() {
-        // Given: Threshold pace of 306 sec/km (from 10K example)
-        let threshold = ThresholdPace.from10K(pace10K: 300.0)
-        let zones = PaceZones(thresholdPace: threshold)
-
-        // Then: Easy zone = T × 1.15 – 1.30
-        XCTAssertEqual(zones.easyMinSecPerKm, 351.9, accuracy: 0.01)
-        XCTAssertEqual(zones.easyMaxSecPerKm, 397.8, accuracy: 0.01)
+    func test_thresholdFromHalf_is96Percent() {
+        XCTAssertEqual(ThresholdPace.fromHalf(paceHalf: 312.5)?.secPerKm ?? 0, 300, accuracy: 1e-9)
     }
 
-    func testPaceZonesTempoZone() {
-        // Given: Threshold pace of 306 sec/km
-        let threshold = ThresholdPace.from10K(pace10K: 300.0)
-        let zones = PaceZones(thresholdPace: threshold)
-
-        // Then: Tempo zone = T × 0.99 – 1.03
-        XCTAssertEqual(zones.tempoMinSecPerKm, 302.94, accuracy: 0.01)
-        XCTAssertEqual(zones.tempoMaxSecPerKm, 315.18, accuracy: 0.01)
+    func test_thresholdFromEasyPace_isEasyOver118_lowConfidence() {
+        let t = ThresholdPace.fromEasyPace(easyPaceSecPerKm: 354)
+        XCTAssertEqual(t?.secPerKm ?? 0, 300, accuracy: 1e-9)
+        XCTAssertEqual(t?.confidence, .low)
     }
 
-    func testPaceZonesIntervalZone() {
-        // Given: Threshold pace of 306 sec/km
-        let threshold = ThresholdPace.from10K(pace10K: 300.0)
-        let zones = PaceZones(thresholdPace: threshold)
-
-        // Then: Interval zone = T × 0.94 – 0.97
-        XCTAssertEqual(zones.intervalMinSecPerKm, 287.64, accuracy: 0.01)
-        XCTAssertEqual(zones.intervalMaxSecPerKm, 296.82, accuracy: 0.01)
+    func test_nonPositiveOrNonFinitePacesGiveNoEstimate() {
+        XCTAssertNil(ThresholdPace.from10K(pace10K: 0))
+        XCTAssertNil(ThresholdPace.from5K(pace5K: -5))
+        XCTAssertNil(ThresholdPace.fromHalf(paceHalf: .nan))
+        XCTAssertNil(ThresholdPace.fromEasyPace(easyPaceSecPerKm: .infinity))
+        XCTAssertNil(ThresholdPace.fromEffort(distanceMeters: 0, timeSeconds: 1500))
+        XCTAssertNil(ThresholdPace.fromEffort(distanceMeters: 5_000, timeSeconds: 0))
     }
 
-    func testPaceZonesHalfMarathonZone() {
-        // Given: Threshold pace of 306 sec/km
-        let threshold = ThresholdPace.from10K(pace10K: 300.0)
-        let zones = PaceZones(thresholdPace: threshold)
-
-        // Then: Half-marathon zone = T × 1.03 – 1.06
-        XCTAssertEqual(zones.halfMarathonMinSecPerKm, 315.18, accuracy: 0.01)
-        XCTAssertEqual(zones.halfMarathonMaxSecPerKm, 324.36, accuracy: 0.01)
+    func test_fromEffort_usesTheSourceMultiplierForStandardDistances() {
+        // 5K in 25:00 = 300 s/km x 1.06 = 318. 10K in 50:00 = 300 x 1.02 = 306. Half in 1:45:00 = 298.61 x 0.96 = 286.67.
+        XCTAssertEqual(ThresholdPace.fromEffort(distanceMeters: 5_000, timeSeconds: 1500)?.secPerKm ?? 0, 318, accuracy: 0.01)
+        XCTAssertEqual(ThresholdPace.fromEffort(distanceMeters: 10_000, timeSeconds: 3000)?.secPerKm ?? 0, 306, accuracy: 0.01)
+        XCTAssertEqual(ThresholdPace.fromEffort(distanceMeters: 21_097.5, timeSeconds: 6300)?.secPerKm ?? 0, 286.67, accuracy: 0.01)
     }
 
-    func testPaceZonesMarathonZone() {
-        // Given: Threshold pace of 306 sec/km
-        let threshold = ThresholdPace.from10K(pace10K: 300.0)
-        let zones = PaceZones(thresholdPace: threshold)
-
-        // Then: Marathon zone = T × 1.08 – 1.12
-        XCTAssertEqual(zones.marathonMinSecPerKm, 330.48, accuracy: 0.01)
-        XCTAssertEqual(zones.marathonMaxSecPerKm, 342.72, accuracy: 0.01)
+    func test_fromEffort_convertsOtherDistancesToA10KWithRiegelFirst() {
+        // 8 km in 40:00 -> 10K time 3040.4 s (Riegel 1.06) -> pace 304.04 -> x 1.02 = 310.12
+        XCTAssertEqual(ThresholdPace.fromEffort(distanceMeters: 8_000, timeSeconds: 2400)?.secPerKm ?? 0, 310.12, accuracy: 0.01)
     }
 
-    func testPaceZonesRepetitionZone() {
-        // Given: Threshold pace of 306 sec/km
-        let threshold = ThresholdPace.from10K(pace10K: 300.0)
-        let zones = PaceZones(thresholdPace: threshold)
+    // MARK: Equivalent efforts
 
-        // Then: Repetition zone = T × 0.88 – 0.93
-        XCTAssertEqual(zones.repetitionMinSecPerKm, 269.28, accuracy: 0.01)
-        XCTAssertEqual(zones.repetitionMaxSecPerKm, 284.58, accuracy: 0.01)
+    func test_equivalentEfforts_emptyGivesNilInsteadOfCrashing() {
+        XCTAssertNil(ThresholdPace.fromEquivalentEfforts([]))
+        XCTAssertNil(ThresholdPace.fromEquivalentEfforts([.init(paceSecPerKm: 0, source: .tempo, date: day(2, 1))]))
     }
 
-    func testClassifyPaceEasy() {
-        // Given: Threshold pace of 306 sec/km
-        let threshold = ThresholdPace.from10K(pace10K: 300.0)
-        let zones = PaceZones(thresholdPace: threshold)
-
-        // When: Classify an easy pace (370 sec/km)
-        let classification = zones.classify(paceSecPerKm: 370.0)
-
-        // Then: Should be .easy
-        XCTAssertEqual(classification, .easy)
+    func test_equivalentEfforts_medianOfTheLastThreeAdjustedBySource() {
+        // tempo 300 -> 300; 10K pace 295 x 1.02 = 300.9; 5K pace 283 x 1.06 = 299.98. Median = 300.
+        // A fourth, older effort (tempo at 400) is outside "last 3" and must not matter.
+        let efforts: [ThresholdPace.EquivalentEffort] = [
+            .init(paceSecPerKm: 400, source: .tempo, date: day(1, 5)),
+            .init(paceSecPerKm: 300, source: .tempo, date: day(2, 20)),
+            .init(paceSecPerKm: 295, source: .tenK, date: day(2, 10)),
+            .init(paceSecPerKm: 283, source: .fiveK, date: day(2, 1)),
+        ]
+        let t = ThresholdPace.fromEquivalentEfforts(efforts)
+        XCTAssertEqual(t?.secPerKm ?? 0, 300, accuracy: 1e-9)
+        XCTAssertEqual(t?.confidence, .high)
     }
 
-    func testClassifyPaceTempo() {
-        // Given: Threshold pace of 306 sec/km
-        let threshold = ThresholdPace.from10K(pace10K: 300.0)
-        let zones = PaceZones(thresholdPace: threshold)
-
-        // When: Classify a tempo pace (310 sec/km)
-        let classification = zones.classify(paceSecPerKm: 310.0)
-
-        // Then: Should be .tempo
-        XCTAssertEqual(classification, .tempo)
+    func test_equivalentEfforts_fewerThanThreeIsMediumConfidence_andTwoAverages() {
+        let one = ThresholdPace.fromEquivalentEfforts([.init(paceSecPerKm: 310, source: .tempo, date: day(2, 1))])
+        XCTAssertEqual(one?.secPerKm ?? 0, 310, accuracy: 1e-9)
+        XCTAssertEqual(one?.confidence, .medium)
+        let two = ThresholdPace.fromEquivalentEfforts([
+            .init(paceSecPerKm: 300, source: .tempo, date: day(2, 1)),
+            .init(paceSecPerKm: 310, source: .tempo, date: day(2, 2)),
+        ])
+        XCTAssertEqual(two?.secPerKm ?? 0, 305, accuracy: 1e-9)
     }
 
-    func testClassifyPaceInterval() {
-        // Given: Threshold pace of 306 sec/km
-        let threshold = ThresholdPace.from10K(pace10K: 300.0)
-        let zones = PaceZones(thresholdPace: threshold)
+    // MARK: Zone edges (T = 300)
 
-        // When: Classify an interval pace (290 sec/km)
-        let classification = zones.classify(paceSecPerKm: 290.0)
-
-        // Then: Should be .interval
-        XCTAssertEqual(classification, .interval)
+    func test_zoneEdges() {
+        let z = zones
+        XCTAssertEqual(z.easyFastSecPerKm, 345, accuracy: 1e-9)
+        XCTAssertEqual(z.easySlowSecPerKm, 390, accuracy: 1e-9)
+        XCTAssertEqual(z.marathonFastSecPerKm, 324, accuracy: 1e-9)
+        XCTAssertEqual(z.marathonSlowSecPerKm, 336, accuracy: 1e-9)
+        XCTAssertEqual(z.halfMarathonFastSecPerKm, 309, accuracy: 1e-9)
+        XCTAssertEqual(z.halfMarathonSlowSecPerKm, 318, accuracy: 1e-9)
+        XCTAssertEqual(z.tempoFastSecPerKm, 297, accuracy: 1e-9)
+        XCTAssertEqual(z.tempoSlowSecPerKm, 309, accuracy: 1e-9)
+        XCTAssertEqual(z.intervalFastSecPerKm, 282, accuracy: 1e-9)
+        XCTAssertEqual(z.intervalSlowSecPerKm, 291, accuracy: 1e-9)
+        XCTAssertEqual(z.repetitionFastSecPerKm, 264, accuracy: 1e-9)
+        XCTAssertEqual(z.repetitionSlowSecPerKm, 279, accuracy: 1e-9)
     }
 
-    func testClassifyPaceHalfMarathon() {
-        // Given: Threshold pace of 306 sec/km
-        let threshold = ThresholdPace.from10K(pace10K: 300.0)
-        let zones = PaceZones(thresholdPace: threshold)
-
-        // When: Classify a half-marathon pace (320 sec/km)
-        let classification = zones.classify(paceSecPerKm: 320.0)
-
-        // Then: Should be .halfMarathonPace
-        XCTAssertEqual(classification, .halfMarathonPace)
+    func test_fastEdgeIsAlwaysFasterThanSlowEdge() {
+        let z = PaceZones(thresholdPace: ThresholdPace(secPerKm: 337.5, confidence: .low))
+        XCTAssertLessThan(z.easyFastSecPerKm, z.easySlowSecPerKm)
+        XCTAssertLessThan(z.tempoFastSecPerKm, z.tempoSlowSecPerKm)
+        XCTAssertLessThan(z.repetitionFastSecPerKm, z.repetitionSlowSecPerKm)
     }
 
-    func testIsEasy() {
-        // Given: Threshold pace of 306 sec/km
-        let threshold = ThresholdPace.from10K(pace10K: 300.0)
-        let zones = PaceZones(thresholdPace: threshold)
-
-        // When/Then: Easy paces
-        XCTAssertTrue(zones.isEasy(paceSecPerKm: 360.0))
-        XCTAssertFalse(zones.isEasy(paceSecPerKm: 310.0))
-        XCTAssertFalse(zones.isEasy(paceSecPerKm: 410.0))
+    func test_paceRange_matchesEdges_andUnknownHasNone() {
+        XCTAssertEqual(zones.paceRange(for: .tempo), 297...309)
+        XCTAssertEqual(zones.paceRange(for: .easy), 345...390)
+        XCTAssertNil(zones.paceRange(for: .unknown))
     }
 
-    func testIsTempo() {
-        // Given: Threshold pace of 306 sec/km
-        let threshold = ThresholdPace.from10K(pace10K: 300.0)
-        let zones = PaceZones(thresholdPace: threshold)
+    // MARK: Classification
 
-        // When/Then: Tempo paces
-        XCTAssertTrue(zones.isTempo(paceSecPerKm: 310.0))
-        XCTAssertFalse(zones.isTempo(paceSecPerKm: 370.0))
+    func test_classify_insideEachZone() {
+        let z = zones
+        XCTAssertEqual(z.classify(paceSecPerKm: 270), .repetition)
+        XCTAssertEqual(z.classify(paceSecPerKm: 285), .interval)
+        XCTAssertEqual(z.classify(paceSecPerKm: 300), .tempo)
+        XCTAssertEqual(z.classify(paceSecPerKm: 313), .halfMarathonPace)
+        XCTAssertEqual(z.classify(paceSecPerKm: 330), .marathonPace)
+        XCTAssertEqual(z.classify(paceSecPerKm: 360), .easy)
     }
 
-    func testIsInterval() {
-        // Given: Threshold pace of 306 sec/km
-        let threshold = ThresholdPace.from10K(pace10K: 300.0)
-        let zones = PaceZones(thresholdPace: threshold)
-
-        // When/Then: Interval paces
-        XCTAssertTrue(zones.isInterval(paceSecPerKm: 290.0))
-        XCTAssertFalse(zones.isInterval(paceSecPerKm: 310.0))
+    func test_classify_sharedEdgeBetweenTempoAndHalfGoesToTheFasterZone() {
+        XCTAssertEqual(zones.classify(paceSecPerKm: 309), .tempo)
+        XCTAssertEqual(zones.classify(paceSecPerKm: 309.01), .halfMarathonPace)
     }
 
-    func testZoneDescription() {
-        // Given: Threshold pace of 306 sec/km
-        let threshold = ThresholdPace.from10K(pace10K: 300.0)
-        let zones = PaceZones(thresholdPace: threshold)
-
-        // When/Then: Zone descriptions
-        XCTAssertTrue(zones.zoneDescription(for: .easy).contains("conversational"))
-        XCTAssertTrue(zones.zoneDescription(for: .tempo).contains("comfortably hard"))
-        XCTAssertTrue(zones.zoneDescription(for: .interval).contains("5K effort"))
+    func test_classify_gapsGoToTheNearestZone_tiesToTheFasterZone() {
+        let z = zones
+        XCTAssertEqual(z.classify(paceSecPerKm: 320), .halfMarathonPace)   // half ends 318 (2 away), marathon starts 324 (4 away)
+        XCTAssertEqual(z.classify(paceSecPerKm: 322), .marathonPace)       // 4 vs 2
+        XCTAssertEqual(z.classify(paceSecPerKm: 321), .halfMarathonPace)   // 3 vs 3 -> faster
+        XCTAssertEqual(z.classify(paceSecPerKm: 340), .marathonPace)       // marathon ends 336 (4), easy starts 345 (5)
+        XCTAssertEqual(z.classify(paceSecPerKm: 295), .tempo)              // interval ends 291 (4), tempo starts 297 (2)
+        XCTAssertEqual(z.classify(paceSecPerKm: 280.5), .repetition)       // 1.5 vs 1.5 -> faster
     }
 
-    func testPaceRange() {
-        // Given: Threshold pace of 306 sec/km
-        let threshold = ThresholdPace.from10K(pace10K: 300.0)
-        let zones = PaceZones(thresholdPace: threshold)
-
-        // When/Then: Pace ranges
-        let easyRange = zones.paceRange(for: .easy)
-        XCTAssertEqual(easyRange.lowerBound, 351.9, accuracy: 0.01)
-        XCTAssertEqual(easyRange.upperBound, 397.8, accuracy: 0.01)
+    func test_classify_slowerThanEasyIsStillEasy_fasterThanStridesIsUnknown() {
+        XCTAssertEqual(zones.classify(paceSecPerKm: 600), .easy)
+        XCTAssertEqual(zones.classify(paceSecPerKm: 263.9), .unknown)
     }
 
-    func testConfidenceLevelFallback() {
-        // Given: Only easy pace available (no race data)
-        let easyPace = 391.0
-
-        // When: Estimate threshold from easy pace
-        let threshold = ThresholdPace.fromEasyPace(easyPaceSecPerKm: easyPace)
-
-        // Then: Confidence should be low
-        XCTAssertEqual(threshold.confidence, .low)
+    func test_classify_invalidInputIsUnknownNotACrash() {
+        XCTAssertEqual(zones.classify(paceSecPerKm: 0), .unknown)
+        XCTAssertEqual(zones.classify(paceSecPerKm: -300), .unknown)
+        XCTAssertEqual(zones.classify(paceSecPerKm: .nan), .unknown)
+        XCTAssertEqual(zones.classify(paceSecPerKm: .infinity), .unknown)
+        let broken = PaceZones(thresholdPace: ThresholdPace(secPerKm: 0, confidence: .low))
+        XCTAssertEqual(broken.classify(paceSecPerKm: 300), .unknown)
     }
 
-    func testRealWorldExample_5KRunner() {
-        // Given: Runner with 5K PR of 22:30 (1350 seconds)
-        let pace5K = 270.0 // sec/km
-
-        // When: Calculate zones
-        let threshold = ThresholdPace.from5K(pace5K: pace5K)
-        let zones = PaceZones(thresholdPace: threshold)
-
-        // Then: Threshold ≈ 286 sec/km (4:50/km)
-        XCTAssertEqual(threshold.secPerKm, 286.2, accuracy: 0.1)
-
-        // Interval zone ≈ 269–278 sec/km (4:35–4:44/km)
-        XCTAssertEqual(zones.intervalMinSecPerKm, 269.03, accuracy: 0.1)
-        XCTAssertEqual(zones.intervalMaxSecPerKm, 277.61, accuracy: 0.1)
-
-        // Easy zone ≈ 329–468 sec/km (5:30–7:50/km)
-        XCTAssertEqual(zones.easyMinSecPerKm, 329.13, accuracy: 0.1)
-        XCTAssertEqual(zones.easyMaxSecPerKm, 372.06, accuracy: 0.1)
+    func test_containsHelpers_useEachZonesOwnRange() {
+        let z = zones
+        XCTAssertTrue(z.isTempo(paceSecPerKm: 309))
+        XCTAssertTrue(z.isHalfMarathonPace(paceSecPerKm: 309))
+        XCTAssertFalse(z.isTempo(paceSecPerKm: 310))
+        XCTAssertTrue(z.isEasy(paceSecPerKm: 390))
+        XCTAssertFalse(z.isEasy(paceSecPerKm: 391))
+        XCTAssertTrue(z.isInterval(paceSecPerKm: 282))
+        XCTAssertTrue(z.isMarathonPace(paceSecPerKm: 330))
     }
 
-    func testRealWorldExample_MarathonRunner() {
-        // Given: Runner with marathon PR of 3:45:00 (13500 seconds)
-        let paceMarathon = 318.6 // sec/km (9:05/mi)
+    // MARK: Real-world check
 
-        // When: Estimate threshold from marathon pace
-        // Note: We use the inverse of the marathon multiplier to estimate T
-        let thresholdPace = paceMarathon / 1.10 // Approximate midpoint of marathon zone
+    func test_fiveKRunnerAt25Minutes() throws {
+        // 5K in 25:00 = 300 s/km -> T = 318. Tempo 314.8-327.5, easy 365.7-413.4, strides 279.8-295.7.
+        let t = try XCTUnwrap(ThresholdPace.fromEffort(distanceMeters: 5_000, timeSeconds: 1500))
+        let z = PaceZones(thresholdPace: t)
+        XCTAssertEqual(z.tempoFastSecPerKm, 314.82, accuracy: 0.01)
+        XCTAssertEqual(z.tempoSlowSecPerKm, 327.54, accuracy: 0.01)
+        XCTAssertEqual(z.easyFastSecPerKm, 365.7, accuracy: 0.01)
+        XCTAssertEqual(z.repetitionFastSecPerKm, 279.84, accuracy: 0.01)
+    }
 
-        let threshold = ThresholdPace(secPerKm: thresholdPace, confidence: .high)
-        let zones = PaceZones(thresholdPace: threshold)
-
-        // Then: Threshold ≈ 290 sec/km (4:56/km)
-        XCTAssertEqual(threshold.secPerKm, 290.0, accuracy: 1.0)
-
-        // Tempo zone ≈ 287–299 sec/km
-        XCTAssertEqual(zones.tempoMinSecPerKm, 287.1, accuracy: 0.5)
-        XCTAssertEqual(zones.tempoMaxSecPerKm, 298.7, accuracy: 0.5)
+    func test_zoneNamesAndDescriptionsExistForEveryZone() {
+        for zone in PaceZones.ZoneClass.allCases {
+            XCTAssertFalse(zone.displayName.isEmpty)
+            XCTAssertFalse(zones.zoneDescription(for: zone).isEmpty)
+        }
     }
 }
