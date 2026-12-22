@@ -2,252 +2,170 @@
 //  Theme.swift
 //  OnPace
 //
-//  Design system theme: colors, spacing, typography with Dynamic Type support
+//  Design tokens: colour, spacing, radius, shadow, typography, motion.
+//  One accent colour (coral) with light/dark variants from Assets.xcassets.
+//  Every view in the app should build from these tokens, not raw numbers or colours.
 //
 
 import SwiftUI
-import Combine
 
-// MARK: - Color Palette
+// MARK: - Colour
 
-/// App-wide color palette with light and dark mode variants.
-struct ThemeColors {
-    // MARK: Primary Accent
-    
-    /// Primary accent color (warm coral for confident, forward-moving feel)
-    static let primary = Color(red: 0.85, green: 0.45, blue: 0.40)
-    
-    /// Dark mode variant of primary accent
-    static let primaryDark = Color(red: 0.92, green: 0.55, blue: 0.50)
-    
-    // MARK: Status Colors
-    
-    static let success = Color(red: 0.35, green: 0.68, blue: 0.42)
-    static let warning = Color(red: 0.95, green: 0.70, blue: 0.25)
-    static let error = Color(red: 0.85, green: 0.30, blue: 0.35)
-    static let info = Color(red: 0.30, green: 0.55, blue: 0.85)
-    
-    // MARK: Phase Colors
-    
-    static let phaseBase = Color(red: 0.35, green: 0.68, blue: 0.42)      // Green
-    static let phaseBuild = Color(red: 0.30, green: 0.55, blue: 0.85)      // Blue
-    static let phasePeak = Color(red: 0.85, green: 0.45, blue: 0.40)       // Coral
-    static let phaseTaper = Color(red: 0.75, green: 0.60, blue: 0.25)      // Gold
-    static let phaseRecovery = Color(red: 0.65, green: 0.70, blue: 0.72)   // Gray
-    static let phaseRace = Color(red: 0.95, green: 0.30, blue: 0.20)       // Red
-    
-    static func phaseColor(for phase: String) -> Color {
-        switch phase.lowercased() {
-        case "base": return phaseBase
-        case "build": return phaseBuild
-        case "peak": return phasePeak
-        case "taper": return phaseTaper
-        case "recovery": return phaseRecovery
-        case "race": return phaseRace
-        default: return primary
+/// Semantic colour tokens. All values are named colours in Assets.xcassets with light and dark variants.
+enum ThemeColors {
+    // Brand
+    static let accent = Color("AccentColor")
+    /// Foreground for content placed on `accent` (buttons).
+    static let onAccent = Color("OnAccent")
+
+    // Surfaces (back to front: canvas < surface < surfaceRaised)
+    static let canvas = Color("Canvas")
+    static let surface = Color("Surface")
+    static let surfaceRaised = Color("SurfaceRaised")
+    static let surfaceMuted = Color("SurfaceMuted")
+
+    // Text levels
+    static let textPrimary = Color.primary
+    static let textSecondary = Color.secondary
+    static let textTertiary = Color(.tertiaryLabel)
+
+    // Semantic status. Never use these alone: pair with an icon and a label.
+    static let success = Color("StatusSuccess")
+    static let warn = Color("StatusWarn")
+    static let info = Color("StatusInfo")
+    static let danger = Color("StatusDanger")
+
+    static let separator = Color(.separator)
+
+    /// Colour for a plan phase (always shown with an icon + label, see `PhasePill`).
+    static func phase(_ phase: Phase) -> Color {
+        switch phase {
+        case .base: Color("PhaseBase")
+        case .build: Color("PhaseBuild")
+        case .peak: Color("PhasePeak")
+        case .taper: Color("PhaseTaper")
+        case .recovery: Color("PhaseRecovery")
+        case .race: Color("PhaseRace")
         }
     }
-    
-    // MARK: UI Colors
-    
-    static let background = Color(.systemBackground)
-    static let secondaryBackground = Color(.systemGroupedBackground)
-    static let tertiaryBackground = Color(.systemGray6)
-    
-    static let textPrimary = Color(.label)
-    static let textSecondary = Color(.secondaryLabel)
-    static let textTertiary = Color(.tertiaryLabel)
-    
-    static let divider = Color(.separator)
 }
 
-// MARK: - Spacing
+// MARK: - Spacing / Radius
 
-/// Spacing scale based on 4pt grid.
+/// Spacing scale on a 4 pt grid.
 enum Spacing {
+    static let xxs: CGFloat = 2
     static let xs: CGFloat = 4
     static let sm: CGFloat = 8
     static let md: CGFloat = 16
     static let lg: CGFloat = 24
     static let xl: CGFloat = 32
-    static let xxl: CGFloat = 40
-    
-    /// Standard padding for content containers
-    static let container: CGFloat = md
+    static let xxl: CGFloat = 48
+    /// Horizontal margin of every screen.
+    static let screenMargin: CGFloat = 20
+    /// Minimum tappable size (HIG).
+    static let minTap: CGFloat = 44
+}
+
+/// Corner radii. Cards use `.card`; chips and pills use `Capsule`.
+enum Radius {
+    static let small: CGFloat = 10
+    static let card: CGFloat = 20
+    static let large: CGFloat = 28
+}
+
+// MARK: - Shadow
+
+struct ShadowStyle: Equatable {
+    let radius: CGFloat
+    let y: CGFloat
+    let opacity: Double
+
+    /// Resting card: barely there.
+    static let card = ShadowStyle(radius: 12, y: 4, opacity: 0.06)
+    /// Floating elements (toast).
+    static let raised = ShadowStyle(radius: 20, y: 8, opacity: 0.14)
 }
 
 // MARK: - Typography
 
-/// Typography with Dynamic Type support.
+/// Typography helpers. All use text styles so they follow Dynamic Type.
 enum AppFont {
-    // MARK: Headlines
-    
-    struct LargeTitle {
-        static let weight = Font.Weight.bold
-        
-        @available(iOS 17.0, *)
-        static var body: Font {
-            .largeTitle.weight(weight)
-        }
-        
-        @available(iOS 17.0, *)
-        static func dynamic() -> Font {
-            .largeTitle.weight(weight)
-        }
-    }
-    
-    struct Title {
-        static let weight = Font.Weight.semibold
-        
-        @available(iOS 17.0, *)
-        static var body: Font {
-            .title.weight(weight)
-        }
-        
-        @available(iOS 17.0, *)
-        static func dynamic() -> Font {
-            .title.weight(weight)
-        }
-    }
-    
-    struct Headline {
-        static let weight = Font.Weight.semibold
-        
-        @available(iOS 17.0, *)
-        static var body: Font {
-            .headline.weight(weight)
-        }
-        
-        @available(iOS 17.0, *)
-        static func dynamic() -> Font {
-            .headline.weight(weight)
-        }
-    }
-    
-    // MARK: Body
-    
-    struct Body {
-        static let weight = Font.Weight.regular
-        
-        @available(iOS 17.0, *)
-        static var body: Font {
-            .body.weight(weight)
-        }
-        
-        @available(iOS 17.0, *)
-        static func dynamic() -> Font {
-            .body.weight(weight)
-        }
-        
-        static func bold() -> Font {
-            .body.weight(.bold)
-        }
-        
-        static func medium() -> Font {
-            .body.weight(.medium)
-        }
-    }
-    
-    struct Callout {
-        static let weight = Font.Weight.regular
-        
-        @available(iOS 17.0, *)
-        static var body: Font {
-            .callout.weight(weight)
-        }
-        
-        @available(iOS 17.0, *)
-        static func dynamic() -> Font {
-            .callout.weight(weight)
-        }
-    }
-    
-    struct Caption {
-        static let weight = Font.Weight.regular
-        
-        @available(iOS 17.0, *)
-        static var body: Font {
-            .caption.weight(weight)
-        }
-        
-        @available(iOS 17.0, *)
-        static func dynamic() -> Font {
-            .caption.weight(weight)
-        }
-        
-        static func bold() -> Font {
-            .caption.weight(.bold)
-        }
-    }
-    
-    // MARK: Button
-    
-    struct Button {
-        static let weight = Font.Weight.medium
-        
-        @available(iOS 17.0, *)
-        static var body: Font {
-            .body.weight(weight)
-        }
-        
-        @available(iOS 17.0, *)
-        static func dynamic() -> Font {
-            .body.weight(weight)
-        }
-    }
-    
-    // MARK: Monospace (for metrics)
-    
-    struct Monospace {
-        @available(iOS 17.0, *)
-        static var body: Font {
-            .system(.body, design: .monospaced)
-        }
-        
-        @available(iOS 17.0, *)
-        static func dynamic() -> Font {
-            .system(.body, design: .monospaced)
-        }
+    static let screenTitle = Font.largeTitle.weight(.bold)
+    static let title = Font.title2.weight(.semibold)
+    static let headline = Font.headline
+    static let body = Font.body
+    static let callout = Font.callout
+    static let caption = Font.caption
+    static let label = Font.subheadline.weight(.medium)
+
+    /// Rounded, monospaced-digit numerals for metrics. Pair with `.lineLimit(1)` + `.minimumScaleFactor` only where a single line is mandatory.
+    static func numeral(_ style: Font.TextStyle = .title, weight: Font.Weight = .semibold) -> Font {
+        .system(style, design: .rounded).weight(weight).monospacedDigit()
     }
 }
-
-// MARK: - View Extensions
 
 extension View {
-    /// Apply standard container padding.
-    func containerPadding() -> some View {
-        padding(.horizontal, Spacing.md)
-            .padding(.vertical, Spacing.lg)
-    }
-    
-    /// Apply card-style background and padding.
-    func cardStyle() -> some View {
-        background(Color(.systemBackground))
-            .cornerRadius(12)
-            .padding(.horizontal, Spacing.sm)
+    /// Large rounded numeral that scales with Dynamic Type (hero metrics).
+    func heroNumeral() -> some View { modifier(HeroNumeralModifier()) }
+
+    /// Rounded numeral at a text style.
+    func numeral(_ style: Font.TextStyle = .title, weight: Font.Weight = .semibold) -> some View {
+        font(AppFont.numeral(style, weight: weight))
     }
 }
 
-// MARK: - Dark Mode Support
+private struct HeroNumeralModifier: ViewModifier {
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 52
+    func body(content: Content) -> some View {
+        content.font(.system(size: size, weight: .bold, design: .rounded).monospacedDigit())
+    }
+}
 
-/// Helper to detect dark mode for custom styling.
+// MARK: - Motion
+
+/// Restrained motion. Use `.motion(_:value:)` so Reduce Motion is honoured everywhere.
+enum Motion {
+    static let standard = Animation.spring(response: 0.42, dampingFraction: 0.86)
+    static let quick = Animation.spring(response: 0.28, dampingFraction: 0.9)
+    static let gentle = Animation.easeInOut(duration: 0.25)
+    /// How long a toast stays on screen (SCREENS I).
+    static let toastDuration: Duration = .seconds(2)
+}
+
+private struct MotionModifier<V: Equatable>: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let animation: Animation
+    let value: V
+    func body(content: Content) -> some View {
+        content.animation(reduceMotion ? nil : animation, value: value)
+    }
+}
+
+extension View {
+    /// `animation(_:value:)` that is disabled under Reduce Motion.
+    func motion<V: Equatable>(_ animation: Animation = Motion.standard, value: V) -> some View {
+        modifier(MotionModifier(animation: animation, value: value))
+    }
+}
+
+/// Runs a state change with animation unless Reduce Motion is on.
 @MainActor
-final class AppearanceObserver: ObservableObject {
-    @Published var isDarkMode: Bool = false
-    
-    init() {
-        observeAppearance()
-    }
-    
-    private func observeAppearance() {
-        // Appearance is handled by SwiftUI's colorScheme environment
-        // No manual observation needed
-    }
+func withMotion<T>(_ animation: Animation = Motion.standard, reduceMotion: Bool, _ body: () throws -> T) rethrows -> T {
+    reduceMotion ? try body() : try withAnimation(animation, body)
 }
 
+// MARK: - Surfaces
+
 extension View {
-    /// Accessor for current color scheme in views.
-    func onColorSchemeChange(perform action: @escaping (ColorScheme) -> Void) -> some View {
-        self
+    /// Card surface: raised background, `Radius.card`, resting shadow. Content padding is the caller's job (`Spacing.md`).
+    func card(_ shadow: ShadowStyle = .card) -> some View {
+        background(ThemeColors.surface, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .shadow(color: .black.opacity(shadow.opacity), radius: shadow.radius, y: shadow.y)
+    }
+
+    /// Standard screen background.
+    func screenBackground() -> some View {
+        background(ThemeColors.canvas.ignoresSafeArea())
     }
 }
