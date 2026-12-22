@@ -132,7 +132,7 @@ struct PlanBuilderScreen: View {
     @Query private var profiles: [UserProfile]
 
     var body: some View {
-        SetupFlowHost(mode: .builder, now: deps.clock.now, units: profiles.first?.units ?? .imperial,
+        SetupFlowHost(mode: LaunchScenarios.builderMode, now: deps.clock.now, units: profiles.first?.units ?? .imperial,
                       timeZoneIdentifier: plans.current?.timeZoneIdentifier,
                       profile: profiles.first,
                       onFinish: { router.dismissSheet(); router.showToast(.success(Strings.Setup.planCreated)) },

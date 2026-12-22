@@ -148,6 +148,11 @@ final class PlanSetupModel {
         return [primary] + others
     }
 
+    /// Race shows its distance ("Half Marathon"), other goals their name.
+    func goalLabel(_ goal: GoalKind) -> String {
+        goal == .race ? (raceDistance?.displayName ?? Strings.Setup.goalName(.race)) : Strings.Setup.goalName(goal)
+    }
+
     var secondaryGoals: [GoalKind] { Array(orderedGoals.dropFirst()) }
 
     /// Race date is required for races; a target time, when typed, must parse.

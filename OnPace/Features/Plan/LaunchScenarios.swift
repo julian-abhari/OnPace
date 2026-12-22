@@ -48,8 +48,20 @@ enum LaunchScenarios {
         #if DEBUG
         guard let step = LaunchOptions.current.builderStep else { return }
         if step != "goals" { model.selectRace(.halfMarathon); model.setDays(4); model.weeklyMeters = 24_000 }
-        if step == "fitness" || step == "preview" { model.next() }
-        if step == "preview" { model.next() }
+        if step != "goals" { model.next() }
+        if step == "permissions" || step == "preview" { model.next() }
+        if step == "preview" && model.step == .permissions { model.next() }
+        #endif
+    }
+}
+
+extension LaunchScenarios {
+    /// Builder sheet shows the permissions step only when asked for it at launch (DEBUG), so screenshots can reach it.
+    static var builderMode: PlanSetupModel.Mode {
+        #if DEBUG
+        LaunchOptions.current.builderStep == "permissions" ? .onboarding : .builder
+        #else
+        .builder
         #endif
     }
 }

@@ -81,7 +81,7 @@ struct PlanPreviewStepView: View {
     private var goalChips: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             ForEach(Array(model.orderedGoals.enumerated()), id: \.offset) { index, goal in
-                Label(index == 0 ? Strings.Setup.primaryGoalLine(Strings.Setup.goalName(goal)) : Strings.Setup.alsoGoalLine(Strings.Setup.goalName(goal)),
+                Label(index == 0 ? Strings.Setup.primaryGoalLine(model.goalLabel(goal)) : Strings.Setup.alsoGoalLine(model.goalLabel(goal)),
                       systemImage: GoalsStepView.symbol(goal))
                     .font(AppFont.callout).foregroundStyle(index == 0 ? ThemeColors.textPrimary : ThemeColors.textSecondary)
             }
