@@ -142,6 +142,22 @@ struct PlanParameters {
     /// Whether runner is returning after a significant gap (>14 days).
     var returningAfterGapDays: Bool
 
+    /// Days since the last run (spec §10 gap table). 0 = unknown/none. With `returningAfterGapDays` true and no count,
+    /// a gap of more than 14 days is assumed.
+    var gapDays: Int
+
+    /// What the plan is for. `.race` needs `raceDistance`.
+    var goalKind: GoalKind
+
+    /// Secondary goals applied on top of the primary template (spec §7 modifiers).
+    var secondaryGoalKinds: Set<GoalKind>
+
+    /// Length of a goal plan without a race, in weeks. nil = the template's default.
+    var goalPlanWeeks: Int?
+
+    /// Go-farther target: the longest run the user wants to reach (meters).
+    var targetLongRunMeters: Double?
+
     // MARK: Computed Properties
 
     /// Total plan duration in weeks (including taper and race week).
@@ -167,7 +183,12 @@ struct PlanParameters {
         timeZoneIdentifier: String = TimeZone.current.identifier,
         startDate: CalendarDay? = nil,
         weightGoalActive: Bool = false,
-        returningAfterGapDays: Bool = false
+        returningAfterGapDays: Bool = false,
+        gapDays: Int = 0,
+        goalKind: GoalKind = .race,
+        secondaryGoalKinds: Set<GoalKind> = [],
+        goalPlanWeeks: Int? = nil,
+        targetLongRunMeters: Double? = nil
     ) {
         self.primaryGoal = primaryGoal
         self.secondaryGoal = secondaryGoal
@@ -186,6 +207,11 @@ struct PlanParameters {
         self.startDate = startDate ?? CalendarDay(date: Date(), timeZoneIdentifier: timeZoneIdentifier)
         self.weightGoalActive = weightGoalActive
         self.returningAfterGapDays = returningAfterGapDays
+        self.gapDays = max(gapDays, 0)
+        self.goalKind = goalKind
+        self.secondaryGoalKinds = secondaryGoalKinds
+        self.goalPlanWeeks = goalPlanWeeks
+        self.targetLongRunMeters = targetLongRunMeters
     }
 }
 

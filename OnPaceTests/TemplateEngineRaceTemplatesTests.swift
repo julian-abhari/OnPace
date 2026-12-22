@@ -278,3 +278,186 @@ final class TemplateEngineRaceTemplatesTests: XCTestCase {
         XCTAssertGreaterThan(generated, total / 2)
     }
 }
+
+// MARK: - Return ramps (spec §10) and secondary-goal modifiers (spec §7)
+
+final class TemplateEngineRampAndModifierTests: XCTestCase {
+
+    private let zone = "America/Los_Angeles"
+
+    private func params(
+        _ distance: RaceDistanceType = .halfMarathon,
+        baselineKm: Double = 25,
+        days: Int = 4,
+        gapDays: Int = 0,
+        flagged: Bool = false,
+        secondary: Set<GoalKind> = [],
+        weightGoal: Bool = false,
+        raceWeeks: Int? = nil
+    ) -> PlanParameters {
+        let start = CalendarDay(year: 2026, month: 1, day: 5, timeZoneIdentifier: zone)
+        return PlanParameters(
+            raceDistance: distance,
+            raceDate: raceWeeks.map { start.dayOffset($0 * 7 - 1).date },
+            baselineWeeklyMeters: baselineKm * 1000,
+            daysPerWeek: days,
+            experience: .regular,
+            easyPaceSecPerKm: 391,
+            timeZoneIdentifier: zone,
+            startDate: start,
+            weightGoalActive: weightGoal,
+            returningAfterGapDays: flagged,
+            gapDays: gapDays,
+            secondaryGoalKinds: secondary
+        )
+    }
+
+    private func generate(_ p: PlanParameters) throws -> GeneratedPlan {
+        try TemplateEngine().generate(parameters: p)
+    }
+
+    private func quality(_ week: WeekSnapshot) -> RunType? {
+        week.runDays.first { $0.type != .easy && $0.type != .long && $0.type != .race }?.type
+    }
+
+    // MARK: Ramps
+
+    func test_gapOver14Days_rampsFrom50To80PercentInFrontOfTheTemplate_stridesOnly() throws {
+        // Spec §10: week 1 at 50%, then the returning-runner ramp. 70% and 80% of the 25 km baseline; the 90% week of the
+        // spec is left out (G2 does not accept it as a step-back, see constants), then the template starts at baseline.
+        let generated = try generate(params(gapDays: 20))
+        let weeks = generated.plan.weeks
+        XCTAssertEqual(weeks.count, 17, "14 template weeks + 3 ramp weeks")
+        XCTAssertEqual(generated.modifiers, [.returnRamp(weeks: 3)])
+        XCTAssertEqual(weeks.prefix(4).map(\.phase), [.recovery, .recovery, .recovery, .base])
+        for (index, expectedKm) in [12.5, 17.5, 20.0].enumerated() {
+            XCTAssertEqual(weeks[index].totalDistanceKm, expectedKm, accuracy: 0.15, "ramp week \(index + 1)")
+            XCTAssertTrue(weeks[index].hardSessions.isEmpty, "no intensity while ramping")
+            XCTAssertTrue(weeks[index].runDays.allSatisfy { [.easy, .long, .strides].contains($0.type) })
+        }
+        XCTAssertEqual(weeks[3].totalDistanceKm, 25, accuracy: 0.15, "template starts at the full baseline")
+        XCTAssertEqual(PlanValidator().validate(plan: generated.plan), .valid)
+        XCTAssertTrue(generated.templateID.hasSuffix("+ramp"))
+    }
+
+    func test_gap8to14Days_isSixtyThenEightyPercent() throws {
+        let generated = try generate(params(gapDays: 10))
+        let weeks = generated.plan.weeks
+        XCTAssertEqual(weeks.count, 16)
+        XCTAssertEqual(weeks[0].totalDistanceKm, 15, accuracy: 0.15)
+        XCTAssertEqual(weeks[1].totalDistanceKm, 20, accuracy: 0.15)
+        XCTAssertEqual(weeks[2].phase, .base)
+        XCTAssertTrue(weeks[0].hardSessions.isEmpty && weeks[1].hardSessions.isEmpty, "no intensity while ramping")
+        XCTAssertEqual(PlanValidator().validate(plan: generated.plan), .valid)
+    }
+
+    func test_gap4to7Days_isOneWeekAtEightyPercent() throws {
+        let generated = try generate(params(gapDays: 5))
+        let weeks = generated.plan.weeks
+        XCTAssertEqual(weeks.count, 15)
+        XCTAssertEqual(weeks[0].totalDistanceKm, 20, accuracy: 0.15)
+        XCTAssertEqual(weeks[0].phase, .recovery)
+        XCTAssertEqual(PlanValidator().validate(plan: generated.plan), .valid)
+        XCTAssertEqual(generated.modifiers, [.returnRamp(weeks: 1)])
+    }
+
+    func test_gapOfThreeDaysOrLess_changesNothing() throws {
+        let withGap = try generate(params(gapDays: 3)).plan.weeks.map(\.totalDistanceKm)
+        let without = try generate(params(gapDays: 0)).plan.weeks.map(\.totalDistanceKm)
+        XCTAssertEqual(withGap, without)
+        XCTAssertEqual(try generate(params(gapDays: 3)).modifiers, [])
+    }
+
+    func test_returningFlagWithoutADayCount_assumesALongGap() throws {
+        let generated = try generate(params(flagged: true))
+        XCTAssertEqual(generated.modifiers, [.returnRamp(weeks: 3)])
+        XCTAssertEqual(generated.plan.weeks.count, 17)
+    }
+
+    func test_rampWithARaceDate_replacesTheFirstWeeksAndKeepsTheRaceDate() throws {
+        let generated = try generate(params(gapDays: 20, raceWeeks: 14))
+        let weeks = generated.plan.weeks
+        XCTAssertEqual(weeks.count, 14)
+        XCTAssertEqual(weeks.prefix(4).map(\.phase), [.recovery, .recovery, .recovery, .recovery])
+        XCTAssertEqual(weeks.last?.workouts.last?.type, .race)
+        XCTAssertEqual(PlanValidator().validate(plan: generated.plan), .valid)
+    }
+
+    // MARK: Modifiers
+
+    func test_weightLossModifier_keepsVolumesAndPausesDeficitFocusFromTheSecondPeakWeek() throws {
+        let plain = try generate(params())
+        let weighted = try generate(params(secondary: [.loseWeight]))
+        XCTAssertEqual(weighted.plan.weeks.map(\.totalDistanceKm), plain.plan.weeks.map(\.totalDistanceKm), "same volumes, no extra intensity")
+        // Section 11: "pausing deficit focus in weeks 10-14" = indexes 9...13.
+        XCTAssertEqual(weighted.modifiers, [.weightLoss(pausedWeightFocusWeekIndexes: [9, 10, 11, 12, 13])])
+        XCTAssertTrue(weighted.templateID.hasSuffix("+wl"))
+        for week in weighted.plan.weeks { XCTAssertLessThanOrEqual(week.hardSessions.filter { $0.type != .race }.count, 1) }
+    }
+
+    func test_weightGoalActiveFlagBehavesLikeTheSecondaryGoal() throws {
+        XCTAssertEqual(try generate(params(weightGoal: true)).modifiers, try generate(params(secondary: [.loseWeight])).modifiers)
+    }
+
+    func test_paceGoalModifier_addsGoalPaceRelevantSessionInSecondBuildAndPeakWeek() throws {
+        let half = try generate(params(.halfMarathon, secondary: [.getFaster]))
+        XCTAssertEqual(half.modifiers, [.paceGoal])
+        XCTAssertEqual(quality(half.plan.weeks[5]), .tempo, "second build week")
+        XCTAssertEqual(quality(half.plan.weeks[9]), .tempo, "second peak week")
+        XCTAssertEqual(PlanValidator().validate(plan: half.plan), .valid)
+
+        let tenK = try generate(params(.tenK, secondary: [.getFaster]))
+        XCTAssertEqual(quality(tenK.plan.weeks[5]), .intervals, "10K: intervals at goal effort")
+        XCTAssertEqual(PlanValidator().validate(plan: tenK.plan), .valid)
+
+        let plain = try generate(params(.halfMarathon))
+        XCTAssertEqual(quality(plain.plan.weeks[5]), .hills, "without the modifier the menu has hills there")
+    }
+
+    func test_consistencyModifier_recordsTheRunFloor() throws {
+        XCTAssertEqual(try generate(params(days: 4, secondary: [.consistency])).modifiers, [.consistencyFloor(minimumRunsPerWeek: 3)])
+        XCTAssertEqual(try generate(params(days: 2, secondary: [.consistency])).modifiers, [.consistencyFloor(minimumRunsPerWeek: 2)])
+    }
+
+    func test_templateIDSuffixesAreSortedAndStable() throws {
+        let generated = try generate(params(gapDays: 20, secondary: [.loseWeight, .getFaster, .consistency]))
+        XCTAssertEqual(generated.templateID, "half.4day.regular.v1+floor+pace+ramp+wl")
+    }
+
+    // MARK: Grid
+
+    func test_grid_rampsAndModifiersAcrossDistances_zeroViolations() {
+        let secondarySets: [Set<GoalKind>] = [[], [.getFaster], [.loseWeight, .consistency]]
+        var total = 0
+        var generated = 0
+        var byRule: [String: Int] = [:]
+        var refusals: [String: Int] = [:]
+        for distance in RaceDistanceType.allCases {
+            for gap in [0, 5, 10, 20] {
+                for secondary in secondarySets {
+                    for raceWeeks in [nil, 12, 18, 24] as [Int?] {
+                        for days in [3, 5] {
+                            for baseline in [20.0, 50.0] {
+                                total += 1
+                                do {
+                                    let result = try generate(params(distance, baselineKm: baseline, days: days, gapDays: gap, secondary: secondary, raceWeeks: raceWeeks))
+                                    generated += 1
+                                    if case .invalid(let violations) = PlanValidator().validate(plan: result.plan) {
+                                        for v in violations { byRule["\(v.description.prefix { $0 != ":" })", default: 0] += 1 }
+                                    }
+                                } catch let error as PlanGenerationError {
+                                    refusals["\(error)", default: 0] += 1
+                                } catch {
+                                    refusals["other \(error)", default: 0] += 1
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        print("GRID3: \(total) combinations, \(generated) generated, refusals \(refusals), violations \(byRule)")
+        XCTAssertEqual(byRule, [:])
+        XCTAssertEqual(refusals, [:], "every combination here is valid input")
+    }
+}

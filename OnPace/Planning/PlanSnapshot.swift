@@ -181,7 +181,7 @@ struct WorkoutSnapshot: Equatable {
             return racePaceSegmentMinutes
         }
         if type == .race {
-            return targetDistanceMeters / 1000 * 5.0 // rough, race week should not add stressors
+            return targetDistanceMeters / 1000 * TrainingConstants.Validation.raceMinutesPerKmEstimate // rough, race week should not add stressors
         }
         // Other hard types (if any): estimate from spec duration.
         if let spec {
@@ -224,7 +224,7 @@ struct WorkoutSnapshot: Equatable {
         // Plain easy/long/recovery/rest runs without a spec don't have a hard-minute cap concern.
         switch type {
         case .tempo, .intervals, .hills, .strides, .race:
-            return targetDistanceMeters / 1000 * 6.5
+            return targetDistanceMeters / 1000 * TrainingConstants.Validation.structuredSessionMinutesPerKmEstimate
         case .easy, .long, .recovery, .rest:
             return 0
         }

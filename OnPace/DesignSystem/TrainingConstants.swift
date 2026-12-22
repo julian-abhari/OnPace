@@ -138,8 +138,6 @@ enum TrainingConstants {
         static let minRestDaysPerWeek: Int = 2
         static let maxConsecutiveRunDays: Int = 3
         
-        /// G6: Taper - no volume increases
-        static let taperWeeksBeforeRace: Int = 2
         
         /// G7: Weight-loss rate
         static let defaultMaxWeeklyLossPercent: Double = 0.005   // 0.5%
@@ -177,10 +175,6 @@ enum TrainingConstants {
         static let peakLongRunHalf: Double = 19_000
         static let peakLongRunMarathon: Double = 32_000
         
-        /// Taper duration
-        static let taperWeeks5K10K: Int = 2
-        static let taperWeeksHalf: Int = 2
-        static let taperWeeksMarathon: Int = 3
         
         /// Peak weekly volume caps by run days/week (meters), half marathon (spec §6).
         /// The 2-day cap is NOT in the spec (it lists 3-6 days); it is an extension. See Design/STATUS.md "Needs verification".
@@ -343,6 +337,17 @@ enum TrainingConstants {
         static let peak: [QualitySlot] = [.tempo(blocks: 1, minutes: 22), .intervals(reps: 5, minutes: 3), .intervals(reps: 4, minutes: 3)]
         /// Taper: one short quality (2 × 8 tempo, then 4 × 3), spec §6
         static let taper: [QualitySlot] = [.tempo(blocks: 2, minutes: 8), .intervals(reps: 4, minutes: 3)]
+        /// Secondary pace goal (spec §7): one goal-pace-relevant session in build and peak (second week of each block).
+        /// Half / marathon: tempo 2 × 8 (threshold work). 5K / 10K: intervals 5 × 3. Never more hard minutes than the
+        /// block's first week, so G9 still holds.
+        static let paceGoalHalfMarathon: QualitySlot = .tempo(blocks: 2, minutes: 8)
+        static let paceGoal5K10K: QualitySlot = .intervals(reps: 5, minutes: 3)
+        /// Position of that session inside the build and peak blocks.
+        static let paceGoalBlockPosition: Int = 1
+        
+        /// Consistency secondary goal: weekly minimum number of runs (shorter runs may substitute).
+        static let consistencyMinimumRunsPerWeek: Int = 3
+        
         /// Recovery weeks and race week: strides only
         static let recovery: [QualitySlot] = [.strides(reps: 4)]
         static let race: [QualitySlot] = [.strides(reps: 4)]
@@ -351,33 +356,10 @@ enum TrainingConstants {
     // MARK: Week Anatomy (volume shares)
     
     enum WeekAnatomy {
-        /// 2 days/week: Quality-lite 40%, Long 60%
-        static let share2DaysQualityLite: Double = 0.40
-        static let share2DaysLong: Double = 0.60
         
-        /// 3 days/week: Easy 28%, Quality 27%, Long 45%
-        static let share3DaysEasy: Double = 0.28
-        static let share3DaysQuality: Double = 0.27
-        static let share3DaysLong: Double = 0.45
         
-        /// 4 days/week: Easy 22%, Quality 22-25%, Easy/recovery 17-20%, Long 36-40%
-        static let share4DaysEasy: Double = 0.22
-        static let share4DaysQualityMin: Double = 0.22
-        static let share4DaysQualityMax: Double = 0.25
-        static let share4DaysRecoveryMin: Double = 0.17
-        static let share4DaysRecoveryMax: Double = 0.20
-        static let share4DaysLongMin: Double = 0.36
-        static let share4DaysLongMax: Double = 0.40
         
-        /// 5 days/week: Easy 18%, Quality 20%, Easy 16%, Easy/recovery 12%, Long 34%
-        static let share5DaysEasy: Double = 0.18
-        static let share5DaysQuality: Double = 0.20
-        static let share5DaysEasySecond: Double = 0.16
-        static let share5DaysRecovery: Double = 0.12
-        static let share5DaysLong: Double = 0.34
         
-        /// Distance-based quality session minimum (meters)
-        static let minQualitySessionDistance: Double = 3_000
         
         /// Minimum rest between hard days
         static let minDaysBetweenHardSessions: Int = 1
@@ -395,18 +377,21 @@ enum TrainingConstants {
         /// Gap ≤ 3 days: continue normally
         static let maxGapContinueDays: Int = 3
         
-        /// Gap 4-7 days: next week at ~80% volume
-        static let gap4to7DaysVolumeFactor: Double = 0.80
+        /// Gap 4-7 days: next week at ~80% volume (spec §10)
+        static let gap4to7DaysFactors: [Double] = [0.80]
+        static let maxGap4to7Days: Int = 7
         
-        /// Gap 8-14 days: week 1 at ~60%, week 2 at ~80%
-        static let gap8to14DaysWeek1Factor: Double = 0.60
-        static let gap8to14DaysWeek2Factor: Double = 0.80
+        /// Gap 8-14 days: week 1 at ~60%, week 2 at ~80% (spec §10); no intensity in week 1
+        static let gap8to14DaysFactors: [Double] = [0.60, 0.80]
+        static let maxGap8to14Days: Int = 14
         
-        /// Gap > 14 days: week 1 at ~50%, then rebuild
-        static let gapOver14DaysWeek1Factor: Double = 0.50
+        /// Gap > 14 days: week 1 at ~50%, then 70% → 80% (spec §7, §10 say 70 → 80 → 90). The 90% week is left out:
+        /// G2 does not accept it as a step-back (it is above 80%) and would then forbid the three build weeks
+        /// that follow it. Strides only while ramping. See STATUS "Needs verification".
+        static let gapOver14DaysFactors: [Double] = [0.50, 0.70, 0.80]
         
-        /// No intensity until week 3 for gaps > 14 days
-        static let gapOver14DaysIntensityWaitWeeks: Int = 3
+        /// `returningAfterGapDays == true` without a day count is treated as a gap of this many days.
+        static let assumedGapDaysWhenFlagged: Int = 15
     }
     
     // MARK: Miss Handling
@@ -446,6 +431,13 @@ enum TrainingConstants {
     
     // MARK: Fuel Flag (under-fueling detection)
     
+    enum Validation {
+        /// Minutes per km assumed for a race effort without a spec (hard-minute estimate only).
+        static let raceMinutesPerKmEstimate: Double = 5.0
+        /// Minutes per km assumed for a structured session without a spec (hard-minute estimate only).
+        static let structuredSessionMinutesPerKmEstimate: Double = 6.5
+    }
+
     enum FuelFlag {
         /// Minimum logged days in last 7 to consider data reliable
         static let minLoggedDays: Int = 5
@@ -469,140 +461,49 @@ enum TrainingConstants {
         /// Default days per week
         static let defaultDaysPerWeek: Int = 4
         
-        /// Strides rep count
-        static let stridesRepCount: Int = 6
         
-        /// Strides duration (seconds)
-        static let stridesDurationSeconds: Int = 20
         
-        /// Strides recovery (seconds)
-        static let stridesRecoverySeconds: Int = 60
         
-        /// Hill rep duration (seconds)
-        static let hillRepDurationMin: Int = 60
-        static let hillRepDurationMax: Int = 90
         
-        /// Hill rep count
-        static let hillRepCountMin: Int = 6
-        static let hillRepCountMax: Int = 8
         
-        /// Tempo block duration (minutes)
-        static let tempoBlockDurationMin: Int = 8
-        static let tempoBlockDurationMax: Int = 10
         
-        /// Interval work duration (minutes)
-        static let intervalWorkDurationMin: Int = 3
         
-        /// Interval recovery (minutes)
-        static let intervalRecoveryMinutes: Int = 2
         
-        /// Strides added after one easy run per week
-        static let stridesPerWeek: Int = 1
         
-        /// Recovery run maximum distance (meters) - from MAJOR 5
-        static let recoveryRunCapMeters: Double = 5_000
         
-        /// Recovery run default duration (minutes) - from MAJOR 5
-        static let recoveryRunDefaultDurationMinutes: Int = 25
         
-        /// Base phase fartlek rep count - from MAJOR 5
-        static let basePhaseFartlekRepCount: Int = 6
         
-        /// Base phase fartlek rep duration (minutes) - from MAJOR 5
-        static let basePhaseFartlekRepDurationMinutes: Int = 1
         
-        /// Base phase fartlek recovery (minutes) - from MAJOR 5
-        static let basePhaseFartlekRecoveryMinutes: Int = 1
         
-        /// Base phase fartlek warmup (minutes) - from MAJOR 5
-        static let basePhaseFartlekWarmupMinutes: Int = 5
         
-        /// Base phase fartlek cooldown (minutes) - from MAJOR 5
-        static let basePhaseFartlekCooldownMinutes: Int = 5
         
-        /// Build phase tempo block count - from MAJOR 5
-        static let buildPhaseTempoBlockCount: Int = 2
         
-        /// Build phase tempo minutes per block - from MAJOR 5
-        static let buildPhaseTempoMinutesPerBlock: Int = 9
         
-        /// Build phase tempo recovery (minutes) - from MAJOR 5
-        static let buildPhaseTempoRecoveryMinutes: Int = 2
         
-        /// Build phase tempo warmup (minutes) - from MAJOR 5
-        static let buildPhaseTempoWarmupMinutes: Int = 10
         
-        /// Build phase tempo cooldown (minutes) - from MAJOR 5
-        static let buildPhaseTempoCooldownMinutes: Int = 10
         
-        /// Peak phase intervals rep count - from MAJOR 5
-        static let peakPhaseIntervalRepCount: Int = 5
         
-        /// Peak phase interval work (minutes) - from MAJOR 5
-        static let peakPhaseIntervalWorkMinutes: Int = 3
         
-        /// Peak phase interval recovery (minutes) - from MAJOR 5
-        static let peakPhaseIntervalRecoveryMinutes: Int = 2
         
-        /// Taper phase tempo block count - from MAJOR 5
-        static let taperPhaseTempoBlockCount: Int = 2
         
-        /// Taper phase tempo minutes per block - from MAJOR 5
-        static let taperPhaseTempoMinutesPerBlock: Int = 8
         
-        /// Taper phase tempo recovery (minutes) - from MAJOR 5
-        static let taperPhaseTempoRecoveryMinutes: Int = 2
         
-        /// Taper phase tempo warmup (minutes) - from MAJOR 5
-        static let taperPhaseTempoWarmupMinutes: Int = 8
         
-        /// Taper phase tempo cooldown (minutes) - from MAJOR 5
-        static let taperPhaseTempoCooldownMinutes: Int = 8
         
-        /// Hill rep duration (seconds) - from MAJOR 5
-        static let hillRepDurationSeconds: Int = 75
         
-        /// Hill rep count - from MAJOR 5
-        static let hillRepCount: Int = 7
         
-        /// Hill rep recovery (minutes) - from MAJOR 5
-        static let hillRepRecoveryMinutes: Int = 2
         
-        /// Hill rep warmup (minutes) - from MAJOR 5
-        static let hillRepWarmupMinutes: Int = 10
         
-        /// Hill rep cooldown (minutes) - from MAJOR 5
-        static let hillRepCooldownMinutes: Int = 10
         
-        /// Continuous tempo minutes - from MAJOR 5
-        static let continuousTempoMinutes: Int = 22
         
-        /// Continuous tempo warmup (minutes) - from MAJOR 5
-        static let continuousTempoWarmupMinutes: Int = 10
         
-        /// Continuous tempo cooldown (minutes) - from MAJOR 5
-        static let continuousTempoCooldownMinutes: Int = 10
         
-        /// Taper intervals rep count - from MAJOR 5
-        static let taperPhaseIntervalRepCount: Int = 4
         
-        /// Taper intervals work (minutes) - from MAJOR 5
-        static let taperPhaseIntervalWorkMinutes: Int = 3
         
-        /// Taper intervals recovery (minutes) - from MAJOR 5
-        static let taperPhaseIntervalRecoveryMinutes: Int = 2
         
-        /// Recovery strides rep count - from MAJOR 5
-        static let recoveryStridesRepCount: Int = 4
         
-        /// Recovery strides easy run minutes - from MAJOR 5
-        static let recoveryStridesEasyRunMinutes: Int = 8
         
-        /// Race week strides rep count - from MAJOR 5
-        static let raceWeekStridesRepCount: Int = 4
         
-        /// Race week strides easy run minutes - from MAJOR 5
-        static let raceWeekStridesEasyRunMinutes: Int = 8
     }
     
     // MARK: Experience Levels

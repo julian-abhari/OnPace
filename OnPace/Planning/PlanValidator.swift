@@ -149,8 +149,8 @@ struct PlanValidationContext: Equatable {
         let loggedDays = loggedIntakeDaysLast7 ?? 0
         let avgDeficit = averageDailyDeficitKcal ?? 0
         let belowBasalDays = daysIntakeBelowBasalLast7 ?? 0
-        let highDeficit = loggedDays >= 5 && avgDeficit > 500
-        let belowBasal = belowBasalDays >= 3
+        let highDeficit = loggedDays >= TrainingConstants.FuelFlag.minLoggedDays && avgDeficit > TrainingConstants.FuelFlag.dailyDeficitThreshold
+        let belowBasal = Double(belowBasalDays) >= TrainingConstants.FuelFlag.minLowIntakeDays
         return highDeficit || belowBasal
     }
 }

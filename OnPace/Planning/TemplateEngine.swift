@@ -43,7 +43,21 @@ enum PlanWarning: Equatable {
     case longRunMovedToRaceWeekday(Weekday)
 }
 
+/// Secondary-goal and return-ramp adjustments that were applied (spec §7 modifiers, §10 ramps).
+enum PlanModifier: Equatable {
+    /// Weight-friendly plan: same volumes, at most one quality session; the coach pauses the weight-loss pace goal
+    /// in these week indexes (second peak week onward, taper, race).
+    case weightLoss(pausedWeightFocusWeekIndexes: [Int])
+    /// One goal-pace-relevant session in build and peak.
+    case paceGoal
+    /// Minimum number of runs per week; shorter runs may substitute.
+    case consistencyFloor(minimumRunsPerWeek: Int)
+    /// First `weeks` weeks are a return ramp (strides only, reduced volume).
+    case returnRamp(weeks: Int)
+}
+
 struct GeneratedPlan: Equatable {
+    let modifiers: [PlanModifier]
     let plan: PlanSnapshot
     /// e.g. `half.4day.returning.v1`; stored on the plan so template changes can be tracked (spec §12).
     let templateID: String
@@ -141,7 +155,7 @@ struct TemplateEngine {
         var longRunWeekday = parameters.longRunWeekday ?? .sunday
         var phases = template.pattern
         var prefixCount = 0
-        var firstWeekStart: CalendarDay?
+        var raceAlignedStart: CalendarDay?
 
         if let raceDate = parameters.raceDate {
             let raceDay = CalendarDay(date: raceDate, timeZoneIdentifier: parameters.timeZoneIdentifier)
@@ -164,7 +178,7 @@ struct TemplateEngine {
             } else if prefixCount > 0 {
                 warnings.append(.extendedWithBaseBlock(extraWeeks: prefixCount))
             }
-            firstWeekStart = raceDay.dayOffset(-(weeks * daysInWeek - 1))
+            raceAlignedStart = raceDay.dayOffset(-(weeks * daysInWeek - 1))
         }
 
         let weekStartWeekday = longRunWeekday.rawValue % TrainingConstants.WeekAnatomy.daysInWeek + 1
@@ -185,15 +199,65 @@ struct TemplateEngine {
         }
 
         // Without a race date the first week is the first aligned day on/after startDate.
-        guard let weekOneStart = firstWeekStart ?? (0..<TrainingConstants.WeekAnatomy.daysInWeek)
+        guard let weekOneStart = raceAlignedStart ?? (0..<TrainingConstants.WeekAnatomy.daysInWeek)
             .map({ anchored.dayOffset($0) })
             .first(where: { $0.weekday == weekStartWeekday })
         else { throw PlanGenerationError.invalidTimeZone(parameters.timeZoneIdentifier) }
 
-        let targets = weekTargets(
+        // Return ramp (spec §10): step-back weeks at these fractions of the baseline, in front of the plan
+        // (no race date) or in place of its first weeks (a race date keeps the plan's length).
+        var rampFactors = Self.returnRampFactors(for: parameters)
+        if parameters.raceDate != nil {
+            let available = max(phases.count - TrainingConstants.Template.absoluteMinimumWeeks, 0)
+            rampFactors = Array(rampFactors.prefix(available))
+        }
+        var targets = weekTargets(
             phases: phases, prefixCount: prefixCount, startMeters: start, peakMeters: peak,
             daysPerWeek: daysPerWeek, template: template
         )
+        var modifiers: [PlanModifier] = []
+
+        // Secondary goals (spec §7 modifiers).
+        let secondary = parameters.secondaryGoalKinds
+        if secondary.contains(.loseWeight) || parameters.weightGoalActive {
+            var seenPeak = false
+            var paused: [Int] = []
+            for (index, target) in targets.enumerated() {
+                switch target.phase {
+                case .peak:
+                    if seenPeak { paused.append(index) }
+                    seenPeak = true
+                case .taper, .race: paused.append(index)
+                default: break
+                }
+            }
+            modifiers.append(.weightLoss(pausedWeightFocusWeekIndexes: paused))
+        }
+        if secondary.contains(.getFaster) {
+            let slot = template.distance == .fiveK || template.distance == .tenK
+                ? TrainingConstants.QualityMenu.paceGoal5K10K : TrainingConstants.QualityMenu.paceGoalHalfMarathon
+            var positions: [Phase: Int] = [:]
+            for index in targets.indices where targets[index].phase == .build || targets[index].phase == .peak {
+                let position = positions[targets[index].phase, default: 0]
+                positions[targets[index].phase] = position + 1
+                if position == TrainingConstants.QualityMenu.paceGoalBlockPosition { targets[index].slot = slot }
+            }
+            modifiers.append(.paceGoal)
+        }
+        if secondary.contains(.consistency) {
+            modifiers.append(.consistencyFloor(minimumRunsPerWeek: min(daysPerWeek, TrainingConstants.QualityMenu.consistencyMinimumRunsPerWeek)))
+        }
+
+        let firstWeekStart = weekOneStart
+        if !rampFactors.isEmpty {
+            targets = applyReturnRamp(
+                targets: targets, stepBackFactors: rampFactors, startMeters: start,
+                replacing: parameters.raceDate == nil ? 0 : rampFactors.count, daysPerWeek: daysPerWeek,
+                quiet: rampFactors.count > TrainingConstants.ReturnRamp.gap4to7DaysFactors.count
+            )
+            modifiers.append(.returnRamp(weeks: rampFactors.count))
+        }
+
         let context = WeekContext(
             layout: layout,
             daysPerWeek: daysPerWeek,
@@ -201,22 +265,7 @@ struct TemplateEngine {
             thresholdPaceSecPerKm: parameters.easyPaceSecPerKm / TrainingConstants.PaceZone.easyPaceToThresholdMultiplier,
             raceDistance: template.distance
         )
-
-        var weeks: [WeekSnapshot] = []
-        var blockPosition: [Phase: Int] = [:]
-        for (index, target) in targets.enumerated() {
-            let position = blockPosition[target.phase, default: 0]
-            blockPosition[target.phase] = position + 1
-            let week = buildWeek(
-                index: index,
-                target: target,
-                position: position,
-                startDay: weekOneStart.dayOffset(index * TrainingConstants.WeekAnatomy.daysInWeek),
-                context: context,
-                previous: weeks.last
-            )
-            weeks.append(week)
-        }
+        let weeks = assembleWeeks(targets: targets, firstWeekStart: firstWeekStart, context: context)
 
         let plan = PlanSnapshot(
             id: makeID(),
@@ -225,7 +274,7 @@ struct TemplateEngine {
             weeks: weeks
         )
         let templateID = "\(template.slug).\(daysPerWeek)day.\(parameters.experience.rawValue).v1"
-        return GeneratedPlan(plan: plan, templateID: templateID, warnings: warnings)
+        return GeneratedPlan(modifiers: modifiers, plan: plan, templateID: templateID + Self.suffix(for: modifiers), warnings: warnings)
     }
 
     // MARK: Weekly targets
@@ -236,6 +285,22 @@ struct TemplateEngine {
         let volumeMeters: Double
         /// Long run in meters; nil in race week.
         let longRunMeters: Double?
+        /// Quality session for this week; nil = take it from the phase menu.
+        var slot: QualitySlot?
+        /// Strides only this week (return ramp).
+        var suppressQuality: Bool
+        /// Replaces the long run's default title (e.g. a go-farther test day).
+        var longRunTitle: String?
+
+        init(phase: Phase, volumeMeters: Double, longRunMeters: Double?, slot: QualitySlot? = nil,
+             suppressQuality: Bool = false, longRunTitle: String? = nil) {
+            self.phase = phase
+            self.volumeMeters = volumeMeters
+            self.longRunMeters = longRunMeters
+            self.slot = slot
+            self.suppressQuality = suppressQuality
+            self.longRunTitle = longRunTitle
+        }
     }
 
     private static func quantize(_ meters: Double) -> Double {
@@ -385,8 +450,8 @@ struct TemplateEngine {
         context: WeekContext,
         previous: WeekSnapshot?
     ) -> WeekSnapshot {
-        let slot = qualitySlot(phase: target.phase, position: position)
         let fallback = QualitySlot.strides(reps: TrainingConstants.Template.fallbackStridesRepCount)
+        let slot = target.suppressQuality ? fallback : (target.slot ?? qualitySlot(phase: target.phase, position: position))
 
         func assemble(_ slot: QualitySlot) -> WeekSnapshot {
             let workouts = target.phase == .race
@@ -422,7 +487,7 @@ struct TemplateEngine {
             let day = startDay.dayOffset(offset)
             if offset == WeekLayout.longRunOffset {
                 workouts.append(WorkoutSnapshot(
-                    id: makeID(), date: day, type: .long,
+                    id: makeID(), date: day, type: .long, title: target.longRunTitle,
                     targetDistanceMeters: longMeters,
                     spec: WorkoutSpec.longRun(distanceKm: longMeters / 1000)
                 ))
@@ -477,6 +542,73 @@ struct TemplateEngine {
             spec: WorkoutSpec.raceDay(distanceKm: raceMeters / 1000)
         ))
         return workouts
+    }
+
+    // MARK: Return ramp and assembly
+
+    private static func suffix(for modifiers: [PlanModifier]) -> String {
+        modifiers.map { modifier -> String in
+            switch modifier {
+            case .returnRamp: "+ramp"
+            case .weightLoss: "+wl"
+            case .paceGoal: "+pace"
+            case .consistencyFloor: "+floor"
+            }
+        }.sorted().joined()
+    }
+
+    /// Volume factors for the first weeks back, from the gap in days (spec §10).
+    static func returnRampFactors(for parameters: PlanParameters) -> [Double] {
+        typealias Ramp = TrainingConstants.ReturnRamp
+        var gap = parameters.gapDays
+        if gap == 0 && parameters.returningAfterGapDays { gap = Ramp.assumedGapDaysWhenFlagged }
+        if gap <= Ramp.maxGapContinueDays { return [] }
+        if gap <= Ramp.maxGap4to7Days { return Ramp.gap4to7DaysFactors }
+        if gap <= Ramp.maxGap8to14Days { return Ramp.gap8to14DaysFactors }
+        return Ramp.gapOver14DaysFactors
+    }
+
+    /// Step-back ramp weeks (strides only when the gap was long) in front of, or in place of, the first weeks.
+    /// Each is `factor` of the baseline; `replacing` > 0 overwrites that many leading weeks (race-date plans keep
+    /// their length). Weeks in the 70-80% band are rounded into it so G2 accepts them as step-backs.
+    private func applyReturnRamp(
+        targets: [WeekTarget], stepBackFactors: [Double], startMeters: Double, replacing: Int, daysPerWeek: Int, quiet: Bool
+    ) -> [WeekTarget] {
+        let remaining = Array(targets.dropFirst(replacing))
+        let longShare = TrainingConstants.Template.longRunStartShare[daysPerWeek] ?? 0
+        let quantum = TrainingConstants.Template.distanceQuantumMeters
+        let guardrail = TrainingConstants.Guardrail.self
+        // With a race date the ramp takes the place of the first weeks, so it is sized against the first week that
+        // survives (G2 judges a step-back against the next full week); otherwise against the baseline.
+        let baseline = replacing > 0 ? (remaining.first?.volumeMeters ?? Self.quantize(startMeters)) : Self.quantize(startMeters)
+        let ramp = stepBackFactors.map { factor -> WeekTarget in
+            var volume = Self.quantize(baseline * factor)
+            if factor >= guardrail.recoveryWeekVolumePercentMin && factor <= guardrail.recoveryWeekVolumePercentMax {
+                let lowest = ((baseline * guardrail.recoveryWeekVolumePercentMin / quantum) - TrainingConstants.Template.quantizeEpsilon).rounded(.up) * quantum
+                let highest = Self.quantize(baseline * guardrail.recoveryWeekVolumePercentMax)
+                volume = min(max(volume, lowest), highest)
+            }
+            return WeekTarget(phase: .recovery, volumeMeters: volume, longRunMeters: Self.quantize(volume * longShare), suppressQuality: quiet)
+        }
+        return ramp + remaining
+    }
+
+    private func assembleWeeks(targets: [WeekTarget], firstWeekStart: CalendarDay, context: WeekContext) -> [WeekSnapshot] {
+        var weeks: [WeekSnapshot] = []
+        var blockPosition: [Phase: Int] = [:]
+        for (index, target) in targets.enumerated() {
+            let position = blockPosition[target.phase, default: 0]
+            blockPosition[target.phase] = position + 1
+            weeks.append(buildWeek(
+                index: index,
+                target: target,
+                position: position,
+                startDay: firstWeekStart.dayOffset(index * TrainingConstants.WeekAnatomy.daysInWeek),
+                context: context,
+                previous: weeks.last
+            ))
+        }
+        return weeks
     }
 
     /// Splits `units` into integer parts proportional to `weights` (largest remainder; ties to the earlier entry).
