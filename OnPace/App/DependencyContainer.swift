@@ -56,7 +56,7 @@ final class DependencyContainer {
     
     /// Configure live services (called once at app launch)
     func configureLiveServices(planTimeZoneIdentifier: String = "America/Chicago") {
-        healthDataSource = UnimplementedHealthDataSource()
+        healthDataSource = RealHealthDataSource.live(planTimeZoneIdentifier: planTimeZoneIdentifier)
         llmClient = UnimplementedLLMClient()
         watchExporter = WatchExporterFactory.live()
         clock = SystemClock()
@@ -102,6 +102,12 @@ protocol HealthDataSource: Sendable {
     func queryWeightSamples(
         in range: ClosedRange<Date>
     ) async -> [WeightSample]
+    
+    /// Anchored incremental read of running workouts (spec §3.2), including deletions.
+    func workoutChanges(since anchor: Data?) async throws -> HealthChanges<WorkoutSummary>
+    
+    /// Anchored incremental read of body mass samples, including deletions.
+    func bodyMassChanges(since anchor: Data?) async throws -> HealthChanges<WeightSample>
 }
 
 enum HealthAuthState: Sendable {
@@ -114,7 +120,8 @@ enum HealthAuthState: Sendable {
     }
 }
 
-struct WorkoutSummary: Sendable {
+struct WorkoutSummary: Sendable, Equatable {
+    /// The HKWorkout UUID.
     let id: UUID
     let startDate: Date
     let endDate: Date
@@ -122,6 +129,24 @@ struct WorkoutSummary: Sendable {
     let durationSeconds: Double
     let avgHeartRate: Double?
     let activeEnergyKcal: Double?
+    let sourceBundleID: String?
+    let isIndoor: Bool
+    
+    init(
+        id: UUID, startDate: Date, endDate: Date, distanceMeters: Double, durationSeconds: Double,
+        avgHeartRate: Double?, activeEnergyKcal: Double?,
+        sourceBundleID: String? = nil, isIndoor: Bool = false
+    ) {
+        self.id = id
+        self.startDate = startDate
+        self.endDate = endDate
+        self.distanceMeters = distanceMeters
+        self.durationSeconds = durationSeconds
+        self.avgHeartRate = avgHeartRate
+        self.activeEnergyKcal = activeEnergyKcal
+        self.sourceBundleID = sourceBundleID
+        self.isIndoor = isIndoor
+    }
 }
 
 struct ActiveEnergySummary: Sendable {
@@ -129,49 +154,18 @@ struct ActiveEnergySummary: Sendable {
     let basalKcal: Double
 }
 
-struct WeightSample: Sendable {
+struct WeightSample: Sendable, Equatable {
     let date: Date
     let kg: Double
-}
-
-// Unimplemented stub - placeholder for future HealthKit implementation
-final class UnimplementedHealthDataSource: HealthDataSource, @unchecked Sendable {
-    var authorizationStatus: HealthAuthState = .notDetermined
+    /// The HKQuantitySample UUID; nil for values that do not come from a stored sample.
+    let hkUUID: UUID?
+    let sourceBundleID: String?
     
-    func requestAuthorization() async -> Bool {
-        // TODO: Implement HealthKit authorization in M3
-        return false
-    }
-    
-    func queryWorkouts(after: Date, limit: Int) async throws -> [WorkoutSummary] {
-        // TODO: Implement HealthKit workout query in M3
-        return []
-    }
-    
-    func queryEnergy(for date: Date, sourceBundleID: String?) async throws -> ActiveEnergySummary {
-        // TODO: Implement HealthKit energy query in M3/H3. Throw so aggregator reports unknown (nil), not fabricated 0.
-        struct NotImplemented: Error {}
-        throw NotImplemented()
-    }
-    
-    func queryWeight(around date: Date) async throws -> WeightSample? {
-        // TODO: Implement HealthKit weight query in M3
-        return nil
-    }
-    
-    func queryDietaryEnergyBySource(for date: Date) async -> [String: (kcal: Double, count: Int)] {
-        // Implementation in M3 - query HKQuantityType(.dietaryEnergyConsumed) with .separateBySource
-        return [:]
-    }
-    
-    func queryBasalEnergySamples(from: Date, to: Date) async -> [EnergySample] {
-        // Implementation in M3 - query HKQuantityType(.basalEnergyBurned) samples
-        return []
-    }
-    
-    func queryWeightSamples(in range: ClosedRange<Date>) async -> [WeightSample] {
-        // Implementation in M3 - query HKQuantityType(.bodyMass) samples in range
-        return []
+    init(date: Date, kg: Double, hkUUID: UUID? = nil, sourceBundleID: String? = nil) {
+        self.date = date
+        self.kg = kg
+        self.hkUUID = hkUUID
+        self.sourceBundleID = sourceBundleID
     }
 }
 
@@ -220,6 +214,23 @@ final class MockHealthDataSource: HealthDataSource, @unchecked Sendable {
 
     func queryWeightSamples(in range: ClosedRange<Date>) async -> [WeightSample] {
         weightSamples.filter { $0.date >= range.lowerBound && $0.date <= range.upperBound }
+    }
+
+    /// Scripted anchored-query feeds (tests).
+    var scriptedWorkoutChanges = HealthChanges<WorkoutSummary>()
+    var scriptedBodyMassChanges = HealthChanges<WeightSample>()
+    private(set) var workoutChangeAnchorsRequested: [Data?] = []
+    var shouldThrowOnChanges = false
+
+    func workoutChanges(since anchor: Data?) async throws -> HealthChanges<WorkoutSummary> {
+        workoutChangeAnchorsRequested.append(anchor)
+        if shouldThrowOnChanges { throw FakeError.scriptedFailure }
+        return scriptedWorkoutChanges
+    }
+
+    func bodyMassChanges(since anchor: Data?) async throws -> HealthChanges<WeightSample> {
+        if shouldThrowOnChanges { throw FakeError.scriptedFailure }
+        return scriptedBodyMassChanges
     }
 
     /// Add a workout for testing
