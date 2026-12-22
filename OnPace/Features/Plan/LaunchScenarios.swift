@@ -15,6 +15,7 @@ enum LaunchScenarios {
         #if DEBUG
         guard launch.scenario != nil else { return }
         let context = container.mainContext
+        if launch.healthUndetermined { (dependencies.healthDataSource as? MockHealthDataSource)?.authorizationStatus = .notDetermined }
         if launch.generatedPlan {
             let model = PlanSetupModel(mode: .onboarding, now: dependencies.clock.now, timeZoneIdentifier: PreviewData.timeZoneIdentifier)
             model.selectRace(.halfMarathon)

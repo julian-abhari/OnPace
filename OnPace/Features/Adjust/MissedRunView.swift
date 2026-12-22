@@ -94,6 +94,10 @@ private struct MissedRunContent: View {
 
     private var options: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
+            if model.secondMissWithoutProposal {
+                Label(Strings.MissedRun.noAutoChange, systemImage: "info.circle")
+                    .font(AppFont.callout).foregroundStyle(ThemeColors.textSecondary)
+            }
             VStack(alignment: .leading, spacing: Spacing.sm) {
                 Text(Strings.MissedRun.moveIt).font(AppFont.headline)
                 if model.moveOptions.isEmpty {
@@ -116,7 +120,7 @@ private struct MissedRunContent: View {
                     }
                 }
             } else {
-                Button(Strings.MissedRun.iDidIt) { showMatches = true }.frame(minHeight: Spacing.minTap).font(AppFont.label)
+                Button(Strings.MissedRun.iDidIt) { showMatches = true }.buttonStyle(.secondary)
             }
             if showMatches && model.matchOptions.isEmpty {
                 Text(Strings.MissedRun.iDidItEmpty).font(AppFont.callout).foregroundStyle(ThemeColors.textSecondary)

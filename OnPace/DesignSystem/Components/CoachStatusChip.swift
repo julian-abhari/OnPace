@@ -43,7 +43,7 @@ struct CoachStatusChip: View {
             switch self {
             case .connected: ThemeColors.success
             case .offline, .notChecked: ThemeColors.textSecondary
-            case .notSetUp: ThemeColors.accent
+            case .notSetUp: ThemeColors.textSecondary
             }
         }
 
@@ -60,21 +60,29 @@ struct CoachStatusChip: View {
     let state: State
     /// Called when the chip is tapped in `.notSetUp` (open Coach Connection).
     var onSetUp: (() -> Void)?
+    /// False inside another button (a Settings row): the chip is then a plain label and the row handles the tap.
+    var isTappable = true
 
     @SwiftUI.State private var showHelp = false
     @Environment(DependencyContainer.self) private var deps: DependencyContainer?
 
-    init(status: CoachConnectionStatus, onSetUp: (() -> Void)? = nil) {
+    init(status: CoachConnectionStatus, isTappable: Bool = true, onSetUp: (() -> Void)? = nil) {
         self.state = State(status)
         self.onSetUp = onSetUp
+        self.isTappable = isTappable
     }
 
-    init(state: State, onSetUp: (() -> Void)? = nil) {
+    init(state: State, isTappable: Bool = true, onSetUp: (() -> Void)? = nil) {
         self.state = state
         self.onSetUp = onSetUp
+        self.isTappable = isTappable
     }
 
-    private var isInteractive: Bool { state == .notSetUp || state.hint != nil }
+    /// Never a dead button: "Not set up" is only a button when there is somewhere to go.
+    private var isInteractive: Bool {
+        guard isTappable else { return false }
+        return (state == .notSetUp && onSetUp != nil) || state.hint != nil
+    }
 
     var body: some View {
         let chip = Label(state.label, systemImage: state.symbolName)

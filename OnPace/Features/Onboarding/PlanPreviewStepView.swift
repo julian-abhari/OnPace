@@ -36,7 +36,8 @@ struct PlanPreviewStepView: View {
     @ViewBuilder private func content(_ generated: GeneratedPlan) -> some View {
         let plan = generated.plan
         header(generated)
-        if !model.warningTexts.isEmpty { warnings }
+        if !model.cautionTexts.isEmpty { cautions }
+        if !model.noteTexts.isEmpty { notes }
         if let result = model.feasibility {
             FeasibilityCard(result: result, units: model.units, keepGoal: $keepGoal, onUseSuggested: { model.useSuggestedTarget() })
         }
@@ -98,9 +99,26 @@ struct PlanPreviewStepView: View {
         }
     }
 
-    private var warnings: some View {
+    /// Feasibility and shortened-plan warnings: the decision signal, so a triangle, the warn tint and a label (never colour alone).
+    private var cautions: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            ForEach(model.warningTexts, id: \.self) { text in
+            Label(Strings.Setup.cautionTitle, systemImage: "exclamationmark.triangle.fill")
+                .font(AppFont.headline).foregroundStyle(ThemeColors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(model.cautionTexts, id: \.self) { text in
+                Text(text).font(AppFont.callout).foregroundStyle(ThemeColors.textPrimary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Spacing.md)
+        .background(ThemeColors.warn.opacity(0.14), in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("plan-caution")
+    }
+
+    private var notes: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            ForEach(model.noteTexts, id: \.self) { text in
                 Label(text, systemImage: "info.circle.fill").font(AppFont.callout).foregroundStyle(ThemeColors.textPrimary)
             }
         }

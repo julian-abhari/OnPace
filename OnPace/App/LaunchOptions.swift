@@ -10,6 +10,7 @@
 //    -ui-generated-plan          (with -ui-scenario empty) save a plan built by the real TemplateEngine, as onboarding would
 //    -ui-open-workout today|quality   push Workout Detail for today's / the first quality workout
 //    -ui-sheet planBuilder|planAdjust|missedRun|missedTwice|watchExport|watchSheet   present a sheet at launch (adjust sheets need -ui-scenario sample)
+//    -ui-health undetermined     (with -ui-scenario) Health has not been asked yet: Today shows the Connect Health prompt
 //    -ui-builder-step goals|fitness|preview   start the plan builder at a step with a half marathon chosen
 //
 
@@ -28,6 +29,7 @@ struct LaunchOptions {
     var openWorkout: String?
     var sheet: String?
     var builderStep: String?
+    var healthUndetermined = false
 
     static var current: LaunchOptions {
         #if DEBUG
@@ -69,6 +71,7 @@ struct LaunchOptions {
         options.openWorkout = value(after: "-ui-open-workout")
         options.sheet = value(after: "-ui-sheet")
         options.builderStep = value(after: "-ui-builder-step")
+        options.healthUndetermined = value(after: "-ui-health") == "undetermined"
         return options
     }
 }

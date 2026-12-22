@@ -437,6 +437,18 @@ final class PlanSetupModel {
     var generatedPlan: GeneratedPlan? { if case .ready(let plan) = generation { plan } else { nil } }
     var issue: SetupIssue? { if case .failed(let issue) = generation { issue } else { nil } }
 
+    /// Notes that bear on whether the goal is realistic. Shown as a warning card, apart from the neutral notes.
+    var cautionTexts: [String] {
+        guard let generated = generatedPlan else { return [] }
+        return generated.warnings.filter(SetupWarningText.isCaution).map { SetupWarningText.text($0, units: units) }
+    }
+
+    /// Everything in `warningTexts` that is not a caution (return ramp, long run moved, days set by template).
+    var noteTexts: [String] {
+        let cautions = Set(cautionTexts)
+        return warningTexts.filter { !cautions.contains($0) }
+    }
+
     var warningTexts: [String] {
         guard let generated = generatedPlan else { return [] }
         var texts = generated.warnings.map { SetupWarningText.text($0, units: units) }

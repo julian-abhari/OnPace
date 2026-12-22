@@ -40,7 +40,7 @@ enum ScreenRegistry {
         case .planAdjust: planAdjust()
         case .missedRun(let id): missedRun(workoutID: id)
         case .watchExport(let id): watchExport(workoutID: id)
-        case .permissionExplainer(let kind): PermissionExplainer(kind: kind)
+        case .permissionExplainer(let kind): PermissionExplainerSheet(kind: kind)
         case .planBuilder: planBuilder()
         }
     }

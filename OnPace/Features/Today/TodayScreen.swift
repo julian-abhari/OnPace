@@ -126,9 +126,17 @@ struct TodayScreen: View {
                 WorkoutCard(
                     model: model, onDetails: { router.push(.workoutDetail(id: id)) },
                     primaryTitle: actions.watch.isSending ? Strings.WatchSend.sending : (onWatch ? Strings.WatchSend.sendAgain : Strings.Workout.sendToWatch),
-                    onPrimary: { send(id) })
-                moreMenu(id)
+                    onPrimary: { send(id) }, menu: menuItems(id))
                 coachNoteView
+            }
+        case .closed(let model, let id, let tomorrow, let tomorrowID):
+            VStack(alignment: .leading, spacing: Spacing.md) {
+                WorkoutCard(model: model, onDetails: { router.push(.workoutDetail(id: id)) })
+                Text(Strings.Today.closedNote(model.status)).font(AppFont.body).foregroundStyle(ThemeColors.textSecondary)
+                if let tomorrow, let tomorrowID {
+                    Text(Strings.Today.tomorrow).font(AppFont.headline).accessibilityAddTraits(.isHeader)
+                    WorkoutCard(model: tomorrow, onDetails: { router.push(.workoutDetail(id: tomorrowID)) })
+                }
             }
         case .completed(let model, let id, let actual):
             VStack(alignment: .leading, spacing: Spacing.md) {
@@ -154,17 +162,13 @@ struct TodayScreen: View {
         }
     }
 
-    private func moreMenu(_ id: UUID) -> some View {
-        Menu {
-            Button { router.present(.planAdjust) } label: { Label(Strings.Today.moveOrSwap, systemImage: "arrow.left.arrow.right") }
-            if let workout = workout(id) {
-                Button { actions.markComplete(workout, context: context); Haptics.success() } label: { Label(Strings.Today.markDone, systemImage: "checkmark.circle") }
-            }
-            Button(role: .destructive) { confirmSkip = true } label: { Label(Strings.Workout.skip, systemImage: "forward.circle") }
-        } label: {
-            Label(Strings.Workout.more, systemImage: "ellipsis.circle").font(AppFont.label).frame(minHeight: Spacing.minTap)
+    private func menuItems(_ id: UUID) -> [CardMenuItem] {
+        var items = [CardMenuItem(title: Strings.Today.moveOrSwap, symbol: "arrow.left.arrow.right") { router.present(.planAdjust) }]
+        if let workout = workout(id) {
+            items.append(CardMenuItem(title: Strings.Today.markDone, symbol: "checkmark.circle") { actions.markComplete(workout, context: context); Haptics.success() })
         }
-        .padding(.leading, Spacing.xs)
+        items.append(CardMenuItem(title: Strings.Workout.skip, symbol: "forward.circle", isDestructive: true) { confirmSkip = true })
+        return items
     }
 
     // MARK: Watch
