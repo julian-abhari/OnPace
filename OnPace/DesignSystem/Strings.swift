@@ -368,4 +368,132 @@ enum Strings {
         static let deleted = "Deleted"
         static let sentToWatch = "Sent to Watch"
     }
+
+    // MARK: Common
+
+    enum Common {
+        static let close = "Close"
+        static let cancel = "Cancel"
+        static let notNow = "Not now"
+        static let tryAgain = "Try again"
+        static let openSettings = "Open Settings"
+        static let comingSoon = "This screen is on its way."
+    }
+
+    // MARK: Tabs
+
+    enum Tab {
+        static let today = "Today"
+        static let plan = "Plan"
+        static let coach = "Coach"
+        static let progress = "Progress"
+        static let settings = "Settings"
+    }
+
+    // MARK: Phases
+
+    enum Phase {
+        static let base = "Base"
+        static let build = "Build"
+        static let peak = "Peak"
+        static let taper = "Taper"
+        static let recovery = "Recovery"
+        static let race = "Race"
+        static func accessibility(_ name: String) -> String { "\(name) phase" }
+    }
+
+    // MARK: Coach status chip
+
+    enum CoachStatus {
+        static let connected = "Connected"
+        static let offline = "Offline"
+        static let notSetUp = "Not set up"
+        static let checking = "Not checked yet"
+        static let offlineHint = "Open Tailscale and try again."
+        static let notSetUpHint = "Add your coach server in Settings. Everything else works without it."
+        static func accessibility(_ label: String) -> String { "Coach status: \(label)" }
+    }
+
+    // MARK: Shell (tab roots, onboarding host)
+
+    enum Shell {
+        static let todayEmptyTitle = "Your plan starts here"
+        static let todayEmptyMessage = "Tell us about your running and we'll build a plan you can actually follow. Takes about two minutes."
+        static let buildPlan = "Build my plan"
+
+        static let planEmptyTitle = "No plan yet"
+        static let planEmptyMessage = "Pick a goal and a schedule. Your weeks, phases and long runs will show up here."
+
+        static let coachEmptyTitle = "Coach is optional"
+        static let coachEmptyMessage = "Your plan and workouts work on their own. Connect a coach to chat, get weekly reviews and ask for ideas."
+        static let coachSetUp = "Set up coach"
+        static let coachWorksWithout = "Works without a coach"
+
+        static let progressEmptyTitle = "Your first run lands here"
+        static let progressEmptyMessage = "Weekly volume, pace and consistency build up as you run. Start a plan and we'll track it."
+
+        static let settingsHealthAndWatch = "Apple Health and Watch"
+        static let settingsHealthAndWatchDetail = "Choose what Next Mile reads and sends"
+        static let settingsProfileAndGoals = "Profile and goals"
+        static let settingsProfileAndGoalsDetail = "Units, pace, schedule"
+        static let settingsCoach = "Coach connection"
+
+        static let onboardingTitle = "Next Mile"
+        static let onboardingSubtitle = "Keep Moving Forward"
+        static let onboardingValue = "A training plan that adapts to your life, with a coach when you want one."
+        static let onboardingStart = "Get started"
+        static let onboardingLater = "Look around first"
+    }
+
+    // MARK: Components
+
+    enum Components {
+        static let coachSuggests = "Coach suggests"
+        static let rulesSuggest = "Suggested change"
+        static let withinSafeLimits = "Within safe limits"
+        static let review = "Review"
+        static let before = "Before"
+        static let after = "After"
+        static func diffAccessibility(label: String, before: String, after: String) -> String {
+            "\(label), \(before) to \(after)"
+        }
+        static let loadingAccessibility = "Loading"
+        static let completedAccessibility = "Completed"
+        static let missedAccessibility = "Not completed"
+        static let movedAccessibility = "Moved"
+        static let skippedAccessibility = "Skipped"
+        static let pausedAccessibility = "Paused"
+    }
+
+    // MARK: Confirm destructive
+
+    enum Confirm {
+        static let replacePlanTitle = "Replace your plan?"
+        static let replacePlanMessage = "Your current plan will be archived. Your run history stays."
+        static let replacePlanAction = "Replace plan"
+        static let deleteDataTitle = "Delete all data?"
+        static let deleteDataMessage = "This removes your plan, runs and coach chats from this phone. It can't be undone."
+        static let deleteDataAction = "Delete data"
+        static let resetWatchTitle = "Reset Watch workouts?"
+        static let resetWatchMessage = "Scheduled workouts are removed from your Watch. You can send them again any time."
+        static let resetWatchAction = "Reset"
+    }
+
+    // MARK: Permission explainer
+
+    enum Permission {
+        static let healthTitle = "Connect Apple Health"
+        static let healthMessage = "Next Mile reads your runs, energy, weight and heart rate to match workouts and adapt your plan. It never writes to Health. If you've already allowed access, there may simply be no data yet."
+        static let healthHowTo = "Health is managed in Settings, then Privacy and Security, then Health."
+        static let watchTitle = "Send workouts to your Watch"
+        static let watchMessage = "Allow Next Mile to schedule workouts so they appear in the Workout app on your Apple Watch."
+        static let watchHowTo = "You can change this in Settings under Next Mile."
+        static let continueAnyway = "Continue without it"
+    }
+
+    // MARK: Toasts (accessibility)
+
+    enum ToastA11y {
+        static let announcementPrefix = "Notice: "
+    }
 }
