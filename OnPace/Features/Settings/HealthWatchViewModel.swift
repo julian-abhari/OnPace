@@ -31,8 +31,11 @@ final class HealthWatchViewModel {
     private let store: WatchSettingsStoring
     private let context: ModelContext
     private let clock: Clock
+    private let sync: SyncCoordinator?
 
-    init(health: HealthDataSource, watch: WatchExporting, store: WatchSettingsStoring, context: ModelContext, clock: Clock) {
+    init(health: HealthDataSource, watch: WatchExporting, store: WatchSettingsStoring, context: ModelContext, clock: Clock,
+         sync: SyncCoordinator? = nil) {
+        self.sync = sync
         self.health = health
         self.watch = watch
         self.store = store
@@ -58,6 +61,7 @@ final class HealthWatchViewModel {
     // MARK: Health
 
     func refresh() async {
+        await health.refreshAuthorizationStatus()
         healthState = health.authorizationStatus
         await loadIntakeSources()
     }
@@ -68,6 +72,8 @@ final class HealthWatchViewModel {
         _ = await health.requestAuthorization()
         isBusy = false
         await refresh()
+        // Access may just have been granted: import now rather than at the next app open.
+        await sync?.run(.healthAuthorized)
     }
 
     private func loadIntakeSources() async {
@@ -105,16 +111,23 @@ final class HealthWatchViewModel {
         settings.keepNext7Days = on
         store.save(settings)
         guard on else { lastSyncMessage = nil; return }
-        await syncWindow()
+        // Scheduling needs its own permission; `reconcile` never prompts, so ask here (spec §1).
+        isBusy = true
+        let authorization = await watch.requestSchedulingAuthorization()
+        isBusy = false
+        switch authorization {
+        case .authorized: await syncWindow()
+        case .notAuthorized: lastSyncMessage = WatchScheduleOutcome.notAuthorized.message
+        case .unavailable: lastSyncMessage = WatchScheduleOutcome.unavailable.message
+        }
     }
 
     func syncWindow() async {
         guard let plan = currentPlan else { return }
         isBusy = true
         defer { isBusy = false }
-        let today = CalendarDay(date: clock.now, timeZoneIdentifier: plan.timeZoneIdentifier)
-        let result = await watch.reconcile(desired: WatchWindow.desired(plan: plan, today: today))
-        lastSyncMessage = result.errors.isEmpty ? nil : Strings.SettingsUI.watchUnavailable
+        let outcome = await WatchScheduleSync(exporter: watch, settings: store, clock: clock).reconcile(plan: plan, context: context)
+        lastSyncMessage = outcome.message
     }
 
     /// Removes every scheduled workout, clears the markers on planned workouts, then re-sends the window when the toggle is on.

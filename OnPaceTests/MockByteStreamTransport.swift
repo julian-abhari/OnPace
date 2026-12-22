@@ -9,7 +9,7 @@ import XCTest
 @testable import OnPace
 
 /// A mock LLMAuthenticatedTransport for testing streaming and non-streaming paths.
-final class MockByteStreamTransport: LLMAuthenticatedTransport {
+final class MockByteStreamTransport: LLMAuthenticatedTransport, @unchecked Sendable {
     
     // MARK: - Configuration
     

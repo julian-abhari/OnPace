@@ -15,15 +15,18 @@ final class WorkoutActions {
     let watch: WatchSendModel
     private let clock: any Clock
 
-    init(exporter: any WatchExporting, clock: any Clock) {
+    private let settings: any WatchSettingsStoring
+
+    init(exporter: any WatchExporting, clock: any Clock, settings: any WatchSettingsStoring = InMemoryWatchSettingsStore()) {
         self.watch = WatchSendModel(exporter: exporter)
         self.clock = clock
+        self.settings = settings
     }
 
     /// Schedules the workout on the Watch and records it on success.
     @discardableResult
     func sendToWatch(_ workout: PlannedWorkout, plan: TrainingPlan, context: ModelContext) async -> WatchExportResult? {
-        let spec = workout.specJSON.isEmpty ? nil : try? JSONDecoder().decode(WorkoutSpec.self, from: workout.specJSON)
+        let spec = WatchExportSpec.make(for: workout, easyPaceGuard: settings.load().easyPaceGuard)
         let day = CalendarDay(date: workout.date, timeZoneIdentifier: plan.timeZoneIdentifier)
         let result = await watch.send(spec: spec, workoutID: workout.id, day: day, name: workout.title)
         if let result, result.isSuccess {

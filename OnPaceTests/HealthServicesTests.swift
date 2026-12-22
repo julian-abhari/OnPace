@@ -203,7 +203,7 @@ final class HealthServicesTests: XCTestCase {
     func testEnergyAggregator_missingIntakeIsNil() async {
         let mockHealthDataSource = MockHealthDataSource()
         let clock = MockClock(referenceDate: CalendarDay(year: 2024, month: 3, day: 15, timeZoneIdentifier: "America/Chicago").date)
-        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock, planTimeZoneIdentifier: "America/Chicago")
 
         let today = CalendarDay(year: 2024, month: 3, day: 15, timeZoneIdentifier: "America/Chicago").date
         mockHealthDataSource.scriptEnergy(for: today, activeKcal: 450, basalKcal: 1600)
@@ -218,7 +218,7 @@ final class HealthServicesTests: XCTestCase {
         // Clock at 3 PM so "today" has elapsed time and sample falls within [startOfDay, now].
         let clock = MockClock(referenceDate: today.addingTimeInterval(15 * 3600))
         let mockHealthDataSource = MockHealthDataSource()
-        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
+        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock, planTimeZoneIdentifier: "America/Chicago")
 
         mockHealthDataSource.scriptEnergy(for: today, activeKcal: 450, basalKcal: 1600)
         let startOfDay = clock.startOfDay(for: today, in: "America/Chicago")
@@ -231,10 +231,6 @@ final class HealthServicesTests: XCTestCase {
     }
     
     func testEnergyAggregator_deficitCalculation() async {
-        let mockHealthDataSource = MockHealthDataSource()
-        let clock = SystemClock()
-        let aggregator = EnergyAggregator(healthDataSource: mockHealthDataSource, clock: clock)
-        
         // Script energy with known values
         let today = Date()
         let scriptedEnergy = DailyEnergy(

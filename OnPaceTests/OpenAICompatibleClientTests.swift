@@ -285,8 +285,7 @@ final class OpenAICompatibleClientTests: XCTestCase {
     func test_buildChatRequest_extraBodyMerged() {
         mockTransport = MockTransport()
         
-        let baseConfig: LLMConfig = self.config!
-        var config = baseConfig
+        let config: LLMConfig = self.config!
         config.extraBodyJSON = "{\"chat_template_kwargs\":{\"enable_thinking\":false}}"
         
         let client = OpenAICompatibleClient(
@@ -1099,7 +1098,7 @@ final class OpenAICompatibleClientTests: XCTestCase {
 
 // MARK: - Mock Transport
 
-final class MockTransport: LLMAuthenticatedTransport {
+final class MockTransport: LLMAuthenticatedTransport, @unchecked Sendable {
     
     var statusCode: Int = 200
     var responseBody: String = ""
@@ -1224,7 +1223,7 @@ extension OpenAICompatibleClient {
 
 /// A mock transport that returns different status codes for successive requests.
 /// Used to test retry behavior - first request fails, second succeeds (or both fail).
-final class RetryMockTransport: LLMAuthenticatedTransport {
+final class RetryMockTransport: LLMAuthenticatedTransport, @unchecked Sendable {
     
     /// Sequence of status codes to return (one per request)
     var statusCodeSequence: [Int]
@@ -1303,7 +1302,7 @@ final class RetryMockTransport: LLMAuthenticatedTransport {
 }
 
 /// A mock transport that always throws a network error (for offline tests).
-final class OfflineMockTransport: LLMAuthenticatedTransport {
+final class OfflineMockTransport: LLMAuthenticatedTransport, @unchecked Sendable {
     
     let simulatedError: Error
     private(set) var requestCount: Int = 0

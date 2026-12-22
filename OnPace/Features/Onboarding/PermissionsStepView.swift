@@ -64,6 +64,7 @@ struct PermissionsStepView: View {
         isRequesting = true
         Task {
             await model.requestHealth(from: deps.healthDataSource)
+            await deps.syncCoordinator?.run(.healthAuthorized)
             isRequesting = false
         }
     }

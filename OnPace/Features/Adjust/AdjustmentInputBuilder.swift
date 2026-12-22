@@ -97,8 +97,10 @@ struct AdjustmentInputBuilder {
     func energySignal(_ days: [EnergyDay], today: CalendarDay) -> EnergySignal? {
         let recent = last7(days, today: today)
         guard !recent.isEmpty else { return nil }
-        let burned = recent.map { $0.activeKcal + $0.basalKcal }
-        let logged = recent.compactMap { day in day.intakeKcal.map { (intake: $0, burned: day.activeKcal + day.basalKcal) } }
+        // Today's basal is only "so far": burned averages use finished days when there are any.
+        let finished = recent.filter { !isToday($0, today) }
+        let burned = (finished.isEmpty ? recent : finished).map { $0.activeKcal + $0.basalKcal }
+        let logged = countedIntakeDays(recent, today: today).map { (intake: $0.intakeKcal ?? 0, burned: $0.activeKcal + $0.basalKcal) }
         let avgIntake: Double? = logged.isEmpty ? nil : logged.map(\.intake).reduce(0, +) / Double(logged.count)
         let deficit: Double? = logged.isEmpty ? nil : logged.map { $0.burned - $0.intake }.reduce(0, +) / Double(logged.count)
         return EnergySignal(avgBurned7d: burned.reduce(0, +) / Double(burned.count), avgIntake7d: avgIntake,
@@ -114,7 +116,7 @@ struct AdjustmentInputBuilder {
             currentKg: latest ?? weightGoal?.startWeightKg, targetKg: weightGoal?.targetWeightKg,
             targetDay: weightGoal?.targetDate.map { CalendarDay(date: $0, timeZoneIdentifier: tz) }, today: today, heightCm: heightCm)
         let recent = last7(energyDays, today: today)
-        let logged = recent.filter { $0.intakeKcal != nil }
+        let logged = countedIntakeDays(recent, today: today)
         let deficit = logged.isEmpty ? nil : logged.map { ($0.activeKcal + $0.basalKcal) - ($0.intakeKcal ?? 0) }.reduce(0, +) / Double(logged.count)
         let below = logged.filter { day in day.intakeKcal.map { $0 < day.basalKcal } ?? false }.count
         let basal = recent.isEmpty ? nil : recent.map(\.basalKcal).reduce(0, +) / Double(recent.count)
@@ -124,6 +126,22 @@ struct AdjustmentInputBuilder {
                                      confirmedAggressiveWeightLoss: confirmed,
                                      loggedIntakeDaysLast7: logged.count, averageDailyDeficitKcal: deficit,
                                      daysIntakeBelowBasalLast7: below, estimatedBasalKcal: basal)
+    }
+
+    private func isToday(_ day: EnergyDay, _ today: CalendarDay) -> Bool {
+        CalendarDay(date: day.date, timeZoneIdentifier: today.timeZoneIdentifier) == today
+    }
+
+    /// Days whose intake may enter deficit math (HEALTHKIT_WORKOUTKIT §4): logged (>= 1 entry), not today (partial),
+    /// and not "possibly incomplete" (< 800 kcal) unless at least 3 such days make it a deliberate pattern.
+    func countedIntakeDays(_ recent: [EnergyDay], today: CalendarDay) -> [EnergyDay] {
+        let logged = recent.filter { day in
+            guard let intake = day.intakeKcal, intake > 0 else { return false }
+            return day.intakeEntryCount >= 1 && !isToday(day, today)
+        }
+        let low = logged.filter { ($0.intakeKcal ?? 0) < TrainingConstants.FuelFlag.minSuspiciousIntake }
+        if Double(low.count) >= TrainingConstants.FuelFlag.minLowIntakeDays { return logged }
+        return logged.filter { ($0.intakeKcal ?? 0) >= TrainingConstants.FuelFlag.minSuspiciousIntake }
     }
 
     private func last7(_ days: [EnergyDay], today: CalendarDay) -> [EnergyDay] {
@@ -147,7 +165,8 @@ struct AdjustmentInputBuilder {
             let d = CalendarDay(date: $0.date, timeZoneIdentifier: tz)
             return !d.isBefore(today.dayOffset(-13)) && d.isBefore(today.dayOffset(-6))
         }
-        guard !week.isEmpty, !prior.isEmpty else {
+        // Needs >= 2 samples in each 7-day window, otherwise "limited data" (spec §4).
+        guard week.count >= 2, prior.count >= 2 else {
             return WeightSignal(currentKg: latest.kg, avg7dKg: week.isEmpty ? latest.kg : mean(week), goalKg: goal?.targetWeightKg,
                                 trajectoryKgToday: nil, weeklyRateKg: 0, status: .insufficientData)
         }

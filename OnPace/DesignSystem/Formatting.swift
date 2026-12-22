@@ -40,6 +40,15 @@ enum Formatting {
         Pace(secPerKm: secPerKm).formatted(unit: units == .imperial ? .minPerMi : .secPerKm)
     }
 
+    /// "Dec 20, 2026" in the given time zone.
+    static func dayWithYear(_ date: Date, timeZoneIdentifier: String) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US")
+        formatter.timeZone = TimeZone(identifier: timeZoneIdentifier) ?? .gmt
+        formatter.setLocalizedDateFormatFromTemplate("MMMdy")
+        return formatter.string(from: date)
+    }
+
     /// "Sun, Dec 21" in the given time zone (plan days are calendar days in the plan time zone).
     static func weekdayDate(_ date: Date, timeZoneIdentifier: String) -> String {
         let formatter = DateFormatter()

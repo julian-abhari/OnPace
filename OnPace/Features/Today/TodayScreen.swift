@@ -12,7 +12,7 @@ import SwiftData
 /// Registry entry: builds the actions object from the injected services once.
 struct TodayRoot: View {
     @Environment(DependencyContainer.self) private var deps
-    var body: some View { TodayScreen(exporter: deps.watchExporter, clock: deps.clock) }
+    var body: some View { TodayScreen(exporter: deps.watchExporter, clock: deps.clock, settings: deps.watchSettingsStore) }
 }
 
 struct TodayScreen: View {
@@ -31,8 +31,8 @@ struct TodayScreen: View {
     @State private var confirmSkip = false
     @State private var coachNote = TodayCoachNoteModel()
 
-    init(exporter: any WatchExporting, clock: any Clock) {
-        _actions = State(initialValue: WorkoutActions(exporter: exporter, clock: clock))
+    init(exporter: any WatchExporting, clock: any Clock, settings: any WatchSettingsStoring = InMemoryWatchSettingsStore()) {
+        _actions = State(initialValue: WorkoutActions(exporter: exporter, clock: clock, settings: settings))
     }
 
     private var plan: TrainingPlan? { plans.current }
@@ -42,7 +42,7 @@ struct TodayScreen: View {
         let tz = plan?.timeZoneIdentifier ?? TimeZone.current.identifier
         return TodayStateBuilder.make(
             plan: plan, units: units, today: CalendarDay(date: deps.clock.now, timeZoneIdentifier: tz), now: deps.clock.now,
-            runs: runs, misses: misses, adjustments: adjustments, healthAuthorization: deps.healthDataSource.authorizationStatus)
+            runs: runs, misses: misses, adjustments: adjustments, healthAuthorization: deps.syncCoordinator?.healthState ?? deps.healthDataSource.authorizationStatus)
     }
 
     var body: some View {
@@ -62,6 +62,7 @@ struct TodayScreen: View {
             .frame(maxWidth: .infinity)
             .motion(value: state.content)
         }
+        .refreshable { await deps.syncCoordinator?.run(.pullToRefresh) }
         .screenBackground()
         .toolbar(.hidden, for: .navigationBar)
         .task(id: dayTick) { await coachNote.load(context: context, deps: deps) }

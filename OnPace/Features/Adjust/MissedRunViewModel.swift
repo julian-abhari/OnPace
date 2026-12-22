@@ -63,7 +63,8 @@ final class MissedRunViewModel {
         self.context = context
         self.deps = deps
         self.undoStore = undoStore
-        self.applier = AdjustmentApplier(context: context, watch: deps.watchExporter, clock: deps.clock, undoStore: undoStore)
+        self.applier = AdjustmentApplier(context: context, watch: deps.watchExporter, clock: deps.clock, undoStore: undoStore,
+                                    watchSettings: deps.watchSettingsStore)
     }
 
     // MARK: Load
@@ -148,8 +149,15 @@ final class MissedRunViewModel {
             let event = ensureEvent()
             let eventID = event.id, before = event.resolution, reasonBefore = event.reason
             let original = workout
-            _ = try await applier.apply(record, to: plan, validation: validationContext(plan), excludingFromValidation: [workout.id]) { _, log in
+            _ = try await applier.apply(record, to: plan, validation: validationContext(plan), excludingFromValidation: [workout.id]) { plan, log in
                 log.edited.append(.init(original))
+                // The copy on the new day inherits "on my Watch", so a run the user sent does not vanish when moved.
+                if original.watchScheduledAt != nil {
+                    for copy in plan.allWorkouts where log.added.contains(copy.id) {
+                        copy.watchScheduledAt = original.watchScheduledAt
+                        copy.watchWorkoutID = copy.id
+                    }
+                }
                 log.missEventID = eventID
                 log.missResolutionBefore = before
                 log.missReasonBefore = reasonBefore

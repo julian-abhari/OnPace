@@ -148,6 +148,13 @@ final class RealHealthDataSource: HealthDataSource, @unchecked Sendable {
         return samples.max { $0.startDate < $1.startDate }.map(Self.weight(from:))
     }
     
+    func queryLatestWeight(around date: Date) async throws -> WeightSample? {
+        let day = CalendarDay(date: date, timeZoneIdentifier: planTimeZoneIdentifier)
+        let start = day.dayOffset(-TrainingConstants.HealthSync.latestWeightDisplayLookbackDays).date
+        let samples = try await reader.quantitySamples(.bodyMass, in: DateInterval(start: start, end: day.nextDay.date))
+        return samples.max { $0.startDate < $1.startDate }.map(Self.weight(from:))
+    }
+    
     func queryWeightSamples(in range: ClosedRange<Date>) async -> [WeightSample] {
         guard let samples = try? await reader.quantitySamples(.bodyMass, in: DateInterval(start: range.lowerBound, end: range.upperBound)) else {
             return []

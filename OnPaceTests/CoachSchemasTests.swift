@@ -701,14 +701,7 @@ final class CoachSchemasTests: XCTestCase {
         let proposal = AdjustmentProposal(headline: "Test", rationale: "Test", operations: [])
         XCTAssertEqual(proposal.schemaVersion, 1)
         
-        let workoutDTO = WorkoutSpecDTO(
-            displayName: "Test",
-            location: .outdoor,
-            warmup: nil,
-            blocks: [],
-            cooldown: nil
-        )
-        // WorkoutSpecDTO doesn't have schemaVersion - it's nested in GeneratedWorkout
+        // WorkoutSpecDTO has no schemaVersion: it is nested in GeneratedWorkout.
         
         let weekly = WeeklyReviewOut(
             summary: "Test",

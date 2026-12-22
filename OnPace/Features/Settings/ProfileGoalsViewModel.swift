@@ -31,16 +31,18 @@ final class ProfileGoalsViewModel {
     }
 
     private let context: ModelContext
+    private let clock: Clock
     private var profile: UserProfile?
     private var weightGoal: Goal?
 
-    init(context: ModelContext) {
+    init(context: ModelContext, clock: Clock = SystemClock()) {
         self.context = context
+        self.clock = clock
         let profile = (try? context.fetch(FetchDescriptor<UserProfile>()))?.first
         self.profile = profile
         hasProfile = profile != nil
         units = profile?.units ?? .imperial
-        daysPerWeek = profile?.weeklyRunDaysAvailable ?? 3
+        daysPerWeek = Self.clampedDays(profile?.weeklyRunDaysAvailable ?? 3)
         longRunWeekday = profile?.longRunWeekday
         blockedWeekdays = Set(profile?.blockedWeekdays ?? [])
         easyPaceText = ""
@@ -86,6 +88,12 @@ final class ProfileGoalsViewModel {
         return units == .imperial ? Weight(pounds: value).kg : value
     }
 
+    /// Run days offered in Settings: the same range onboarding uses (G5 needs 2 non-run days; ORCHESTRATION decision 2).
+    static let runDaysRange = TrainingConstants.Guardrail.runDaysPerWeekRange
+
+    /// A value saved before the cap (or by an older build) is shown, and saved, inside the range.
+    static func clampedDays(_ days: Int) -> Int { min(max(days, runDaysRange.lowerBound), runDaysRange.upperBound) }
+
     // MARK: Validation (plausible ranges, not coaching)
 
     /// 3:00-12:00 per km is the plausible range for an easy pace.
@@ -102,6 +110,7 @@ final class ProfileGoalsViewModel {
 
     var scheduleError: String? {
         if let long = longRunWeekday, blockedWeekdays.contains(long) { return Strings.SettingsUI.errLongRunBlocked }
+        if !Self.runDaysRange.contains(daysPerWeek) { return Strings.SettingsUI.errRunDays(max: Self.runDaysRange.upperBound) }
         if daysPerWeek > 7 - blockedWeekdays.count { return Strings.SettingsUI.errTooManyDays }
         return nil
     }
@@ -110,6 +119,62 @@ final class ProfileGoalsViewModel {
         let trimmed = targetWeightText.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty { return nil }
         guard let kg = Self.parseWeightKg(trimmed, units: units), (30...300).contains(kg) else { return Strings.SettingsUI.errWeight }
+        return weightGuardrailError(targetKg: kg)
+    }
+
+    // MARK: Weight guardrails (G7, same rules as onboarding; ORCHESTRATION decision 3)
+
+    /// The latest logged body mass however old, for display with its date (nil: nothing synced from Health yet).
+    var latestWeight: (kg: Double, date: Date)? {
+        ((try? context.fetch(FetchDescriptor<BodyMassSample>(sortBy: [SortDescriptor(\.date, order: .reverse)]))) ?? []).first
+            .map { ($0.kg, $0.date) }
+    }
+
+    /// "176.0 lb, logged Dec 20, 2026", or nil with no weight.
+    var currentWeightText: String? {
+        guard let latest = latestWeight else { return nil }
+        let value = units == .imperial ? Weight(kg: latest.kg).pounds : latest.kg
+        let zone = ((try? context.fetch(FetchDescriptor<TrainingPlan>()))?.current)?.timeZoneIdentifier ?? TimeZone.current.identifier
+        return Strings.SettingsUI.currentWeightValue(String(format: "%.1f", value), unit: units == .imperial ? Strings.Units.pounds : Strings.Units.kilograms,
+                                                     date: Formatting.dayWithYear(latest.date, timeZoneIdentifier: zone))
+    }
+
+    /// The weight the goal is measured from: the latest logged body mass if it is recent enough for guardrail maths
+    /// (`weightLookbackDays`), else the weight the goal started at.
+    private var currentWeightKg: Double? {
+        if let latest = latestWeight,
+           clock.now.timeIntervalSince(latest.date) <= Double(TrainingConstants.HealthSync.weightLookbackDays) * 86_400 {
+            return latest.kg
+        }
+        return weightGoal?.startWeightKg
+    }
+
+    /// Guardrail text for an edited weight target; nil when the target is unchanged, fine, or cannot be checked
+    /// (no current weight / no date means no rate, no height means no BMI: unknown is never treated as 0).
+    private func weightGuardrailError(targetKg: Double) -> String? {
+        guard let weightGoal, weightChanged else { return nil }
+        let timeZone = ((try? context.fetch(FetchDescriptor<TrainingPlan>()))?.current)?.timeZoneIdentifier ?? TimeZone.current.identifier
+        let today = clock.calendarDayComponents(from: clock.now, in: timeZone)
+        let inputs = PlanValidationContext.bodyInputs(
+            currentKg: currentWeightKg, targetKg: targetKg,
+            targetDay: weightGoal.targetDate.map { CalendarDay(date: $0, timeZoneIdentifier: timeZone) },
+            today: today, heightCm: profile?.heightCm)
+        // A faster pace the user confirmed in the plan builder stays confirmed only up to the ceiling they confirmed.
+        let confirmedCeiling = weightGoal.maxWeeklyLossPercent / 100
+        let confirmed = confirmedCeiling > TrainingConstants.Guardrail.defaultMaxWeeklyLossPercent + 0.0000001
+            && (inputs.weeklyLossFraction ?? 0) <= confirmedCeiling + 0.0000001
+        let violations = PlanValidator().validateBodyGuardrails(context: PlanValidationContext(
+            today: today, requestedWeeklyWeightLossPercent: inputs.weeklyLossFraction, targetBMI: inputs.targetBMI,
+            confirmedAggressiveWeightLoss: confirmed))
+        for violation in violations {
+            switch violation {
+            case .weightLossRateExceeded(let weekly, _):
+                return weekly > TrainingConstants.Guardrail.hardCapWeeklyLossPercent + 0.0000001
+                    ? Strings.SettingsUI.errWeightTooFast : Strings.SettingsUI.errWeightFasterThanUsual
+            case .targetBMITooLow: return Strings.SettingsUI.errWeightTargetTooLow
+            default: continue
+            }
+        }
         return nil
     }
 
@@ -117,18 +182,37 @@ final class ProfileGoalsViewModel {
 
     var hasChanges: Bool {
         guard let profile else { return false }
-        let pace = easyPaceText.trimmingCharacters(in: .whitespaces).isEmpty ? nil : Self.parsePace(easyPaceText, units: units)
         if units != profile.units || daysPerWeek != profile.weeklyRunDaysAvailable || longRunWeekday != profile.longRunWeekday
             || blockedWeekdays != Set(profile.blockedWeekdays) { return true }
-        if !Self.sameOptional(pace, profile.easyPaceSecPerKm) { return true }
-        if let weightGoal {
-            let kg = targetWeightText.trimmingCharacters(in: .whitespaces).isEmpty ? nil : Self.parseWeightKg(targetWeightText, units: units)
-            if !Self.sameOptional(kg, weightGoal.targetWeightKg) { return true }
-        }
-        return false
+        return paceChanged || weightChanged
     }
 
-    private static func sameOptional(_ a: Double?, _ b: Double?, tolerance: Double = 0.5) -> Bool {
+    // A typed value counts as edited when it differs from what the field showed for the stored value, so rounding
+    // in the text ("176.9" for 80.27 kg) is never saved as a change, and a one-second or 0.1 lb edit always is.
+
+    private var paceChanged: Bool {
+        guard let profile else { return false }
+        let typed = easyPaceText.trimmingCharacters(in: .whitespaces)
+        let shown = Self.paceText(secPerKm: profile.easyPaceSecPerKm, units: units)
+        if typed.isEmpty { return !shown.isEmpty }
+        guard let value = Self.parsePace(typed, units: units) else { return true }
+        return !Self.same(value, Self.parsePace(shown, units: units), tolerance: Self.textTolerance)
+    }
+
+    private var weightChanged: Bool {
+        guard let weightGoal else { return false }
+        let typed = targetWeightText.trimmingCharacters(in: .whitespaces)
+        if typed.isEmpty { return false }   // an empty field leaves the goal as it is
+        guard let value = Self.parseWeightKg(typed, units: units) else { return true }
+        let shown = Self.parseWeightKg(Self.weightText(kg: weightGoal.targetWeightKg, units: units), units: units)
+        return !Self.same(value, shown, tolerance: Self.textTolerance)
+    }
+
+    /// Both fields are typed at fixed precision (1 s, 0.1 lb or kg), so two readings of the same text agree far
+    /// closer than this, and one step of the smallest typed unit is far above it.
+    static let textTolerance = 0.001
+
+    private static func same(_ a: Double?, _ b: Double?, tolerance: Double) -> Bool {
         switch (a, b) {
         case (nil, nil): true
         case let (x?, y?): abs(x - y) <= tolerance
@@ -157,10 +241,12 @@ final class ProfileGoalsViewModel {
         profile.weeklyRunDaysAvailable = daysPerWeek
         profile.longRunWeekday = longRunWeekday
         profile.blockedWeekdays = blockedWeekdays.sorted()
-        let paceTrimmed = easyPaceText.trimmingCharacters(in: .whitespaces)
-        profile.easyPaceSecPerKm = paceTrimmed.isEmpty ? nil : Self.parsePace(paceTrimmed, units: units)
-        if let weightGoal, !targetWeightText.trimmingCharacters(in: .whitespaces).isEmpty {
-            weightGoal.targetWeightKg = Self.parseWeightKg(targetWeightText, units: units)
+        if paceChanged {
+            let paceTrimmed = easyPaceText.trimmingCharacters(in: .whitespaces)
+            profile.easyPaceSecPerKm = paceTrimmed.isEmpty ? nil : Self.parsePace(paceTrimmed, units: units)
+        }
+        if let weightGoal, weightChanged, let kg = Self.parseWeightKg(targetWeightText, units: units) {
+            weightGoal.targetWeightKg = kg
         }
         do { try context.save() } catch { return false }
         loadGoals()

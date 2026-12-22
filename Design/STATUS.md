@@ -166,3 +166,42 @@ Fixed (review `coach-settings.md`, `ui-a11y.md`): B1 `PlanGateValidator` runs th
 Needs the real model server / device: JSON-schema mode and streaming against the real server (spike S2), ATS with the Tailscale IP, the `GET /models` probe on a real tailnet, and how real models word run comments and today notes.
 Fixed after review: `insertStepBackWeek.afterWeek` from the model is 1-based (like `W3`), converted to the 0-based `afterWeekIndex` in `PlanOperationMapper` (`< 1` rejected, unknown weeks rejected by `PlanValidator`); schema, system prompt and LLM_CONTRACT say so. Other week numbers crossing the boundary (snapshot `week`, `PlanPersonalizer` weeks, `weekNotes[].week`) are 1-based already; the weekly review carries none.
 Not changed (product/spec calls): temperature mapping (structured clamp 0.2-0.4, chat = setting + 0.3); `AdjustmentInputBuilder` never sets `pace`, so `signals.pace` is absent; the plan preview coach note cannot carry operations (no saved refs), the template plan is what is saved; the sample `PreviewData` plan already violates G2/G3 (the gate only refuses worsening); the WatchWindowPlanner test point (T6) belongs to the Health/Watch builder.
+
+---
+
+## Review fixes B1: Health sync and Watch (branch julian-abhari/nm-b1-sync)
+
+### Done
+- **Sync wired into the app (blocker).** New `SyncCoordinator` (`App/SyncCoordinator.swift`) builds `HealthSyncService` from the live `ModelContainer` and runs it on launch, on foreground, after Health access is granted (onboarding and Settings re-check), after a new plan is activated, and on pull-to-refresh in Today, Plan and Progress. Runs never overlap: a trigger that arrives mid-run folds into one follow-up pass. The coordinator publishes `healthState`, `lastSyncedAt`, `revision` and `watchMessage` for the UI. `detectMisses` is now synchronous, so SwiftData models never cross executors.
+- **Authorization and time zone.** Health state is refreshed on every pass and observable. Live Health services are built from the active plan's time zone and rebuilt when it changes; the `America/Chicago` defaults are gone (before a plan exists the services use the device zone, because no plan day exists yet).
+- **One Watch window.** `WatchWindow.desired` is the only desired-set implementation: rolling 7 days when the toggle is on, plus every run marked sent, minus moved/completed/skipped/paused/past runs. `WatchScheduleSync` reconciles on launch, foreground, plan activation, plan edits (apply, undo, move, skip) and Settings, and rewrites the `watchScheduledAt` markers from the result. A moved sent run carries its marker to the copy. Dead `Features/Watch/WatchWindow.swift` and its tests are deleted. Turning the toggle on requests scheduling permission; "not authorized" and "unavailable" have their own messages.
+- **Matching.** A manual unmatch sets `CompletedRun.userUnmatched` and sync no longer re-matches it; the adjacent-day "No" is stored in `CompletedRun.adjacentPromptDeclined`. Both are additive attributes with defaults (lightweight migration, tested against a store written with the old shape). One `MissEvent` per workout.
+- **Intake (spec §4).** An unchosen source is never picked arbitrarily (nil + choose prompt). Deficit math uses only logged days (>= 1 entry), not today, and excludes < 800 kcal days unless there are >= 3. Weight needs >= 2 samples per 7-day window or is "limited data".
+- **Easy-day pace guard.** When on, easy and long runs export with a heart-rate zone 2 alert on by-feel steps (`EasyPaceGuard`, applied for Today, Workout Detail, the window and reconcile).
+- **Moved runs (owner decision Dec 22 2026).** `.moved` neither counts nor breaks the consecutive-miss streak. Recorded in `ORCHESTRATION.md`.
+
+### Deviations / notes
+- `HEALTHKIT_WORKOUTKIT.md` is unchanged except where noted in `ORCHESTRATION.md`: the guard uses HR zone 2 (the spec allows "HR zone 2 or an optional alert").
+- Spec §7.1 "sent" markers: a run the user sent stays on the Watch after the toggle is turned off, as long as it is upcoming and planned.
+- Settings help text for the pace guard changed to describe the zone 2 alert.
+- `MissDetecting.detectMisses` lost `async` (protocol, detector, mock and tests).
+
+### Not fixed here
+- Runs without distance statistics (owner decision pending); observer queries / background delivery; duration never reaches the matcher (M6 third bullet); M8 weight rule is applied in the adjustment input builder only.
+- Test named `testMissDetector_busySickBusy_returns1` asserts 2 (sick is skipped, two counting misses). It is not about moves, so it was left as is.
+
+### Needs device verification
+- The sync path against real HealthKit (authorization refresh, anchored queries, background/foreground timing).
+- Scheduling permission prompt when the toggle is turned on; the Watch window rolling forward; moved/skipped runs disappearing from the Watch; the zone 2 alert showing on easy and long runs.
+- Pull-to-refresh and foreground sync on a device with real data; store migration on an existing install.
+
+
+## Settings, data handling, warnings and weight from Health (branch julian-abhari/nm-b4-settings)
+- **Delete all** now removes every SwiftData model (swept from `SchemaV1.models`), scheduled Watch workouts (failure is reported: data is still deleted and the toast tells the user to clear the Watch app), the app's UserDefaults domain, coach connection and key, plan-adjustment undo logs and the exported file, and resets the in-memory coach (`applyCoachConfig(LLMConfig())`).
+- **Export** is a readable summary (profile, goals, plan with weeks and workouts, runs), spec updated; fetch and write errors surface. The file is removed when the share sheet closes.
+- **Profile & goals:** weight target edits run the G7 rate and BMI checks (rate uses the latest Health weight only within 30 days, else the goal's start weight); 0.5-1.0%/week is accepted only up to a ceiling already confirmed in the plan builder. Run days 2-5 via `TrainingConstants.Guardrail.runDaysPerWeekRange` (saved 6-7 clamp to 5). Save tolerances compare against what the field showed (1 s, 0.1 lb/kg are edits; rounding is never saved).
+- **Weekly review** is rebuilt when the week's stats differ from the stored review. **Save to plan** keeps a Watch marker so the plan-edit reconcile replaces the old workout.
+- **Weight from Health:** goals step and builder read the latest weight on open and after a grant; shown with its date (also in Settings); older than 30 days it is shown but not used for guardrails; sync reads body mass and workouts from scratch when no local rows exist and keeps the newest weight past the 12-month backfill; missing weight explains how to check permission without saying denied.
+- Dead `TabRoots.swift`, `ShellContext` and unused Settings/Shell strings removed; one disclaimer string remains (`SettingsUI.disclaimer`, shown in Settings > About).
+- Zero warnings outside `OnPace/Coach`; 11 remain inside it (OpenAICompatibleClient: unused values, redundant casts, captured `pump`).
+- Open: onboarding's day picker still uses literal `2...5` (could adopt the constant); unused `Strings.Shell.coach*` kept for the coach builder; needs device check of weight read and Watch replace.

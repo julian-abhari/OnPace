@@ -137,6 +137,11 @@ enum TrainingConstants {
         
         /// G5: Rest days
         static let minRestDaysPerWeek: Int = 2
+        /// v1 run days per week: G5 needs at least `minRestDaysPerWeek` non-run days (ORCHESTRATION decision 2).
+        /// Onboarding and Settings both offer this range; a saved value outside it is clamped.
+        static let minRunDaysPerWeek: Int = 2
+        static let maxRunDaysPerWeek: Int = 7 - minRestDaysPerWeek
+        static let runDaysPerWeekRange: ClosedRange<Int> = minRunDaysPerWeek...maxRunDaysPerWeek
         static let maxConsecutiveRunDays: Int = 3
         
         
@@ -589,6 +594,15 @@ enum TrainingConstants {
         static let metersPerKilometer: Double = 1_000
     }
     
+    // MARK: Watch export (HEALTHKIT_WORKOUTKIT.md §6, §7)
+    
+    enum WatchExport {
+        /// Rolling window kept on the Watch: today plus the next 6 days (§7.1).
+        static let windowDays: Int = 7
+        /// Heart-rate zone alert added to easy and long runs when "Easy-day pace guard" is on (§6).
+        static let easyGuardHeartRateZone: Int = 2
+    }
+    
     // MARK: Health sync (HEALTHKIT_WORKOUTKIT.md §3, §4)
     
     enum HealthSync {
@@ -600,6 +614,9 @@ enum TrainingConstants {
         static let energyRefreshDays: Int = 7
         /// Look-back used to find "the latest weight" for a day.
         static let weightLookbackDays: Int = 30
+        /// The latest logged weight is shown (with its date) however old it is, up to this many days back. It feeds
+        /// guardrail maths only inside `weightLookbackDays`.
+        static let latestWeightDisplayLookbackDays: Int = 3_650
         /// Upper bound for one workout fetch.
         static let maxWorkoutsPerFetch: Int = 2_000
         /// Source key for samples whose bundle ID is unknown.
