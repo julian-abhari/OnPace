@@ -509,12 +509,14 @@ final class OpenAICompatibleClientTests: XCTestCase {
     }
     
     func test_http429_mapsToServerBusy() async {
+        let sleeper = RecordingSleeper()
         mockTransport = MockTransport(statusCode: 429)
         
         let client = OpenAICompatibleClient(
             config: config,
             apiKeyStorage: apiKeyStorage,
-            transport: mockTransport
+            transport: mockTransport,
+            sleeper: sleeper
         )
         
         let context = AdjustmentContext(snapshot: "{}")
@@ -558,16 +560,14 @@ final class OpenAICompatibleClientTests: XCTestCase {
             _ = try await client.generateAdjustmentProposal(context: context)
             XCTFail("Should have thrown after retry")
         } catch let error as LLMError {
-            // Should be a network-related error after retry exhausted
-            switch error {
-            case .networkError:
-                break  // Expected - URLError converted to networkError
-            default:
-                break  // Other errors also acceptable for offline scenario
+            guard case .unreachable(let message) = error else {
+                return XCTFail("Offline must surface as .unreachable, got \(error)")
             }
+            XCTAssertEqual(message, "Can't reach your coach. Is Tailscale on?")
         } catch {
             XCTFail("Expected LLMError, got \(error)")
         }
+        XCTAssertEqual(client.getConnectionStatus(), .offline(reason: "Can't reach your coach. Is Tailscale on?"))
         
         // Assert exactly 1 retry with 1 second delay (this is the key assertion)
         XCTAssertEqual(recordingSleeper.recordedDelays.count, 1, "Should have exactly 1 retry delay")
@@ -677,11 +677,14 @@ final class OpenAICompatibleClientTests: XCTestCase {
         do {
             _ = try await client.generateAdjustmentProposal(context: context)
             XCTFail("Should have thrown after retry")
+        } catch let error as LLMError {
+            guard case .serverError = error else { return XCTFail("Expected .serverError, got \(error)") }
         } catch {
-            // Expected to fail after retry
+            XCTFail("Expected LLMError, got \(error)")
         }
+        XCTAssertEqual(client.getConnectionStatus(), .error(message: "Server error 500"))
         
-        // Assert exactly 1 retry with 2 second delay (5xx treated as serverBusy)
+        // Assert exactly 1 retry with 2 second delay
         XCTAssertEqual(recordingSleeper.recordedDelays.count, 1, "Should have exactly 1 retry delay")
         XCTAssertEqual(recordingSleeper.recordedDelays[0], 2.0, "Retry delay should be 2 seconds")
         
@@ -834,6 +837,87 @@ final class OpenAICompatibleClientTests: XCTestCase {
         XCTAssertEqual(recordingSleeper.recordedDelays.count, 1)
         
         // Assert request was made twice (initial + retry)
+        XCTAssertEqual(transport.requestCount, 2)
+    }
+    
+        func test_http429_persistent_retriesOnceThenServerBusy() async {
+        let sleeper = RecordingSleeper()
+        let transport = RetryMockTransport(statusCodeSequence: [429, 429], responseBody: "")
+        let client = OpenAICompatibleClient(config: config, apiKeyStorage: apiKeyStorage, transport: transport, sleeper: sleeper)
+        do {
+            _ = try await client.generateAdjustmentProposal(context: AdjustmentContext(snapshot: "{}"))
+            XCTFail("Should have thrown")
+        } catch let error as LLMError {
+            guard case .serverBusy = error else { return XCTFail("Expected .serverBusy, got \(error)") }
+        } catch {
+            XCTFail("Expected LLMError, got \(error)")
+        }
+        XCTAssertEqual(sleeper.recordedDelays, [2.0])
+        XCTAssertEqual(transport.requestCount, 2)
+        XCTAssertEqual(client.getConnectionStatus(), .error(message: "Server busy"))
+    }
+    
+    func test_offline_thenSuccessOnRetry_returnsResultAndConnected() async throws {
+        let sleeper = RecordingSleeper()
+        let transport = FlakyOfflineTransport(failuresBeforeSuccess: 1, body: """
+        {"choices":[{"message":{"content":"{\\"schemaVersion\\":1,\\"headline\\":\\"Back online\\",\\"rationale\\":\\"ok\\",\\"operations\\":[],\\"safetyFlags\\":[\\"none\\"]}"}}]}
+        """)
+        let client = OpenAICompatibleClient(config: config, apiKeyStorage: apiKeyStorage, transport: transport, sleeper: sleeper)
+        let result = try await client.generateAdjustmentProposal(context: AdjustmentContext(snapshot: "{}"))
+        XCTAssertEqual(result.headline, "Back online")
+        XCTAssertEqual(sleeper.recordedDelays, [1.0])
+        XCTAssertEqual(transport.requestCount, 2)
+        guard case .connected = client.getConnectionStatus() else {
+            return XCTFail("Expected connected, got \(client.getConnectionStatus())")
+        }
+    }
+    
+    func test_http401_noRetry_statusIsCheckAPIKey() async {
+        let sleeper = RecordingSleeper()
+        let transport = MockTransport(statusCode: 401)
+        let client = OpenAICompatibleClient(config: config, apiKeyStorage: apiKeyStorage, transport: transport, sleeper: sleeper)
+        _ = try? await client.generateAdjustmentProposal(context: AdjustmentContext(snapshot: "{}"))
+        XCTAssertTrue(sleeper.recordedDelays.isEmpty)
+        XCTAssertEqual(transport.requestCount, 1)
+        XCTAssertEqual(client.getConnectionStatus(), .error(message: "Check API key"))
+    }
+    
+    func test_http404_statusIsModelOrURLNotFound() async {
+        let transport = MockTransport(statusCode: 404)
+        let client = OpenAICompatibleClient(config: config, apiKeyStorage: apiKeyStorage, transport: transport, sleeper: RecordingSleeper())
+        _ = try? await client.generateAdjustmentProposal(context: AdjustmentContext(snapshot: "{}"))
+        XCTAssertEqual(client.getConnectionStatus(), .error(message: "Model or URL not found"))
+    }
+    
+    func test_nonConnectivityURLError_noRetry_notUnreachable() async {
+        let sleeper = RecordingSleeper()
+        let transport = OfflineMockTransport(simulatedError: URLError(.badURL))
+        let client = OpenAICompatibleClient(config: config, apiKeyStorage: apiKeyStorage, transport: transport, sleeper: sleeper)
+        do {
+            _ = try await client.generateAdjustmentProposal(context: AdjustmentContext(snapshot: "{}"))
+            XCTFail("Should have thrown")
+        } catch let error as LLMError {
+            if case .unreachable = error { XCTFail("badURL is not an offline condition") }
+        } catch {
+            XCTFail("Expected LLMError, got \(error)")
+        }
+        XCTAssertTrue(sleeper.recordedDelays.isEmpty)
+        XCTAssertEqual(transport.requestCount, 1)
+    }
+    
+    func test_connectTimeout_isTreatedAsOffline_oneRetry() async {
+        let sleeper = RecordingSleeper()
+        let transport = OfflineMockTransport(simulatedError: TimeoutError())
+        let client = OpenAICompatibleClient(config: config, apiKeyStorage: apiKeyStorage, transport: transport, sleeper: sleeper)
+        do {
+            _ = try await client.generateAdjustmentProposal(context: AdjustmentContext(snapshot: "{}"))
+            XCTFail("Should have thrown")
+        } catch let error as LLMError {
+            guard case .unreachable = error else { return XCTFail("Expected .unreachable, got \(error)") }
+        } catch {
+            XCTFail("Expected LLMError, got \(error)")
+        }
+        XCTAssertEqual(sleeper.recordedDelays, [1.0])
         XCTAssertEqual(transport.requestCount, 2)
     }
     
@@ -1224,18 +1308,24 @@ final class OfflineMockTransport: LLMAuthenticatedTransport {
     }
 }
 
-// MARK: - LLMError Helper
-
-extension LLMError {
-    /// Check if this error represents an offline/unreachable condition.
-    var isOfflineType: Bool {
-        switch self {
-        case .networkError(let message):
-            return message.contains("Can't reach") || message.contains("offline")
-        case .timeout:
-            return true  // Timeout is treated as offline for retry purposes
-        default:
-            return false
-        }
+/// Fails with an offline URLError N times, then returns a 200 with the given body.
+final class FlakyOfflineTransport: LLMAuthenticatedTransport, @unchecked Sendable {
+    private let failuresBeforeSuccess: Int
+    private let body: String
+    private(set) var requestCount = 0
+    
+    init(failuresBeforeSuccess: Int, body: String) {
+        self.failuresBeforeSuccess = failuresBeforeSuccess
+        self.body = body
+    }
+    
+    func data(for request: URLRequest, timeoutSeconds: TimeInterval) async throws -> (Data, URLResponse) {
+        requestCount += 1
+        if requestCount <= failuresBeforeSuccess { throw URLError(.notConnectedToInternet) }
+        return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!)
+    }
+    
+    func stream(for request: URLRequest) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream(String.self) { $0.finish() }
     }
 }

@@ -217,29 +217,16 @@ final class StreamingTests: XCTestCase {
                 "data: {\"choices\":[{\"delta\":{\"content\":\"!\"}}]}",
                 "[DONE]"
             ],
-            cancelAfterLineCount: 1  // Cancel after first line
+            cancelAfterLineCount: 1  // stream is cut after the first line
         )
-        
-        let client = OpenAICompatibleClient(
-            config: config,
-            apiKeyStorage: apiKeyStorage,
-            transport: transport
-        )
-        
-        let messages = [ChatMessage(role: .user, content: "Test")]
+        let client = OpenAICompatibleClient(config: config, apiKeyStorage: apiKeyStorage, transport: transport)
         var chunks: [String] = []
         
-        do {
-            _ = try await client.chatStream(messages: messages, onChunk: { chunk in
-                chunks.append(chunk)
-            })
-            XCTFail("Expected CancellationError")
-        } catch is CancellationError {
-            // Expected - cancellation should keep partial text
-            XCTAssertEqual(chunks, ["Hello "])  // Only first chunk received before cancel
-        } catch {
-            XCTFail("Expected CancellationError, got \(error)")
-        }
+        let response = try await client.chatStream(messages: [ChatMessage(role: .user, content: "Test")], onChunk: { chunks.append($0) })
+        
+        XCTAssertEqual(chunks, ["Hello "])
+        XCTAssertEqual(response.text, "Hello", "final text is whitespace-trimmed by the thinking stripper")
+        XCTAssertTrue(response.wasCancelled)
     }
     
     func test_cancellationReturnsPartialAccumulatedText() async throws {
@@ -250,108 +237,90 @@ final class StreamingTests: XCTestCase {
                 "data: {\"choices\":[{\"delta\":{\"content\":\" Part 3\"}}]}",
                 "[DONE]"
             ],
-            cancelAfterLineCount: 2  // Cancel after second line
+            cancelAfterLineCount: 2
         )
+        let client = OpenAICompatibleClient(config: config, apiKeyStorage: apiKeyStorage, transport: transport)
         
-        let client = OpenAICompatibleClient(
-            config: config,
-            apiKeyStorage: apiKeyStorage,
-            transport: transport
-        )
+        let response = try await client.chatStream(messages: [ChatMessage(role: .user, content: "Test")], onChunk: { _ in })
         
-        let messages = [ChatMessage(role: .user, content: "Test")]
-        var chunks: [String] = []
-        
-        do {
-            let response = try await client.chatStream(messages: messages, onChunk: { chunk in
-                chunks.append(chunk)
-            })
-            // Even on cancellation, we should get the accumulated text back
-            XCTAssertEqual(response.text, "Part 1 Part 2")
-        } catch is CancellationError {
-            // The current implementation re-throws on cancellation
-            // This test documents the expected behavior: partial text should be preserved
-        } catch {
-            XCTFail("Unexpected error: \(error)")
-        }
+        XCTAssertEqual(response.text, "Part 1 Part 2")
+        XCTAssertTrue(response.wasCancelled)
     }
     
-    // MARK: - Timeout Tests (using MockSleeper for instant tests)
-    
-    func test_firstTokenTimeout_throwsAfterFirstTokenDeadline() async throws {
-        // This test verifies the timeout logic exists - actual timing would require real waiting
-        // The MockSleeper allows us to test without real delays
-        
-        let transport = MockByteStreamTransport(
-            streamLines: [
-                // No lines - simulates slow first token
-            ],
-            firstLineDelaySeconds: 46  // More than firstTokenTimeout (45s)
-        )
-        
-        let client = OpenAICompatibleClient(
-            config: config,
-            apiKeyStorage: apiKeyStorage,
-            transport: transport
-        )
-        
-        let messages = [ChatMessage(role: .user, content: "Test")]
-        
-        // Note: This test would need actual timing to verify timeout
-        // For now, we verify the code path exists through code review
-        // In a real test with MockSleeper, we could simulate time passing instantly
-        
-        do {
-            _ = try await client.chatStream(messages: messages) { _ in }
-            // Without real timing, this may complete or timeout depending on implementation
-        } catch is CancellationError {
-            // Stream finished without data - acceptable
-        } catch let error as LLMError {
-            switch error {
-            case .timeout:
-                // Expected - first token timeout
-                break
-            default:
-                // Other errors are also acceptable for this test
-                break
-            }
-        } catch {
-            // Other errors are acceptable for this test
-        }
+    func test_completedStream_isNotMarkedCancelled() async throws {
+        let transport = MockByteStreamTransport(streamLines: [
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}",
+            "[DONE]"
+        ])
+        let client = OpenAICompatibleClient(config: config, apiKeyStorage: apiKeyStorage, transport: transport)
+        let response = try await client.chatStream(messages: [ChatMessage(role: .user, content: "Test")], onChunk: { _ in })
+        XCTAssertEqual(response.text, "Hi")
+        XCTAssertFalse(response.wasCancelled)
     }
     
-    func test_idleTimeout_throwsAfterIdleDeadline() async throws {
-        // Similar to first-token timeout, this documents the expected behavior
+    // MARK: - Timeout Tests (gated sleeper: no real waiting)
+    
+    func test_firstTokenTimeout_firesWhenServerSendsNothing() async throws {
+        let sleeper = GatedSleeper()
+        let transport = ControlledStreamTransport()
+        let client = OpenAICompatibleClient(config: config, apiKeyStorage: apiKeyStorage, transport: transport, sleeper: sleeper)
         
-        let transport = MockByteStreamTransport(
-            streamLines: [
-                "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}",
-                // Long gap before next line (simulated by interLineDelaySeconds)
-            ],
-            interLineDelaySeconds: 31  // More than idleTimeout (30s)
-        )
+        let task = Task { try await client.chatStream(messages: [ChatMessage(role: .user, content: "Test")], onChunk: { _ in }) }
         
-        let client = OpenAICompatibleClient(
-            config: config,
-            apiKeyStorage: apiKeyStorage,
-            transport: transport
-        )
-        
-        let messages = [ChatMessage(role: .user, content: "Test")]
+        // Contract §8: first token deadline is 45 s.
+        await sleeper.waitForPendingSleep(seconds: 45)
+        sleeper.releaseAll(seconds: 45)
         
         do {
-            _ = try await client.chatStream(messages: messages) { _ in }
+            _ = try await task.value
+            XCTFail("Expected first-token timeout")
         } catch let error as LLMError {
-            switch error {
-            case .idleTimeout:
-                // Expected - idle timeout
-                break
-            default:
-                break
-            }
-        } catch {
-            // Other errors acceptable for this test
+            guard case .timeout = error else { return XCTFail("Expected .timeout, got \(error)") }
         }
+        XCTAssertEqual(client.getConnectionStatus(), .offline(reason: "Stream timeout"))
+    }
+    
+    func test_idleTimeout_firesAfterFirstTokenWhenServerStalls() async throws {
+        let sleeper = GatedSleeper()
+        let transport = ControlledStreamTransport()
+        let client = OpenAICompatibleClient(config: config, apiKeyStorage: apiKeyStorage, transport: transport, sleeper: sleeper)
+        let chunks = ChunkBox()
+        
+        let task = Task { try await client.chatStream(messages: [ChatMessage(role: .user, content: "Test")], onChunk: { chunks.append($0) }) }
+        
+        await sleeper.waitForPendingSleep(seconds: 45)
+        await transport.waitUntilStarted()
+        transport.send("data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}")
+        // After the first line the 45 s timer is replaced by the 30 s idle timer.
+        await sleeper.waitForPendingSleep(seconds: 30)
+        XCTAssertEqual(sleeper.cancelledSeconds, [45], "first-token timer must be cancelled once a line arrives")
+        sleeper.releaseAll(seconds: 30)
+        
+        do {
+            _ = try await task.value
+            XCTFail("Expected idle timeout")
+        } catch let error as LLMError {
+            guard case .idleTimeout = error else { return XCTFail("Expected .idleTimeout, got \(error)") }
+        }
+        XCTAssertEqual(chunks.values, ["Hello"], "text received before the stall was delivered")
+    }
+    
+    func test_activeStream_doesNotTimeOut_whenLinesKeepArriving() async throws {
+        let sleeper = GatedSleeper()
+        let transport = ControlledStreamTransport()
+        let client = OpenAICompatibleClient(config: config, apiKeyStorage: apiKeyStorage, transport: transport, sleeper: sleeper)
+        
+        let task = Task { try await client.chatStream(messages: [ChatMessage(role: .user, content: "Test")], onChunk: { _ in }) }
+        await transport.waitUntilStarted()
+        transport.send("data: {\"choices\":[{\"delta\":{\"content\":\"A\"}}]}")
+        await sleeper.waitForPendingSleep(seconds: 30)
+        transport.send("data: {\"choices\":[{\"delta\":{\"content\":\"B\"}}]}")
+        transport.send("[DONE]")
+        transport.finish()
+        
+        let response = try await task.value
+        XCTAssertEqual(response.text, "AB")
+        XCTAssertFalse(response.wasCancelled)
     }
     
     // MARK: - Thinking Tag Handling in Streaming
@@ -498,4 +467,97 @@ final class StreamingTests: XCTestCase {
         
         XCTAssertNotNil(response.text)
     }
+}
+
+
+// MARK: - Test helpers
+
+final class ChunkBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String] = []
+    func append(_ s: String) { lock.lock(); items.append(s); lock.unlock() }
+    var values: [String] { lock.lock(); defer { lock.unlock() }; return items }
+}
+
+/// Sleeper that suspends until the test releases it; cancelled sleeps throw like Task.sleep.
+final class GatedSleeper: Sleeper, @unchecked Sendable {
+    private let lock = NSLock()
+    private var pending: [(id: Int, seconds: TimeInterval, cont: CheckedContinuation<Void, Error>)] = []
+    private var cancelled: [TimeInterval] = []
+    private var requested: [TimeInterval] = []
+    private var nextID = 0
+    
+    var cancelledSeconds: [TimeInterval] { lock.lock(); defer { lock.unlock() }; return cancelled }
+    
+    func sleep(seconds: TimeInterval) async throws {
+        let id: Int = { lock.lock(); defer { lock.unlock() }; nextID += 1; requested.append(seconds); return nextID }()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+                lock.lock()
+                if Task.isCancelled {
+                    cancelled.append(seconds)
+                    lock.unlock()
+                    cont.resume(throwing: CancellationError())
+                } else {
+                    pending.append((id, seconds, cont))
+                    lock.unlock()
+                }
+            }
+        } onCancel: {
+            lock.lock()
+            if let i = pending.firstIndex(where: { $0.id == id }) {
+                let item = pending.remove(at: i)
+                cancelled.append(item.seconds)
+                lock.unlock()
+                item.cont.resume(throwing: CancellationError())
+            } else {
+                lock.unlock()
+            }
+        }
+    }
+    
+    func waitForPendingSleep(seconds: TimeInterval, file: StaticString = #filePath, line: UInt = #line) async {
+        for _ in 0..<2000 {
+            lock.lock(); let found = pending.contains { $0.seconds == seconds }; lock.unlock()
+            if found { return }
+            try? await Task.sleep(nanoseconds: 1_000_000)
+        }
+        XCTFail("No pending sleep of \(seconds) s", file: file, line: line)
+    }
+    
+    func releaseAll(seconds: TimeInterval) {
+        lock.lock()
+        let items = pending.filter { $0.seconds == seconds }
+        pending.removeAll { $0.seconds == seconds }
+        lock.unlock()
+        items.forEach { $0.cont.resume() }
+    }
+}
+
+/// Stream transport whose lines are pushed by the test; never finishes by itself.
+final class ControlledStreamTransport: LLMAuthenticatedTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: AsyncThrowingStream<String, Error>.Continuation?
+    
+    func data(for request: URLRequest, timeoutSeconds: TimeInterval) async throws -> (Data, URLResponse) {
+        throw URLError(.unsupportedURL)
+    }
+    
+    func stream(for request: URLRequest) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream(String.self) { cont in
+            self.lock.lock(); self.continuation = cont; self.lock.unlock()
+        }
+    }
+    
+    func waitUntilStarted(file: StaticString = #filePath, line: UInt = #line) async {
+        for _ in 0..<2000 {
+            lock.lock(); let started = continuation != nil; lock.unlock()
+            if started { return }
+            try? await Task.sleep(nanoseconds: 1_000_000)
+        }
+        XCTFail("Stream never started", file: file, line: line)
+    }
+    
+    func send(_ line: String) { lock.lock(); let c = continuation; lock.unlock(); c?.yield(line) }
+    func finish() { lock.lock(); let c = continuation; lock.unlock(); c?.finish() }
 }

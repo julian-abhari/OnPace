@@ -86,6 +86,14 @@ enum JSONMode: Sendable {
 struct ChatResponse: Sendable {
     let text: String
     let structuredPayload: Data?
+    /// True when the user stopped the stream; `text` holds the partial reply received so far.
+    let wasCancelled: Bool
+    
+    init(text: String, structuredPayload: Data?, wasCancelled: Bool = false) {
+        self.text = text
+        self.structuredPayload = structuredPayload
+        self.wasCancelled = wasCancelled
+    }
 }
 
 // MARK: - Context Types (simplified placeholders)
