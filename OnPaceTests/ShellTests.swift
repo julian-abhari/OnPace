@@ -116,7 +116,7 @@ final class PreviewDataTests: XCTestCase {
     func testActivePlanShape() throws {
         let container = PreviewData.container(.activePlan)
         let context = container.mainContext
-        XCTAssertEqual(try context.fetch(FetchDescriptor<Goal>()).count, 1, "goal")
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Goal>()).filter(\.isPrimary).count, 1, "primary goal (a secondary weight goal comes from the Progress sample history)")
         XCTAssertEqual(try context.fetch(FetchDescriptor<PlanWeek>()).count, 14, "weeks")
         let plans = try context.fetch(FetchDescriptor<TrainingPlan>())
         XCTAssertEqual(plans.count, 1)
@@ -125,7 +125,8 @@ final class PreviewDataTests: XCTestCase {
         let workouts = plans[0].allWorkouts
         XCTAssertEqual(workouts.filter { $0.status == .missed }.count, 1)
         XCTAssertGreaterThanOrEqual(workouts.filter { $0.status == .completed }.count, 3)
-        XCTAssertEqual(try context.fetch(FetchDescriptor<CompletedRun>()).count, workouts.filter { $0.status == .completed }.count)
+        // Every completed workout has its run; the Progress sample history adds earlier, unmatched runs on top.
+        XCTAssertEqual(try context.fetch(FetchDescriptor<CompletedRun>()).filter { $0.matchedPlannedWorkoutID != nil }.count, workouts.filter { $0.status == .completed }.count)
         let proposals = try context.fetch(FetchDescriptor<PlanAdjustment>())
         XCTAssertEqual(proposals.count, 1)
         XCTAssertEqual(proposals[0].status, .proposed)

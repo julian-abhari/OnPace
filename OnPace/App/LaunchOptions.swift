@@ -7,6 +7,10 @@
 //    -ui-coach connected|offline|notset|unknown   coach status (with -ui-scenario)
 //    -ui-skip-onboarding         start past the onboarding gate
 //    -ui-tab today|plan|coach|progress|settings
+//    -ui-generated-plan          (with -ui-scenario empty) save a plan built by the real TemplateEngine, as onboarding would
+//    -ui-open-workout today|quality   push Workout Detail for today's / the first quality workout
+//    -ui-sheet planBuilder|planAdjust   present a sheet at launch
+//    -ui-builder-step goals|fitness|preview   start the plan builder at a step with a half marathon chosen
 //
 
 import Foundation
@@ -20,6 +24,10 @@ struct LaunchOptions {
     var route: Route?
     /// -ui-chat "text" (or a chip name: workoutToday): sends it in the Coach chat at launch (screenshots).
     var chatPrompt: String?
+    var generatedPlan = false
+    var openWorkout: String?
+    var sheet: String?
+    var builderStep: String?
 
     static var current: LaunchOptions {
         #if DEBUG
@@ -57,6 +65,10 @@ struct LaunchOptions {
         case "generatedWorkout": options.route = DemoCoachClient.demoDraft.map { .generatedWorkoutPreview($0) }
         default: break
         }
+        options.generatedPlan = arguments.contains("-ui-generated-plan")
+        options.openWorkout = value(after: "-ui-open-workout")
+        options.sheet = value(after: "-ui-sheet")
+        options.builderStep = value(after: "-ui-builder-step")
         return options
     }
 }
