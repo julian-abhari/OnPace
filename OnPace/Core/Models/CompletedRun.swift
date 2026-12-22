@@ -24,6 +24,11 @@ final class CompletedRun {
     var matchedPlannedWorkoutID: UUID?
     var effortClass: EffortClass?
     var coachComment: String?
+    /// The user detached this run from a planned workout (Run Detail). Sync must not re-match it automatically.
+    /// Additive attribute with a default, so existing stores migrate with SwiftData's lightweight migration.
+    var userUnmatched: Bool = false
+    /// The user answered "No" to the adjacent-day prompt ("Did this count for Tuesday's run?"). Never asked again.
+    var adjacentPromptDeclined: Bool = false
     
     init(
         id: UUID = UUID(),

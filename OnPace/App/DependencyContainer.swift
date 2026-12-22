@@ -659,7 +659,7 @@ protocol MissDetecting: Sendable {
         plannedWorkouts: [PlannedWorkout],
         matchedRunIDs: Set<UUID>,
         unknownHistory: Bool
-    ) async -> [MissDetectionEvent]
+    ) -> [MissDetectionEvent]
     
     /// Count consecutive misses per spec §10: walk backward from latest, skip paused/skipped/sick/injured,
     /// STOP at any completed run, count trailing .missed.
@@ -675,7 +675,7 @@ final class MockMissDetector: MissDetecting, @unchecked Sendable {
         plannedWorkouts: [PlannedWorkout],
         matchedRunIDs: Set<UUID>,
         unknownHistory: Bool
-    ) async -> [MissDetectionEvent] {
+    ) -> [MissDetectionEvent] {
         
         if unknownHistory {
             return []  // Don't auto-mark when history is unknown

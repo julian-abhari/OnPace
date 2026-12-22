@@ -60,6 +60,7 @@ final class RunDetailViewModel {
     private(set) var matchState: RunMatchState = .extra
     private(set) var candidates: [MatchCandidate] = []
     private var promptDismissed = false
+    private var runModel: CompletedRun?
 
     init(runID: UUID, matcher: RunMatching) {
         self.runID = runID
@@ -76,6 +77,7 @@ final class RunDetailViewModel {
             phase = .notFound
             return
         }
+        runModel = model
         run = RunPoint(model)
         runDate = model.startDate
         avgHeartRate = model.avgHeartRate
@@ -100,7 +102,8 @@ final class RunDetailViewModel {
                 : (workout.targetDurationSeconds.map { $0 > 0 ? min(model.durationSeconds / $0, 1) : 1 } ?? 1)
             return .matched(summary(workout), ratio: ratio)
         }
-        guard !promptDismissed else { return .extra }
+        // A "No" is stored on the run, and a run the user detached is never prompted again.
+        guard !promptDismissed, !model.adjacentPromptDeclined, !model.userUnmatched else { return .extra }
         let views = workouts.map(PlannedWorkoutView.init(from:))
         let result = matcher.findMatch(runID: model.id, runStartDate: model.startDate, runDistanceMeters: model.distanceMeters,
                                        runDurationSeconds: model.durationSeconds, plannedWorkouts: views,
@@ -111,9 +114,10 @@ final class RunDetailViewModel {
         return .extra
     }
 
-    /// "No, leave it": hide the adjacent-day prompt for this visit.
+    /// "No, leave it": remembered on the run, so the prompt does not come back on the next visit. The caller saves.
     func dismissPrompt() {
         promptDismissed = true
+        runModel?.adjacentPromptDeclined = true
         if case .adjacentPrompt = matchState { matchState = .extra }
     }
 

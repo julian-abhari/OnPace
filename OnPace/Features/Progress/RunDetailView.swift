@@ -164,7 +164,7 @@ struct RunDetailScreen: View {
             Label(Strings.ProgressUI.matchPrompt(plan.title, plan.dayText), systemImage: "questionmark.circle.fill")
                 .font(AppFont.headline).foregroundStyle(ThemeColors.info)
             Button(Strings.ProgressUI.matchYes) { confirmPrompt(plan.id, run: run) }.buttonStyle(.primary)
-            Button(Strings.ProgressUI.matchNo) { withAnimation(Motion.quick) { model.dismissPrompt() } }.buttonStyle(.secondary)
+            Button(Strings.ProgressUI.matchNo) { withAnimation(Motion.quick) { model.dismissPrompt() }; try? modelContext.save() }.buttonStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Spacing.md)
