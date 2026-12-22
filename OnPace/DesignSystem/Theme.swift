@@ -3,7 +3,7 @@
 //  OnPace
 //
 //  Design tokens: colour, spacing, radius, shadow, typography, motion.
-//  One accent colour (coral) with light/dark variants from Assets.xcassets.
+//  One accent colour (leaf green) with light/dark variants from Assets.xcassets.
 //  Every view in the app should build from these tokens, not raw numbers or colours.
 //
 

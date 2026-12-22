@@ -11,7 +11,7 @@ Conventions: units shown per user setting (miles default); stored in meters/seco
 
 ### A.1 Visual language
 - Calm, confident, forward-moving. Generous whitespace, large numerals for key metrics, SF Symbols, system fonts (SF Pro, rounded for numerals).
-- One accent color (suggest a warm coral or forest green); status never conveyed by color alone (icon + label).
+- One accent color: a rich, bright leaf green (light `#177A32`, dark `#62E27C`), with an earthy plant-based palette for phases (moss, deep teal, plum, raspberry, honey). Native SwiftUI look otherwise. Status never conveyed by color alone (icon + label).
 - Full dark mode and Dynamic Type support.
 
 ### A.2 Tone of copy
