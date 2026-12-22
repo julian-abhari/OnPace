@@ -90,7 +90,9 @@ enum AdjustmentChangeBuilder {
 /// The single door every proposal must pass (hard rule 1). Wraps `PlanValidator`: operations are legal only if
 /// the validator reports no violation that the current plan did not already have. For plans the app generated
 /// the baseline is empty, so this is exactly `.valid`. A plan that already breaks a rule (hand-edited or
-/// imported) can still be eased, but an adjustment can never introduce or worsen a violation.
+/// imported) can still be eased, but an adjustment can never introduce a violation: baseline and result are
+/// compared by `PlanViolation.identity` (rule + week/workout), not by the numbers inside, because any edit in a
+/// week changes those numbers.
 struct AdjustmentGate {
     private let validator: PlanValidator
 
@@ -102,9 +104,9 @@ struct AdjustmentGate {
         guard !operations.isEmpty, operations.count <= TrainingConstants.Adjust.maxOperations else {
             return [.invalidOperation(reason: "operation count must be 1...\(TrainingConstants.Adjust.maxOperations)")]
         }
-        let baseline = validator.validate(plan: plan, context: context).violations
+        let baseline = Set(validator.validate(plan: plan, context: context).violations.map(\.identity))
         return validator.validate(operations: operations, currentPlan: plan, context: context).violations
-            .filter { !baseline.contains($0) }
+            .filter { !baseline.contains($0.identity) }
     }
 
     func isValid(_ operations: [PlanOperation], plan: PlanSnapshot, context: PlanValidationContext) -> Bool {

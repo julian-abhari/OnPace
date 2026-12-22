@@ -61,8 +61,15 @@ struct WeekSnapshot: Equatable {
         self.workouts = workouts.sorted { $0.date.date < $1.date.date }
     }
 
+    /// Live run days only (`WorkoutStatus.isLive`): a moved original, a missed or a skipped run is not part of the plan
+    /// as it stands, so it counts toward no volume, share, hard-session or rest-day rule.
     var runDays: [WorkoutSnapshot] {
-        workouts.filter { $0.type.isRunningDay }
+        workouts.filter { $0.type.isRunningDay && $0.status.isLive }
+    }
+
+    /// Workouts a step-back week is built from: the live, non-rest ones.
+    var liveWorkouts: [WorkoutSnapshot] {
+        workouts.filter { $0.status.isLive }
     }
 
     var hardSessions: [WorkoutSnapshot] {

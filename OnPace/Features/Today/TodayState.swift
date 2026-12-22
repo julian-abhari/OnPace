@@ -79,7 +79,7 @@ enum TodayStateBuilder {
 
         let weekDays = weekStrip(plan: plan, today: today, workouts: workouts)
         let weekWorkouts = workouts.filter { w in weekDays.contains { $0.day == day(of: w) } }
-        let target = weekWorkouts.filter { $0.type != .rest }.reduce(0) { $0 + $1.targetDistanceMeters }
+        let target = weekWorkouts.filter { $0.type != .rest && $0.status.isLive }.reduce(0) { $0 + $1.targetDistanceMeters }
         let done = weekWorkouts.filter { $0.status == .completed }.reduce(0) { sum, workout in
             sum + (runs.first { $0.id == workout.matchedRunID }?.distanceMeters ?? workout.targetDistanceMeters)
         }

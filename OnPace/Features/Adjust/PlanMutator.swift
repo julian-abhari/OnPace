@@ -109,10 +109,12 @@ struct PlanMutator {
 
     private mutating func insertStepBack(afterWeekIndex after: Int, factor: Double, log: inout AdjustmentUndoLog, changed: inout [UUID]) {
         let sorted = plan.weeks.sorted { $0.index < $1.index }
-        guard let anchor = sorted.first(where: { $0.index == after }) ?? sorted.last else { return }
+        guard let anchor = sorted.first(where: { $0.index == after }) else { return }
         let anchorStart = CalendarDay(date: anchor.startDate, timeZoneIdentifier: tz)
         var copies: [PlannedWorkout] = []
-        for w in anchor.workouts.sorted(by: { $0.date < $1.date }) where w.type != .rest {
+        // Only the week's live workouts are copied (`WorkoutStatus.isLive`, same set the validator simulates): a moved
+        // original is represented by its planned copy, and missed/skipped runs are not plan. Never double a workout.
+        for w in anchor.workouts.sorted(by: { $0.date < $1.date }) where w.type != .rest && w.status.isLive {
             let hard = w.type.isHardSession
             let type: RunType = hard ? .easy : w.type
             let meters = (w.targetDistanceMeters * factor / 100).rounded() * 100
@@ -172,7 +174,7 @@ struct PlanMutator {
 
     static func recomputeWeekTargets(_ plan: TrainingPlan) {
         for week in plan.weeks {
-            week.targetDistanceMeters = week.workouts.filter { $0.type.isRunningDay && $0.status != .paused }
+            week.targetDistanceMeters = week.workouts.filter { $0.type.isRunningDay && $0.status.isLive }
                 .reduce(0) { $0 + $1.targetDistanceMeters }
         }
     }

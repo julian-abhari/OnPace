@@ -308,11 +308,16 @@ final class PlanSetupModel {
 
     // MARK: - Generation
 
+    /// Days since the last run from Health history; 0 when history is unknown (never guessed, so no ramp).
+    var measuredGapDays: Int {
+        if case .found(let found) = history { return max(found.daysSinceLastRun, 0) }
+        return 0
+    }
+
     func makeParameters() -> PlanParameters {
         let primary = primaryGoal ?? .maintain
         let secondary = Set(secondaryGoals)
-        let gap: Int
-        if case .found(let found) = history { gap = found.daysSinceLastRun } else { gap = 0 }
+        let gap = measuredGapDays
         return PlanParameters(
             raceDistance: raceDistance,
             raceDate: raceDistance == nil ? nil : raceDate,
@@ -327,7 +332,7 @@ final class PlanSetupModel {
             timeZoneIdentifier: timeZoneIdentifier,
             startDate: CalendarDay(date: startDate, timeZoneIdentifier: timeZoneIdentifier),
             weightGoalActive: primary == .loseWeight || secondary.contains(.loseWeight),
-            returningAfterGapDays: experience == .returning,
+            returningAfterGapDays: gap > SetupDefaults.returningGapDays,
             gapDays: gap,
             goalKind: primary,
             secondaryGoalKinds: secondary)
@@ -349,7 +354,13 @@ final class PlanSetupModel {
     var issue: SetupIssue? { if case .failed(let issue) = generation { issue } else { nil } }
 
     var warningTexts: [String] {
-        generatedPlan?.warnings.map { SetupWarningText.text($0, units: units) } ?? []
+        guard let generated = generatedPlan else { return [] }
+        var texts = generated.warnings.map { SetupWarningText.text($0, units: units) }
+        // A return ramp is never silent: say it in the preview (spec §10).
+        for modifier in generated.modifiers {
+            if case .returnRamp(let weeks) = modifier { texts.insert(Strings.Setup.noteReturnRamp(weeks: weeks, gapDays: measuredGapDays), at: 0) }
+        }
+        return texts
     }
 
     // MARK: Feasibility (spec: TRAINING_TEMPLATES §4)
@@ -364,7 +375,7 @@ final class PlanSetupModel {
         }
         let input = FeasibilityInput(
             efforts: efforts, today: today, targetTimeSeconds: target, goalDistanceMeters: distance.meters,
-            weeksAvailable: weeks, experienceLevel: experience, isReturningAfterGap: experience == .returning,
+            weeksAvailable: weeks, experienceLevel: experience, isReturningAfterGap: measuredGapDays > SetupDefaults.returningGapDays,
             easyPaceSecPerKm: easyPaceSecPerKm)
         return try? FeasibilityChecker().check(input: input)
     }

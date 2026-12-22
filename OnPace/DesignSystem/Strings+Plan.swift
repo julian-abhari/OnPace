@@ -138,6 +138,9 @@ extension Strings {
         static func warnExtended(extra: Int) -> String { "You have time to spare, so \(extra) easy base weeks come first." }
         static func warnLongRunMoved(_ day: String) -> String { "Your long run moved to \(day) so the plan ends on race day." }
         static func warnDaysSet(_ days: Int) -> String { "This plan uses \(days) run days a week." }
+        static func noteReturnRamp(weeks: Int, gapDays: Int) -> String {
+            "It has been \(gapDays) days since your last run, so the first \(weeks) \(weeks == 1 ? "week eases" : "weeks ease") you back in with shorter, easier runs."
+        }
         static func warnLongRunReach(_ distance: String) -> String { "Your target long run is a stretch in this time. The plan builds to \(distance)." }
 
         // Feasibility

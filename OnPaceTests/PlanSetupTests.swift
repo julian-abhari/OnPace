@@ -240,6 +240,24 @@ final class PlanGenerationFlowTests: XCTestCase {
         XCTAssertEqual(m.makeParameters().gapDays, 20)
     }
 
+    func testDefaultReturningWithUnknownHistoryAddsNoRamp() {
+        let m = model { $0.toggleFocus(.maintain) }
+        XCTAssertEqual(m.experience, .returning, "the default experience")
+        XCTAssertEqual(m.makeParameters().gapDays, 0)
+        XCTAssertFalse(m.makeParameters().returningAfterGapDays)
+        XCTAssertEqual(m.generatedPlan?.modifiers, [])
+        XCTAssertEqual(m.warningTexts, [])
+        m.applyHistory(.unknown)
+        XCTAssertEqual(m.generatedPlan?.modifiers, [])
+    }
+
+    func testMeasuredGapAddsRampAndPreviewSaysSo() {
+        let m = model { $0.toggleFocus(.maintain) }
+        m.applyHistory(.found(FitnessHistory(weeklyMeters: 20_000, daysSinceLastRun: 20, typicalPaceSecPerKm: 360, runsPerWeek: 3, runCount: 12)))
+        XCTAssertEqual(m.generatedPlan?.modifiers, [.returnRamp(weeks: 3)])
+        XCTAssertEqual(m.warningTexts.first, "It has been 20 days since your last run, so the first 3 weeks ease you back in with shorter, easier runs.")
+    }
+
     func testPaceStepIsFiveSecondsInDisplayUnit() {
         let metric = PlanSetupModel(mode: .onboarding, now: sampleNow, timeZoneIdentifier: chicago, units: .metric)
         let before = metric.easyPaceSecPerKm

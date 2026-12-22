@@ -578,8 +578,9 @@ struct TemplateEngine {
     /// Volume factors for the first weeks back, from the gap in days (spec §10).
     static func returnRampFactors(for parameters: PlanParameters) -> [Double] {
         typealias Ramp = TrainingConstants.ReturnRamp
-        var gap = parameters.gapDays
-        if gap == 0 && parameters.returningAfterGapDays { gap = Ramp.assumedGapDaysWhenFlagged }
+        // Only a measured gap (run history) ramps. `experience == .returning` or `returningAfterGapDays` with an unknown
+        // history (gapDays 0) never adds a ramp: guessing a gap would cut a regular runner's first weeks to 50-80%.
+        let gap = parameters.gapDays
         if gap <= Ramp.maxGapContinueDays { return [] }
         if gap <= Ramp.maxGap4to7Days { return Ramp.gap4to7DaysFactors }
         if gap <= Ramp.maxGap8to14Days { return Ramp.gap8to14DaysFactors }
