@@ -297,3 +297,64 @@ final class TodayCoachNoteTests: XCTestCase {
         XCTAssertEqual(client.calls.count, 0)
     }
 }
+
+// MARK: - Plan preview coach note (SCREENS B5)
+
+@MainActor
+final class PlanPersonalizerTests: XCTestCase {
+    private var deps: DependencyContainer!
+    private var model: PlanSetupModel!
+
+    override func setUp() async throws {
+        deps = DependencyContainer.mock()
+        let now = Date(timeIntervalSince1970: 1_766_300_000)   // Dec 2025/2026 range: only the shape matters here
+        model = PlanSetupModel(mode: .onboarding, now: now, timeZoneIdentifier: "America/Chicago")
+        model.selectRace(.tenK)
+        model.regenerate()
+        XCTAssertNotNil(model.generatedPlan, "fixture: the default inputs generate a plan")
+    }
+
+    private func tweaks(_ summary: String, ops: String = "") -> String {
+        #"{"schemaVersion":1,"summary":"\#(summary)","weekNotes":[],"operations":[\#(ops)]}"#
+    }
+
+    func test_snapshot_isAggregatesOnly_withOneEntryPerWeek() throws {
+        let json = PlanPersonalizer.snapshot(for: model, generated: model.generatedPlan!)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        XCTAssertEqual(object["race"] as? String, RaceDistanceType.tenK.rawValue)
+        XCTAssertEqual((object["weeks"] as? [[String: Any]])?.count, model.generatedPlan!.plan.weeks.count)
+        XCTAssertEqual(object["units"] as? String, "imperial")
+        XCTAssertNil(object["workouts"])
+    }
+
+    func test_connected_returnsTheCoachsSummary() async {
+        deps.llmClient = ScriptedLLMClient(raw: [tweaks("A gentle build that respects your return to running.")])
+        let note = await PlanPersonalizer.note(for: model, deps: deps)
+        XCTAssertEqual(note, "A gentle build that respects your return to running.")
+    }
+
+    func test_notConfigured_returnsNil_withoutACall() async {
+        let client = ScriptedLLMClient([])
+        client.connectionStatus = .notConfigured
+        deps.llmClient = client
+        let note = await PlanPersonalizer.note(for: model, deps: deps)
+        XCTAssertNil(note)
+        XCTAssertEqual(client.calls.count, 0)
+    }
+
+    func test_offline_returnsNil() async {
+        deps.llmClient = ScriptedLLMClient([.failure(LLMError.unreachable("offline"))])
+        let note = await PlanPersonalizer.note(for: model, deps: deps)
+        XCTAssertNil(note)
+    }
+
+    func test_operations_areNeverAccepted_andCalorieTextIsRejected() async {
+        let op = #"{"op":"scaleDistance","ref":"W1-D1","factor":0.9}"#
+        deps.llmClient = ScriptedLLMClient(raw: [tweaks("Lighter start.", ops: op), tweaks("Lighter start.", ops: op)])
+        let withOps = await PlanPersonalizer.note(for: model, deps: deps)
+        XCTAssertNil(withOps, "the preview has no saved refs, so operations never apply")
+        deps.llmClient = ScriptedLLMClient(raw: [tweaks("Eat 1,300 calories a day."), tweaks("Eat 1,300 calories a day.")])
+        let calories = await PlanPersonalizer.note(for: model, deps: deps)
+        XCTAssertNil(calories)
+    }
+}

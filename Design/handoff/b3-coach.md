@@ -17,12 +17,13 @@ Test commands (scripts live in the session scratchpad; re-create if gone):
 - m6 orphan </think> stripped (ThinkingStripper); T3 hollow client tests replaced with real ones (json ladder + remembered mode, transport timeout -> offline + 1 retry, think strip incl. orphan)
 - Surface 1: Plan Adjust "Ask coach" / "Ask coach again" (PlanAdjustViewModel.askCoach; stores a `.coach` PlanAdjustment only after the gate; pain/illness never calls the coach; offline keeps the rules proposal). Tests: PlanAdjustCoachTests.
 - Surface 2: Run Detail coach comment on demand (RunCommentGenerator, CoachRunComment.swift; chat-style calorie/medical guard); Surface 3: Today coach note (TodayCoachNoteModel, cached per day, template why fallback, validated suggestion -> proposed PlanAdjustment). Tests in PlanAdjustCoachTests.swift (RunCommentTests, TodayCoachNoteTests).
+- Surface 4: plan preview coach note (PlanPersonalizer; aggregates-only snapshot, ops never accepted because the preview has no saved refs - REPORT as limitation); Surface 5: onboarding coach step (OnboardingCoachConnection, reuses CoachConnectionViewModel, collapsed/skippable). Tests: PlanPersonalizerTests.
 
 ## In progress
 - (nothing uncommitted)
 
 ## Next
-2. Surfaces left: plan personalization note in plan preview (ops NOT applied: preview has no saved refs; report), onboarding coach step (inline form reusing CoachConnectionViewModel)
+2. (surfaces all done)  note in plan preview (ops NOT applied: preview has no saved refs; report), onboarding coach step (inline form reusing CoachConnectionViewModel)
 3. ui-a11y M5 (status probe), then STATUS.md + final full test run
 
 ## Gotchas / decisions

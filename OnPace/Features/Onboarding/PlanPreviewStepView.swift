@@ -12,6 +12,8 @@ struct PlanPreviewStepView: View {
     @Bindable var model: PlanSetupModel
     @State private var expandedWeek: Int?
     @State private var keepGoal = false
+    @State private var coachNote: String?
+    @Environment(DependencyContainer.self) private var deps
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -22,6 +24,10 @@ struct PlanPreviewStepView: View {
             case .failed(let issue): failure(issue)
             case .idle: SkeletonCard(lines: 4)
             }
+        }
+        .task(id: model.generatedPlan?.plan.id) {
+            coachNote = nil
+            coachNote = await PlanPersonalizer.note(for: model, deps: deps)
         }
     }
 
@@ -64,6 +70,10 @@ struct PlanPreviewStepView: View {
             .accessibilityElement(children: .combine)
             goalChips
             FlowPhasePills(phases: PlanSummaries.phases(plan))
+            if let coachNote {
+                Label(coachNote, systemImage: "sparkles").font(AppFont.callout).foregroundStyle(ThemeColors.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Label(Strings.Setup.builtFromTemplate, systemImage: "doc.text").font(AppFont.callout).foregroundStyle(ThemeColors.textSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
