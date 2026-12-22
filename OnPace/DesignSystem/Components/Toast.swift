@@ -19,6 +19,7 @@ struct ToastMessage: Equatable, Identifiable {
 
 private struct ToastModifier: ViewModifier {
     @Binding var message: ToastMessage?
+    let bottomInset: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -35,7 +36,7 @@ private struct ToastModifier: ViewModifier {
                     .overlay(Capsule().strokeBorder(ThemeColors.separator.opacity(0.5), lineWidth: 0.5))
                     .shadow(color: .black.opacity(ShadowStyle.raised.opacity), radius: ShadowStyle.raised.radius, y: ShadowStyle.raised.y)
                     .padding(.horizontal, Spacing.screenMargin)
-                    .padding(.bottom, Spacing.md)
+                    .padding(.bottom, bottomInset)
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     .allowsHitTesting(false)
                     .accessibilityElement(children: .ignore)
@@ -55,7 +56,10 @@ private struct ToastModifier: ViewModifier {
 
 extension View {
     /// Shows `message` for 2 seconds at the bottom of the view without blocking touches, then clears it.
-    func toast(_ message: Binding<ToastMessage?>) -> some View { modifier(ToastModifier(message: message)) }
+    /// `bottomInset` lifts it above a tab bar when attached to a TabView.
+    func toast(_ message: Binding<ToastMessage?>, bottomInset: CGFloat = Spacing.md) -> some View {
+        modifier(ToastModifier(message: message, bottomInset: bottomInset))
+    }
 }
 
 #Preview("Light") { ToastGallery() }

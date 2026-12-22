@@ -189,3 +189,34 @@ enum PreviewData {
             activeEnergyKcal: meters / 1000 * 62, matchedPlannedWorkoutID: workout.id, effortClass: .easy)
     }
 }
+
+// MARK: - Preview environment
+
+import SwiftUI
+
+extension PreviewData {
+    /// Mock services with a fixed clock at the sample "today" (09:00 plan time) and the given coach status.
+    static func dependencies(coach: CoachConnectionStatus = .notConfigured) -> DependencyContainer {
+        let deps = DependencyContainer.mock()
+        deps.clock = MockClock(referenceDate: today.date.addingTimeInterval(9 * 3600))
+        let llm = MockLLMClient()
+        llm.connectionStatus = coach
+        deps.llmClient = llm
+        return deps
+    }
+}
+
+extension View {
+    /// Injects everything a screen needs in a preview: sample data, router, services.
+    ///
+    ///     #Preview { TodayScreen().previewEnvironment() }
+    ///     #Preview("Empty") { TodayScreen().previewEnvironment(.noPlan, coach: .offline(reason: "x")) }
+    @MainActor
+    func previewEnvironment(_ scenario: PreviewData.Scenario = .activePlan,
+                            coach: CoachConnectionStatus = .connected(latencyMs: 180)) -> some View {
+        self
+            .modelContainer(PreviewData.container(scenario))
+            .environment(AppRouter())
+            .environment(PreviewData.dependencies(coach: coach))
+    }
+}

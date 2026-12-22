@@ -10,19 +10,37 @@ import SwiftData
 
 @main
 struct OnPaceApp: App {
-    var sharedModelContainer: ModelContainer = {
-        do {
-            return try ModelContainerFactory.makeLiveContainer()
-        } catch {
-            fatalError("Could not create ModelContainer: \(error)")
+    private let container: ModelContainer
+    private let dependencies: DependencyContainer
+    @State private var router = AppRouter()
+
+    init() {
+        let launch = LaunchOptions.current
+        if let scenario = launch.scenario {
+            // UI testing / screenshots: in-memory sample data and mock services, nothing touches the real store.
+            container = MainActor.assumeIsolated { PreviewData.container(scenario) }
+            dependencies = PreviewData.dependencies(coach: launch.coach)
+        } else {
+            do {
+                container = try ModelContainerFactory.makeLiveContainer()
+            } catch {
+                fatalError("Could not create ModelContainer: \(error)")
+            }
+            dependencies = DependencyContainer.live
+            dependencies.configureLiveServices()
         }
-    }()
+        let router = AppRouter()
+        if launch.skipOnboarding { router.deferOnboarding() }
+        if let tab = launch.tab { router.selectedTab = tab }
+        _router = State(initialValue: router)
+    }
 
     var body: some Scene {
         WindowGroup {
-            AppRouterView()
+            AppShell()
+                .modelContainer(container)
+                .environment(router)
+                .environment(dependencies)
         }
     }
 }
-
-

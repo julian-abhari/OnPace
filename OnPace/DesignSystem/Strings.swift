@@ -427,6 +427,14 @@ enum Strings {
         static let coachEmptyTitle = "Coach is optional"
         static let coachEmptyMessage = "Your plan and workouts work on their own. Connect a coach to chat, get weekly reviews and ask for ideas."
         static let coachSetUp = "Set up coach"
+        static let coachReadyTitle = "Ask your coach"
+        static let coachReadyMessage = "Chat, weekly reviews and workout ideas will live here."
+        static let restDayMessage = "Rest is part of the plan. Recover well and come back ready."
+        static func weeksCount(_ n: Int) -> String { "\(n) weeks" }
+        static func weekNumber(_ n: Int) -> String { "Week \(n)" }
+        static let thisWeek = "This week"
+        static let runsLogged = "Runs logged"
+        static let totalDistance = "Total distance"
         static let coachWorksWithout = "Works without a coach"
 
         static let progressEmptyTitle = "Your first run lands here"

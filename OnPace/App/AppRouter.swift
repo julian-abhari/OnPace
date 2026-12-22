@@ -2,247 +2,168 @@
 //  AppRouter.swift
 //  OnPace
 //
-//  Tab + sheet routing for Next Mile
+//  Tabs, typed push routes, typed sheet routes, onboarding gate, global toast and confirmation.
+//  Screens never build navigation themselves: they call `router.push(...)`, `router.present(...)`, etc.
 //
 
 import SwiftUI
-import Combine
+import Observation
 
-final class AppRouter: ObservableObject {
-    // MARK: - Tab Selection
-    
-    enum Tab: Int, CaseIterable {
-        case today = 0
-        case plan
-        case coach
-        case progress
-        case settings
-        
+// MARK: - Routes
+
+/// Wraps a generated workout so it can travel in a hashable route.
+struct GeneratedWorkoutDraft: Hashable {
+    let id = UUID()
+    let spec: WorkoutSpec
+    static func == (l: Self, r: Self) -> Bool { l.id == r.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+/// Pushed screens. Each belongs to a home tab; `AppRouter.open(_:)` switches to it.
+enum Route: Hashable {
+    case workoutDetail(id: UUID)
+    case runDetail(id: UUID)
+    case weeklyReview
+    case coachConnection
+    case healthAndWatch
+    case profileAndGoals
+    case generatedWorkoutPreview(GeneratedWorkoutDraft)
+
+    /// The tab this route lives in when opened from outside a stack (deep link, notification, shortcut).
+    var homeTab: AppRouter.Tab {
+        switch self {
+        case .workoutDetail: .today
+        case .runDetail: .progress
+        case .weeklyReview, .generatedWorkoutPreview: .coach
+        case .coachConnection, .healthAndWatch, .profileAndGoals: .settings
+        }
+    }
+}
+
+/// Modal sheets. Presented with `router.present(_:)`; the shell wraps each in a NavigationStack.
+enum SheetRoute: Hashable, Identifiable {
+    case planAdjust
+    case missedRun(workoutID: UUID)
+    case watchExport(workoutID: UUID)
+    case permissionExplainer(PermissionKind)
+    case planBuilder
+
+    var id: String {
+        switch self {
+        case .planAdjust: "planAdjust"
+        case .missedRun(let id): "missedRun-\(id)"
+        case .watchExport(let id): "watchExport-\(id)"
+        case .permissionExplainer(let kind): "permission-\(kind)"
+        case .planBuilder: "planBuilder"
+        }
+    }
+}
+
+// MARK: - Router
+
+@MainActor @Observable
+final class AppRouter {
+    enum Tab: Int, CaseIterable, Hashable, Identifiable {
+        case today, plan, coach, progress, settings
+        var id: Int { rawValue }
+
         var title: String {
             switch self {
-            case .today: "Today"
-            case .plan: "Plan"
-            case .coach: "Coach"
-            case .progress: "Progress"
-            case .settings: "Settings"
+            case .today: Strings.Tab.today
+            case .plan: Strings.Tab.plan
+            case .coach: Strings.Tab.coach
+            case .progress: Strings.Tab.progress
+            case .settings: Strings.Tab.settings
             }
         }
-        
-        var systemImageName: String {
+
+        var symbolName: String {
             switch self {
-            case .today: "flag"
+            case .today: "figure.run"
             case .plan: "calendar"
-            case .coach: "bubble.right"
-            case .progress: "chart.bar.fill"
-            case .settings: "gear"
+            case .coach: "bubble.left.and.text.bubble.right"
+            case .progress: "chart.line.uptrend.xyaxis"
+            case .settings: "gearshape"
             }
         }
     }
-    
-    @Published var selectedTab: Tab = .today
-    
-    // MARK: - Sheet Routing
-    
-    enum ActiveSheet: Identifiable {
-        case onboarding
-        case workoutDetail(workoutID: UUID)
-        case planAdjust
-        case missedRun(workoutID: UUID)
-        case generatedWorkoutPreview(spec: WorkoutSpec)
-        case planBuilder
-        case coachConnection
-        case watchExport(workoutID: UUID)
-        
-        var id: String {
-            switch self {
-            case .onboarding: "onboarding"
-            case .workoutDetail(let id): "workout-\(id)"
-            case .planAdjust: "plan-adjust"
-            case .missedRun(let id): "missed-\(id)"
-            case .generatedWorkoutPreview: "workout-preview"
-            case .planBuilder: "plan-builder"
-            case .coachConnection: "coach-connection"
-            case .watchExport(let id): "watch-export-\(id)"
-            }
+
+    // MARK: State
+
+    var selectedTab: Tab = .today
+    private(set) var paths: [Tab: [Route]] = [:]
+    var sheet: SheetRoute?
+    /// Set to show a destructive confirmation dialog.
+    var confirm: ConfirmRequest?
+    /// Set to show a 2-second toast.
+    var toast: ToastMessage?
+    var isOnboardingPresented = false
+    private var onboardingDeferred = false
+
+    // MARK: Navigation
+
+    func path(for tab: Tab) -> [Route] { paths[tab] ?? [] }
+
+    func setPath(_ path: [Route], for tab: Tab) { paths[tab] = path }
+
+    /// Pushes onto a tab's stack (default: the selected tab).
+    func push(_ route: Route, in tab: Tab? = nil) {
+        let target = tab ?? selectedTab
+        paths[target, default: []].append(route)
+    }
+
+    /// Switches to the route's home tab, resets that stack and shows the route.
+    func open(_ route: Route) {
+        selectedTab = route.homeTab
+        paths[route.homeTab] = [route]
+    }
+
+    func pop(in tab: Tab? = nil) {
+        let target = tab ?? selectedTab
+        guard var path = paths[target], !path.isEmpty else { return }
+        path.removeLast()
+        paths[target] = path
+    }
+
+    func popToRoot(_ tab: Tab? = nil) { paths[tab ?? selectedTab] = [] }
+
+    func present(_ sheet: SheetRoute) { self.sheet = sheet }
+
+    func dismissSheet() { sheet = nil }
+
+    // MARK: Feedback
+
+    func showToast(_ message: ToastMessage) { toast = message }
+
+    func confirmDestructive(_ request: ConfirmRequest) { confirm = request }
+
+    // MARK: Onboarding gate
+
+    /// Call whenever the plan state is known or changes. Presents onboarding when there is no active plan
+    /// (unless the user chose to look around first this session); dismisses it once a plan exists.
+    func syncOnboarding(hasActivePlan: Bool) {
+        if hasActivePlan {
+            isOnboardingPresented = false
+            onboardingDeferred = false
+        } else if !onboardingDeferred {
+            isOnboardingPresented = true
         }
     }
-    
-    @Published var activeSheet: ActiveSheet?
-    
-    // MARK: - Navigation State
-    
-    var pushPath = NavigationPath()
-}
 
-// MARK: - View Wrapper
+    /// "Look around first": hides onboarding until the user asks for it from an empty state.
+    func deferOnboarding() {
+        onboardingDeferred = true
+        isOnboardingPresented = false
+    }
 
-struct AppRouterView: View {
-    @StateObject var router = AppRouter()
-    
-    var body: some View {
-        router.body
+    /// Empty-state call to action.
+    func startOnboarding() {
+        onboardingDeferred = false
+        isOnboardingPresented = true
     }
 }
 
-// MARK: - Root View
-
-extension AppRouter {
-    var body: some View {
-        TabView(selection: Binding(
-            get: { self.selectedTab },
-            set: { self.selectedTab = $0 }
-        )) {
-            Text("Today Placeholder")
-                .tabItem {
-                    Label("Today", systemImage: "flag")
-                }
-                .tag(Tab.today)
-            
-            Text("Plan Placeholder")
-                .tabItem {
-                    Label("Plan", systemImage: "calendar")
-                }
-                .tag(Tab.plan)
-            
-            Text("Coach Placeholder")
-                .tabItem {
-                    Label("Coach", systemImage: "bubble.right")
-                }
-                .tag(Tab.coach)
-            
-            Text("Progress Placeholder")
-                .tabItem {
-                    Label("Progress", systemImage: "chart.bar.fill")
-                }
-                .tag(Tab.progress)
-            
-            Text("Settings Placeholder")
-                .tabItem {
-                    Label("Settings", systemImage: "gear")
-                }
-                .tag(Tab.settings)
-        }
-        .sheet(item: Binding(
-            get: { self.activeSheet },
-            set: { self.activeSheet = $0 }
-        )) { sheet in
-            Text("Sheet Placeholder: \(self.sheetDescription(sheet))")
-        }
-    }
-    
-    private func sheetDescription(_ sheet: ActiveSheet) -> String {
-        switch sheet {
-        case .onboarding: "Onboarding"
-        case .workoutDetail: "Workout Detail"
-        case .planAdjust: "Plan Adjust"
-        case .missedRun: "Missed Run"
-        case .generatedWorkoutPreview: "Workout Preview"
-        case .planBuilder: "Plan Builder"
-        case .coachConnection: "Coach Connection"
-        case .watchExport: "Watch Export"
-        }
-    }
-}
-
-// MARK: - Tab Placeholders (to be implemented in M4)
-
-struct TodayPlaceholder: View {
-    var body: some View {
-        Text("Today Tab - Coming in M4")
-            .navigationTitle("Today")
-    }
-}
-
-struct PlanPlaceholder: View {
-    var body: some View {
-        Text("Plan Tab - Coming in M4")
-            .navigationTitle("Plan")
-    }
-}
-
-struct CoachPlaceholder: View {
-    var body: some View {
-        Text("Coach Tab - Coming in M4")
-            .navigationTitle("Coach")
-    }
-}
-
-struct ProgressPlaceholder: View {
-    var body: some View {
-        Text("Progress Tab - Coming in M4")
-            .navigationTitle("Progress")
-    }
-}
-
-struct SettingsPlaceholder: View {
-    var body: some View {
-        Text("Settings Tab - Coming in M4")
-            .navigationTitle("Settings")
-    }
-}
-
-// MARK: - Sheet Placeholders (to be implemented in M4+)
-
-struct OnboardingPlaceholder: View {
-    var body: some View {
-        Text("Onboarding - Coming in M4")
-            .presentationDetents([.medium, .large])
-    }
-}
-
-struct WorkoutDetailPlaceholder: View {
-    let workoutID: UUID
-    
-    var body: some View {
-        Text("Workout Detail - Coming in M4")
-            .presentationDetents([.medium, .large])
-    }
-}
-
-struct PlanAdjustPlaceholder: View {
-    var body: some View {
-        Text("Plan Adjust - Coming in M6")
-            .presentationDetents([.medium, .large])
-    }
-}
-
-struct MissedRunPlaceholder: View {
-    let workoutID: UUID
-    
-    var body: some View {
-        Text("Missed Run - Coming in M6")
-            .presentationDetents([.medium, .large])
-    }
-}
-
-struct GeneratedWorkoutPlaceholder: View {
-    let spec: WorkoutSpec
-    
-    var body: some View {
-        Text("Generated Workout Preview - Coming in M7")
-            .presentationDetents([.medium, .large])
-    }
-}
-
-struct PlanBuilderPlaceholder: View {
-    var body: some View {
-        Text("Plan Builder - Coming in M4")
-            .presentationDetents([.medium, .large])
-    }
-}
-
-struct CoachConnectionPlaceholder: View {
-    var body: some View {
-        Text("Coach Connection - Coming in M7")
-            .presentationDetents([.medium])
-    }
-}
-
-struct WatchExportPlaceholder: View {
-    let workoutID: UUID
-    
-    var body: some View {
-        Text("Watch Export - Coming in M5")
-            .presentationDetents([.medium])
-    }
+extension TrainingPlan {
+    /// A plan that should keep the user out of onboarding.
+    var keepsUserPastOnboarding: Bool { status == .active || status == .paused }
 }

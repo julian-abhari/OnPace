@@ -1,0 +1,49 @@
+//
+//  LaunchOptions.swift
+//  OnPace
+//
+//  Launch arguments for UI tests, screenshots and demos (DEBUG builds only; Release ignores them).
+//    -ui-scenario sample|empty   in-memory PreviewData instead of the real store, with mock services
+//    -ui-coach connected|offline|notset|unknown   coach status (with -ui-scenario)
+//    -ui-skip-onboarding         start past the onboarding gate
+//    -ui-tab today|plan|coach|progress|settings
+//
+
+import Foundation
+
+struct LaunchOptions {
+    var scenario: PreviewData.Scenario?
+    var coach: CoachConnectionStatus = .notConfigured
+    var skipOnboarding = false
+    var tab: AppRouter.Tab?
+
+    static var current: LaunchOptions {
+        #if DEBUG
+        return parse(ProcessInfo.processInfo.arguments)
+        #else
+        return LaunchOptions()
+        #endif
+    }
+
+    static func parse(_ arguments: [String]) -> LaunchOptions {
+        func value(after flag: String) -> String? {
+            guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
+            return arguments[index + 1]
+        }
+        var options = LaunchOptions()
+        switch value(after: "-ui-scenario") {
+        case "sample": options.scenario = .activePlan
+        case "empty": options.scenario = .noPlan
+        default: break
+        }
+        switch value(after: "-ui-coach") {
+        case "connected": options.coach = .connected(latencyMs: 180)
+        case "offline": options.coach = .offline(reason: "Could not reach the server")
+        case "unknown": options.coach = .unknown
+        default: options.coach = .notConfigured
+        }
+        options.skipOnboarding = arguments.contains("-ui-skip-onboarding")
+        options.tab = value(after: "-ui-tab").flatMap { name in AppRouter.Tab.allCases.first { String(describing: $0) == name } }
+        return options
+    }
+}
