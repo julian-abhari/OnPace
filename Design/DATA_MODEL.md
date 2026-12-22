@@ -234,7 +234,7 @@ Every `PlanOperation` list passes through `PlanValidator` before display or appl
 - `TrainingPlan → PlanWeek → PlannedWorkout`: cascade delete.
 - `PlannedWorkout.matchedRunID` and `CompletedRun.matchedPlannedWorkoutID`: loose references (no cascade); `RunMatcher` repairs.
 - Deleting a plan removes its scheduled watch workouts via `WatchExportService.removeAll(for:)`.
-- "Delete local data" wipes SwiftData and resets `SyncState` anchors; Health data is untouched.
+- "Delete local data" wipes every SwiftData model (including `SyncState` anchors), the scheduled Watch workouts, the app's UserDefaults, the coach connection and Keychain key, undo logs and any exported file, and resets the in-memory coach; Health data is untouched.
 
 ## 8. Migrations
 - Version 1 schema = this document. Use `VersionedSchema` from day one so changes migrate cleanly.
