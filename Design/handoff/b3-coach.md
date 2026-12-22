@@ -19,12 +19,13 @@ Test commands (scripts live in the session scratchpad; re-create if gone):
 - Surface 2: Run Detail coach comment on demand (RunCommentGenerator, CoachRunComment.swift; chat-style calorie/medical guard); Surface 3: Today coach note (TodayCoachNoteModel, cached per day, template why fallback, validated suggestion -> proposed PlanAdjustment). Tests in PlanAdjustCoachTests.swift (RunCommentTests, TodayCoachNoteTests).
 - Surface 4: plan preview coach note (PlanPersonalizer; aggregates-only snapshot, ops never accepted because the preview has no saved refs - REPORT as limitation); Surface 5: onboarding coach step (OnboardingCoachConnection, reuses CoachConnectionViewModel, collapsed/skippable). Tests: PlanPersonalizerTests.
 
+- ui-a11y M5: `probeConnection()` (GET /models, 5 s, no retry) on LLMClient (default no-op); `deps.refreshCoachStatus()` at launch/foreground (AppShell `.task(id: scenePhase)`) and on chip tap when Not checked/Offline. T7: DependencyContainerTests.
+
 ## In progress
 - (nothing uncommitted)
 
 ## Next
-2. (surfaces all done)  note in plan preview (ops NOT applied: preview has no saved refs; report), onboarding coach step (inline form reusing CoachConnectionViewModel)
-3. ui-a11y M5 (status probe), then STATUS.md + final full test run
+- Nothing in scope left. Report worker_done (once).
 
 ## Gotchas / decisions
 - Units for task prompts come from the snapshot's `"units"` field (`PromptBuilder.units(fromSnapshot:)`), not a service default.
