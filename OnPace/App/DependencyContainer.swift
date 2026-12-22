@@ -58,7 +58,7 @@ final class DependencyContainer {
     func configureLiveServices(planTimeZoneIdentifier: String = "America/Chicago") {
         healthDataSource = UnimplementedHealthDataSource()
         llmClient = UnimplementedLLMClient()
-        watchExporter = RealWatchExporter()
+        watchExporter = WatchExporterFactory.live()
         clock = SystemClock()
         energyAggregator = EnergyAggregator(healthDataSource: healthDataSource, clock: clock, planTimeZoneIdentifier: planTimeZoneIdentifier)
         runMatcher = RunMatcher()
@@ -402,54 +402,55 @@ enum LLMError: Error, Sendable {
     case parsingError
 }
 
-// MARK: - WatchExporting Protocol & Implementations
+// MARK: - WatchExporting mock
 
-/// Protocol for exporting workouts to Apple Watch. Enables testing without device.
-protocol WatchExporting: Sendable {
-    func scheduleWorkout(_ spec: WorkoutSpec) async throws -> WatchExportResult
-    
-    func previewWorkout(_ spec: WorkoutSpec) async throws -> Void
-    
-    func removeScheduledWorkouts(for planID: UUID) async throws -> Void
-}
-
-// Real implementation (requires Apple Watch pairing)
-final class RealWatchExporter: WatchExporting {
-    func scheduleWorkout(_ spec: WorkoutSpec) async throws -> WatchExportResult {
-        // Implementation in M5
-        return .notAuthorized
-    }
-    
-    func previewWorkout(_ spec: WorkoutSpec) async throws -> Void {
-        // Implementation in M5
-    }
-    
-    func removeScheduledWorkouts(for planID: UUID) async throws -> Void {
-        // Implementation in M5
-    }
-}
-
-// Mock implementation for testing
+/// Scriptable mock for tests: records schedules, can be told to fail. The protocol and the
+/// real implementation live in Watch/WatchExportService.swift.
 final class MockWatchExporter: WatchExporting, @unchecked Sendable {
-    private(set) var scheduledWorkouts: [UUID: WorkoutSpec] = [:]
+    private let lock = NSLock()
+    private var _scheduled: [UUID: (spec: WorkoutSpec, day: CalendarDay)] = [:]
+    var resultOverride: WatchExportResult?
     
-    func scheduleWorkout(_ spec: WorkoutSpec) async throws -> WatchExportResult {
-        let id = UUID()
-        scheduledWorkouts[id] = spec
-        return .scheduled(workoutPlanID: id)
+    var scheduledWorkouts: [UUID: (spec: WorkoutSpec, day: CalendarDay)] {
+        lock.lock(); defer { lock.unlock() }
+        return _scheduled
     }
     
-    func previewWorkout(_ spec: WorkoutSpec) async throws -> Void {
-        // Mock just records it
+    func scheduleWorkout(_ spec: WorkoutSpec, workoutID: UUID, on day: CalendarDay) async -> WatchExportResult {
+        if let override = resultOverride { return override }
+        lock.lock(); defer { lock.unlock() }
+        _scheduled[workoutID] = (spec, day)
+        return .scheduled(workoutPlanID: workoutID, droppedAlerts: [])
     }
     
-    func removeScheduledWorkouts(for planID: UUID) async throws -> Void {
-        scheduledWorkouts.removeAll()
+    func removeScheduledWorkout(workoutID: UUID) async -> WatchRemoveResult {
+        lock.lock(); defer { lock.unlock() }
+        return _scheduled.removeValue(forKey: workoutID) == nil ? .notScheduled : .removed
     }
     
-    /// Clear all mocked exports
+    func isScheduled(workoutID: UUID) async -> Bool? {
+        lock.lock(); defer { lock.unlock() }
+        return _scheduled[workoutID] != nil
+    }
+    
+    func reconcile(desired: [DesiredWatchWorkout]) async -> ReconciliationResult {
+        lock.lock(); defer { lock.unlock() }
+        let desiredIDs = Set(desired.map(\.id))
+        var result = ReconciliationResult()
+        for id in _scheduled.keys where !desiredIDs.contains(id) {
+            _scheduled.removeValue(forKey: id)
+            result.removedCount += 1
+        }
+        for item in desired {
+            if _scheduled[item.id] == nil { result.scheduledCount += 1 } else { result.unchangedCount += 1 }
+            _scheduled[item.id] = (item.spec, item.day)
+        }
+        return result
+    }
+    
     func clear() {
-        scheduledWorkouts.removeAll()
+        lock.lock(); defer { lock.unlock() }
+        _scheduled.removeAll()
     }
 }
 

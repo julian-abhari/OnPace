@@ -69,26 +69,26 @@ final class DependencyContainerTests: XCTestCase {
         XCTAssertEqual(mockHealth.workouts.count, 0)
     }
     
-    func testMockWatchExporter() async throws {
+    func testMockWatchExporter_recordsAndRemoves() async throws {
         let mockExporter = MockWatchExporter()
+        let id = UUID()
+        let day = CalendarDay(year: 2026, month: 12, day: 22, timeZoneIdentifier: "America/Chicago")
         
-        let spec = WorkoutSpec.easyRun(distanceMeters: 5000)
-        let result = try await mockExporter.scheduleWorkout(spec)
+        let result = await mockExporter.scheduleWorkout(.easyRun(distanceMeters: 5000), workoutID: id, on: day)
+        XCTAssertEqual(result, .scheduled(workoutPlanID: id, droppedAlerts: []))
+        XCTAssertEqual(mockExporter.scheduledWorkouts.count, 1)
+        let isScheduled = await mockExporter.isScheduled(workoutID: id)
+        XCTAssertEqual(isScheduled, true)
         
-        switch result {
-        case .scheduled(let workoutPlanID):
-            XCTAssertNotNil(workoutPlanID)
-        default:
-            XCTFail("Expected scheduled result")
-        }
+        let removed = await mockExporter.removeScheduledWorkout(workoutID: id)
+        XCTAssertEqual(removed, .removed)
+        XCTAssertEqual(mockExporter.scheduledWorkouts.count, 0)
     }
     
     func testMockWatchExporterClear() async throws {
         let mockExporter = MockWatchExporter()
-        
-        let spec = WorkoutSpec.easyRun(distanceMeters: 5000)
-        _ = try await mockExporter.scheduleWorkout(spec)
-        
+        let day = CalendarDay(year: 2026, month: 12, day: 22, timeZoneIdentifier: "America/Chicago")
+        _ = await mockExporter.scheduleWorkout(.easyRun(distanceMeters: 5000), workoutID: UUID(), on: day)
         XCTAssertEqual(mockExporter.scheduledWorkouts.count, 1)
         
         mockExporter.clear()
