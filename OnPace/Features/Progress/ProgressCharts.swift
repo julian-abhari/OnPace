@@ -77,6 +77,7 @@ struct WeeklyVolumeChart: View {
             }
             .quietYAxis { String(format: "%.0f", $0) }
             .chartPlotStyle { $0.padding(.trailing, 16) }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)   // axis text only; the table fallback keeps full size
             .frame(height: ChartStyle.height)
             .onChange(of: selection) { _, _ in ChartScrubHaptics.tick(enabled: haptics) }
             .accessibilityChartDescriptor(ChartAudioDescriptor(
@@ -86,12 +87,22 @@ struct WeeklyVolumeChart: View {
                 categories: points.map(\.label),
                 series: [.init(name: Strings.ProgressUI.planned, values: points.map(\.planned)), .init(name: Strings.ProgressUI.actual, values: points.map(\.actual))],
                 valueText: { String(format: "%.1f %@", $0, unit) }))
-            HStack(spacing: Spacing.md) {
+            LegendRow {
                 ChartLegendKey(color: ChartStyle.plannedFill, title: Strings.ProgressUI.volumeLegendPlanned)
                 ChartLegendKey(color: ThemeColors.accent, title: Strings.ProgressUI.volumeLegendActual)
                 Text(unit).font(AppFont.caption).foregroundStyle(ThemeColors.textSecondary)
             }
         }
+    }
+}
+
+/// Legend items side by side, stacked at accessibility sizes so labels never wrap mid-word.
+struct LegendRow<Content: View>: View {
+    @ViewBuilder var content: Content
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.xs)) : AnyLayout(HStackLayout(spacing: Spacing.md))
+        layout { content }
     }
 }
 
@@ -147,6 +158,7 @@ struct PaceTrendChart: View {
             .quietYAxis { ProgressUnits.clock($0) }
             .environment(\.timeZone, TimeZone(identifier: timeZoneIdentifier) ?? .current)
             .chartPlotStyle { $0.padding(.trailing, 16) }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)   // axis text only; the table fallback keeps full size
             .frame(height: ChartStyle.height)
             .accessibilityChartDescriptor(ChartAudioDescriptor(
                 title: Strings.ProgressUI.paceTitle, summary: Strings.ProgressUI.paceSubtitle,
@@ -154,7 +166,7 @@ struct PaceTrendChart: View {
                 categories: points.map { $0.date.formatted(.dateTime.month(.abbreviated).day()) },
                 series: [.init(name: Strings.ProgressUI.paceTrendLine, values: points.map(\.trend)), .init(name: Strings.ProgressUI.paceEffort, values: points.map(\.pace))],
                 valueText: { ProgressUnits.clock($0) + paceUnit }))
-            HStack(spacing: Spacing.md) {
+            LegendRow {
                 ChartLegendKey(color: ThemeColors.accent, title: Strings.ProgressUI.paceTrendLine, dashed: true)
                 ChartLegendKey(color: ThemeColors.accent.opacity(0.35), title: Strings.ProgressUI.paceEffort)
                 if goalPace != nil { ChartLegendKey(color: ThemeColors.info, title: Strings.ProgressUI.paceGoalLine, dashed: true) }
@@ -192,6 +204,7 @@ struct LongRunChart: View {
             }
             .quietYAxis { String(format: "%.0f", $0) }
             .chartPlotStyle { $0.padding(.trailing, 16) }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .frame(height: 150)
             .accessibilityChartDescriptor(ChartAudioDescriptor(
                 title: Strings.ProgressUI.longRunTitle, summary: Strings.ProgressUI.longRunSubtitle,
@@ -199,7 +212,7 @@ struct LongRunChart: View {
                 categories: points.map(\.label),
                 series: [.init(name: Strings.ProgressUI.longRunPlanned, values: points.map(\.planned)), .init(name: Strings.ProgressUI.longRunActual, values: points.map(\.actual))],
                 valueText: { String(format: "%.1f %@", $0, unit) }))
-            HStack(spacing: Spacing.md) {
+            LegendRow {
                 ChartLegendKey(color: ThemeColors.accent, title: Strings.ProgressUI.longRunActual)
                 ChartLegendKey(color: ThemeColors.textPrimary.opacity(0.7), title: Strings.ProgressUI.longRunPlanned, dashed: true)
             }
@@ -257,6 +270,7 @@ struct WeightTrendChart: View {
             .quietYAxis { String(format: "%.0f", $0) }
             .environment(\.timeZone, TimeZone(identifier: timeZoneIdentifier) ?? .current)
             .chartPlotStyle { $0.padding(.trailing, 16) }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)   // axis text only; the table fallback keeps full size
             .frame(height: ChartStyle.height)
             .onChange(of: selectedPoint?.id) { _, _ in ChartScrubHaptics.tick(enabled: haptics) }
             .accessibilityChartDescriptor(ChartAudioDescriptor(
@@ -265,7 +279,7 @@ struct WeightTrendChart: View {
                 categories: points.map { $0.date.formatted(.dateTime.month(.abbreviated).day()) },
                 series: [.init(name: Strings.ProgressUI.weightAverage, values: points.map(\.average))],
                 valueText: { String(format: "%.1f %@", $0, unit) }))
-            HStack(spacing: Spacing.md) {
+            LegendRow {
                 ChartLegendKey(color: ThemeColors.accent, title: Strings.ProgressUI.weightAverage, dashed: true)
                 if !trajectory.isEmpty { ChartLegendKey(color: ThemeColors.info, title: Strings.ProgressUI.weightTrajectory, dashed: true) }
                 ChartLegendKey(color: ThemeColors.textTertiary, title: Strings.ProgressUI.weightDaily)
@@ -327,6 +341,7 @@ struct EnergyChart: View {
             }
             .quietYAxis { String(format: "%.0f", $0) }
             .chartPlotStyle { $0.padding(.trailing, 16) }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)   // axis text only; the table fallback keeps full size
             .frame(height: ChartStyle.height)
             .onChange(of: selection) { _, _ in ChartScrubHaptics.tick(enabled: haptics) }
             .accessibilityChartDescriptor(ChartAudioDescriptor(
@@ -335,12 +350,12 @@ struct EnergyChart: View {
                 categories: visible.map(\.label),
                 series: [.init(name: Strings.ProgressUI.energyBurned, values: visible.map { $0.burned }), .init(name: Strings.ProgressUI.energyIntake, values: visible.map(\.intake))],
                 valueText: { "\(Int($0.rounded())) kcal" }))
-            HStack(spacing: Spacing.md) {
+            LegendRow {
                 ChartLegendKey(color: ThemeColors.accent, title: Strings.ProgressUI.energyActive)
                 ChartLegendKey(color: ThemeColors.info.opacity(0.45), title: Strings.ProgressUI.energyResting)
                 ChartLegendKey(color: ThemeColors.textPrimary, title: Strings.ProgressUI.energyIntake, dashed: true)
             }
-            HStack(spacing: Spacing.md) {
+            LegendRow {
                 Label(Strings.ProgressUI.energyLogged, systemImage: "circle.fill").labelStyle(DotKeyStyle())
                 Label(Strings.ProgressUI.energyNotLogged, systemImage: "circle").labelStyle(DotKeyStyle())
             }
