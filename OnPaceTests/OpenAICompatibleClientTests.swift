@@ -8,6 +8,20 @@
 import XCTest
 @testable import OnPace
 
+/// Test-only: the adjustment task as the coach pipeline runs it (raw completion, strip thinking, extract, decode).
+/// The product code has no unvalidated task entry points any more (hard rule 1); `CoachService` is the only caller.
+struct AdjustmentContext { let snapshot: String }
+
+extension OpenAICompatibleClient {
+    func generateAdjustmentProposal(context: AdjustmentContext) async throws -> AdjustmentProposal {
+        let raw = try await rawStructuredCompletion(task: .adjustmentProposal, snapshot: context.snapshot, repair: nil)
+        switch CoachPipeline.decode(raw, as: AdjustmentProposal.self, stripThinking: true) {
+        case .ok(let value): return value
+        case .problems(let problems): throw LLMError.parsingError(problems.joined(separator: "; "))
+        }
+    }
+}
+
 final class OpenAICompatibleClientTests: XCTestCase {
     
     private var config: LLMConfig!

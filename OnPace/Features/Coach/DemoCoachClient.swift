@@ -77,11 +77,5 @@ final class DemoCoachClient: LLMClient, @unchecked Sendable {
     }
 
     // Unused by the UI screens.
-    func generateAdjustmentProposal(context: AdjustmentContext) async throws -> AdjustmentProposal { throw LLMError.notConfigured }
-    func generateWorkout(context: WorkoutGenerationContext) async throws -> GeneratedWorkout { throw LLMError.notConfigured }
-    func generateWeeklyReview(context: WeeklyReviewContext) async throws -> WeeklyReviewOut { throw LLMError.notConfigured }
-    func generateTodayRecommendation(context: TodayRecommendationContext) async throws -> TodayRec { throw LLMError.notConfigured }
-    func generateRunComment(context: RunCommentContext) async throws -> RunComment { throw LLMError.notConfigured }
     func summarizeThread(context: ThreadSummarizationContext) async throws -> String { throw LLMError.notConfigured }
-    func generatePlanPersonalization(context: PlanPersonalizationContext) async throws -> PlanTweaks { throw LLMError.notConfigured }
 }

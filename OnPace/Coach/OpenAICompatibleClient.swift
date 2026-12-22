@@ -349,55 +349,7 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
         ]
     }
     
-    // MARK: - Structured Task Methods
-    
-    func generateAdjustmentProposal(context: AdjustmentContext) async throws -> AdjustmentProposal {
-        try await callStructuredTask(
-            context: context.snapshot,
-            taskName: "adjustment_proposal",
-            responseType: AdjustmentProposal.self
-        )
-    }
-    
-    func generateWorkout(context: WorkoutGenerationContext) async throws -> GeneratedWorkout {
-        try await callStructuredTask(
-            context: context.snapshot,
-            taskName: "generated_workout",
-            responseType: GeneratedWorkout.self
-        )
-    }
-    
-    func generateWeeklyReview(context: WeeklyReviewContext) async throws -> WeeklyReviewOut {
-        try await callStructuredTask(
-            context: context.snapshot,
-            taskName: "weekly_review",
-            responseType: WeeklyReviewOut.self
-        )
-    }
-    
-    func generateTodayRecommendation(context: TodayRecommendationContext) async throws -> TodayRec {
-        try await callStructuredTask(
-            context: context.snapshot,
-            taskName: "today_recommendation",
-            responseType: TodayRec.self
-        )
-    }
-    
-    func generateRunComment(context: RunCommentContext) async throws -> RunComment {
-        try await callStructuredTask(
-            context: context.snapshot,
-            taskName: "run_comment",
-            responseType: RunComment.self
-        )
-    }
-    
-    func generatePlanPersonalization(context: PlanPersonalizationContext) async throws -> PlanTweaks {
-        try await callStructuredTask(
-            context: context.snapshot,
-            taskName: "plan_personalization",
-            responseType: PlanTweaks.self
-        )
-    }
+    // MARK: - Thread summary
     
     func summarizeThread(context: ThreadSummarizationContext) async throws -> String {
         let messages = PromptBuilder.buildSummarizeThreadPrompt(
@@ -407,88 +359,6 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
         
         let response = try await callChat(messages: messages, stream: false)
         return response
-    }
-    
-    // MARK: - Structured Task Implementation
-    
-    private func callStructuredTask<T: Codable>(
-        context: String,
-        taskName: String,
-        responseType: T.Type
-    ) async throws -> T {
-        // Build prompt with appropriate schema
-        let messages = buildStructuredPrompt(context: context, taskName: taskName)
-        
-        // Get schema for this task
-        let schemaJSON = getSchemaForTask(taskName)
-        guard let schemaData = schemaJSON.data(using: .utf8),
-              let schema = try? JSONSerialization.jsonObject(with: schemaData) as? [String: Any] else {
-            // Fall back to prompt-only if schema parsing fails
-            return try await callStructuredTaskWithMode(context: context, taskName: taskName, responseType: responseType, mode: .promptOnly)
-        }
-        
-        // Determine starting mode based on config
-        let startMode: JSONMode
-        if config.useJSONSchemaMode {
-            startMode = .jsonSchema
-        } else {
-            // Skip json_schema, start with json_object
-            startMode = .jsonObject
-        }
-        
-        // Try with current JSON mode first, with one retry on HTTP 400 for response_format
-        return try await callStructuredTaskWithMode(context: context, taskName: taskName, responseType: responseType, mode: startMode)
-    }
-    
-    /// Internal helper that handles the actual call with a specific mode and one retry on HTTP 400.
-    private func callStructuredTaskWithMode<T: Codable>(
-        context: String,
-        taskName: String,
-        responseType: T.Type,
-        mode: JSONMode
-    ) async throws -> T {
-        let responseText = try await rawStructuredText(context: context, taskName: taskName, repair: nil, mode: mode)
-        
-        // Strip thinking tags if configured and present
-        let cleaned: String
-        let truncated: Bool
-        if config.stripThinking {
-            let result = ThinkingStripper.stripThinking(responseText)
-            cleaned = result.cleaned
-            truncated = result.truncated
-        } else {
-            cleaned = responseText
-            truncated = false
-        }
-        
-        // If thinking was truncated, treat as failure that can be retried/repaired
-        if truncated {
-            throw LLMError.thinkingTagTruncated("Unclosed thinking tag in response")
-        }
-        
-        // Extract JSON if wrapped in extra text (for prompt-only and json_object modes)
-        let jsonStr: String
-        if mode == .promptOnly || mode == .jsonObject {
-            if let extracted = ThinkingStripper.extractJSON(cleaned) {
-                jsonStr = extracted
-            } else {
-                jsonStr = cleaned
-            }
-        } else {
-            jsonStr = cleaned
-        }
-        
-        // Decode response
-        guard let data = jsonStr.data(using: .utf8) else {
-            throw LLMError.parsingError("Failed to convert response to data")
-        }
-        
-        do {
-            let decoder = JSONDecoder()
-            return try decoder.decode(T.self, from: data)
-        } catch {
-            throw LLMError.parsingError("Failed to decode \(T.self): \(error)")
-        }
     }
     
     // MARK: - Raw structured completion (used by CoachService)
@@ -543,20 +413,21 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
     
     private func buildStructuredPrompt(context: String, taskName: String) -> [ChatMessage] {
         let schemaJSON = getSchemaForTask(taskName)
+        let units = PromptBuilder.units(fromSnapshot: context)
         
         switch taskName {
         case "adjustment_proposal":
-            return PromptBuilder.buildAdjustmentProposalPrompt(snapshotJSON: context, schemaJSON: schemaJSON)
+            return PromptBuilder.buildAdjustmentProposalPrompt(snapshotJSON: context, schemaJSON: schemaJSON, units: units)
         case "generated_workout":
-            return PromptBuilder.buildWorkoutGenerationPrompt(snapshotJSON: context, schemaJSON: schemaJSON)
+            return PromptBuilder.buildWorkoutGenerationPrompt(snapshotJSON: context, schemaJSON: schemaJSON, units: units)
         case "weekly_review":
-            return PromptBuilder.buildWeeklyReviewPrompt(snapshotJSON: context, schemaJSON: schemaJSON)
+            return PromptBuilder.buildWeeklyReviewPrompt(snapshotJSON: context, schemaJSON: schemaJSON, units: units)
         case "today_recommendation":
-            return PromptBuilder.buildTodayRecommendationPrompt(snapshotJSON: context, schemaJSON: schemaJSON)
+            return PromptBuilder.buildTodayRecommendationPrompt(snapshotJSON: context, schemaJSON: schemaJSON, units: units)
         case "run_comment":
-            return PromptBuilder.buildRunCommentPrompt(snapshotJSON: context, schemaJSON: schemaJSON)
+            return PromptBuilder.buildRunCommentPrompt(snapshotJSON: context, schemaJSON: schemaJSON, units: units)
         case "plan_personalization":
-            return PromptBuilder.buildPlanPersonalizationPrompt(snapshotJSON: context, schemaJSON: schemaJSON)
+            return PromptBuilder.buildPlanPersonalizationPrompt(snapshotJSON: context, schemaJSON: schemaJSON, units: units)
         default:
             return [ChatMessage(role: .user, content: context)]
         }

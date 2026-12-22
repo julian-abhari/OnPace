@@ -44,6 +44,15 @@ You must follow these rules:
    no commentary outside the JSON. Keep strings within the stated length limits.
 """
     
+    /// The athlete's unit system as written in the snapshot's `"units"` field ("metric" or "imperial");
+    /// anything else (or no snapshot) reads as imperial, the app default.
+    static func units(fromSnapshot snapshot: String) -> String {
+        guard let data = snapshot.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let units = object["units"] as? String, units == "metric" || units == "imperial" else { return "imperial" }
+        return units
+    }
+    
     /// Get system prompt with units substituted.
     static func getSystemPrompt(units: String) -> String {
         baseSystemPrompt.replacingOccurrences(of: "{units}", with: units)
@@ -107,9 +116,10 @@ You must follow these rules:
     /// Build prompt for adjustment proposal task.
     static func buildAdjustmentProposalPrompt(
         snapshotJSON: String,
-        schemaJSON: String
+        schemaJSON: String,
+        units: String
     ) -> [ChatMessage] {
-        let systemPrompt = getSystemPrompt(units: "imperial")
+        let systemPrompt = getSystemPrompt(units: units)
         
         return [
             ChatMessage(role: .system, content: systemPrompt),
@@ -131,9 +141,10 @@ Return only a JSON object matching this schema:
     /// Build prompt for workout generation task.
     static func buildWorkoutGenerationPrompt(
         snapshotJSON: String,
-        schemaJSON: String
+        schemaJSON: String,
+        units: String
     ) -> [ChatMessage] {
-        let systemPrompt = getSystemPrompt(units: "imperial")
+        let systemPrompt = getSystemPrompt(units: units)
         
         return [
             ChatMessage(role: .system, content: systemPrompt),
@@ -155,9 +166,10 @@ Return only a JSON object matching this schema:
     /// Build prompt for weekly review task.
     static func buildWeeklyReviewPrompt(
         snapshotJSON: String,
-        schemaJSON: String
+        schemaJSON: String,
+        units: String
     ) -> [ChatMessage] {
-        let systemPrompt = getSystemPrompt(units: "imperial")
+        let systemPrompt = getSystemPrompt(units: units)
         
         return [
             ChatMessage(role: .system, content: systemPrompt),
@@ -179,9 +191,10 @@ Return only a JSON object matching this schema:
     /// Build prompt for today recommendation task.
     static func buildTodayRecommendationPrompt(
         snapshotJSON: String,
-        schemaJSON: String
+        schemaJSON: String,
+        units: String
     ) -> [ChatMessage] {
-        let systemPrompt = getSystemPrompt(units: "imperial")
+        let systemPrompt = getSystemPrompt(units: units)
         
         return [
             ChatMessage(role: .system, content: systemPrompt),
@@ -203,9 +216,10 @@ Return only a JSON object matching this schema:
     /// Build prompt for plan personalization task.
     static func buildPlanPersonalizationPrompt(
         snapshotJSON: String,
-        schemaJSON: String
+        schemaJSON: String,
+        units: String
     ) -> [ChatMessage] {
-        let systemPrompt = getSystemPrompt(units: "imperial")
+        let systemPrompt = getSystemPrompt(units: units)
         
         return [
             ChatMessage(role: .system, content: systemPrompt),
@@ -227,9 +241,10 @@ Return only a JSON object matching this schema:
     /// Build prompt for run comment task.
     static func buildRunCommentPrompt(
         snapshotJSON: String,
-        schemaJSON: String
+        schemaJSON: String,
+        units: String
     ) -> [ChatMessage] {
-        let systemPrompt = getSystemPrompt(units: "imperial")
+        let systemPrompt = getSystemPrompt(units: units)
         
         return [
             ChatMessage(role: .system, content: systemPrompt),

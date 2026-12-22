@@ -342,13 +342,7 @@ final class MockLLMClient: LLMClient, @unchecked Sendable {
         return ConnectionTestResult(success: false, latencyMs: nil, errorMessage: "Mock client - no real connection", detectedJSONMode: nil)
     }
     
-    func generateAdjustmentProposal(context: AdjustmentContext) async throws -> AdjustmentProposal {
-        throw MockError.notConfigured
-    }
     
-    func generateWorkout(context: WorkoutGenerationContext) async throws -> GeneratedWorkout {
-        throw MockError.notConfigured
-    }
     
     func chatStream(
         messages: [ChatMessage],
@@ -357,25 +351,13 @@ final class MockLLMClient: LLMClient, @unchecked Sendable {
         return ChatResponse(text: "Mock stream", structuredPayload: nil)
     }
     
-    func generateWeeklyReview(context: WeeklyReviewContext) async throws -> WeeklyReviewOut {
-        throw MockError.notConfigured
-    }
     
-    func generateTodayRecommendation(context: TodayRecommendationContext) async throws -> TodayRec {
-        throw MockError.notConfigured
-    }
     
-    func generateRunComment(context: RunCommentContext) async throws -> RunComment {
-        throw MockError.notConfigured
-    }
     
     func summarizeThread(context: ThreadSummarizationContext) async throws -> String {
         throw MockError.notConfigured
     }
     
-    func generatePlanPersonalization(context: PlanPersonalizationContext) async throws -> PlanTweaks {
-        throw MockError.notConfigured
-    }
     
     func rawStructuredCompletion(task: CoachTask, snapshot: String, repair: RepairRequest?) async throws -> String {
         throw MockError.notConfigured
@@ -392,21 +374,15 @@ final class UnimplementedLLMClient: LLMClient, @unchecked Sendable {
 
     func chat(messages: [ChatMessage]) async throws -> String { throw LLMError.notConfigured }
 
-    func generateAdjustmentProposal(context: AdjustmentContext) async throws -> AdjustmentProposal { throw LLMError.notConfigured }
 
-    func generateWorkout(context: WorkoutGenerationContext) async throws -> GeneratedWorkout { throw LLMError.notConfigured }
 
     func chatStream(messages: [ChatMessage], onChunk: @Sendable (String) -> Void) async throws -> ChatResponse { throw LLMError.notConfigured }
 
-    func generateWeeklyReview(context: WeeklyReviewContext) async throws -> WeeklyReviewOut { throw LLMError.notConfigured }
 
-    func generateTodayRecommendation(context: TodayRecommendationContext) async throws -> TodayRec { throw LLMError.notConfigured }
 
-    func generateRunComment(context: RunCommentContext) async throws -> RunComment { throw LLMError.notConfigured }
 
     func summarizeThread(context: ThreadSummarizationContext) async throws -> String { throw LLMError.notConfigured }
 
-    func generatePlanPersonalization(context: PlanPersonalizationContext) async throws -> PlanTweaks { throw LLMError.notConfigured }
 
     func rawStructuredCompletion(task: CoachTask, snapshot: String, repair: RepairRequest?) async throws -> String { throw LLMError.notConfigured }
 }
