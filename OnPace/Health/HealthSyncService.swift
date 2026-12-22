@@ -96,7 +96,10 @@ actor HealthSyncService: ModelActor {
         // 1. Workouts (anchored, with deletions)
         var workoutsRead = false
         do {
-            let changes = try await health.workoutChanges(since: state.anchor(forType: AnchorKey.workouts))
+            // No local rows means nothing to be incremental from: a type the user enabled in Health later (or that
+            // was empty or denied at the first read) must not be skipped by a saved anchor, so read it from scratch.
+            let hasRuns = ((try? modelContext.fetchCount(FetchDescriptor<CompletedRun>())) ?? 0) > 0
+            let changes = try await health.workoutChanges(since: hasRuns ? state.anchor(forType: AnchorKey.workouts) : nil)
             applyWorkoutChanges(changes, isFirstSync: isFirstSync, backfillStart: backfillStart, summary: &summary)
             if let anchor = changes.newAnchor { state.setAnchor(anchor, forType: AnchorKey.workouts) }
             try modelContext.save()
@@ -108,7 +111,8 @@ actor HealthSyncService: ModelActor {
         
         // 2. Body mass (anchored, with deletions)
         do {
-            let changes = try await health.bodyMassChanges(since: state.anchor(forType: AnchorKey.bodyMass))
+            let hasWeights = ((try? modelContext.fetchCount(FetchDescriptor<BodyMassSample>())) ?? 0) > 0
+            let changes = try await health.bodyMassChanges(since: hasWeights ? state.anchor(forType: AnchorKey.bodyMass) : nil)
             applyBodyMassChanges(changes, isFirstSync: isFirstSync, backfillStart: backfillStart, summary: &summary)
             if let anchor = changes.newAnchor { state.setAnchor(anchor, forType: AnchorKey.bodyMass) }
             try modelContext.save()
@@ -230,10 +234,12 @@ actor HealthSyncService: ModelActor {
         backfillStart: Date,
         summary: inout HealthSyncSummary
     ) {
+        // The newest sample is always kept, even older than the backfill window: "current weight" shows it with its date.
+        let newest = changes.added.filter { $0.hkUUID != nil }.max { $0.date < $1.date }
         for sample in changes.added {
             // Samples without a Health UUID cannot be de-duplicated or deleted later: not mirrored.
             guard let uuid = sample.hkUUID else { continue }
-            if isFirstSync && sample.date < backfillStart { continue }
+            if isFirstSync && sample.date < backfillStart && uuid != newest?.hkUUID { continue }
             let existing = try? modelContext.fetch(FetchDescriptor<BodyMassSample>(
                 predicate: #Predicate { $0.hkUUID == uuid })).first
             if let row = existing {

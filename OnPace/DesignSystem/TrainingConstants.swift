@@ -614,6 +614,9 @@ enum TrainingConstants {
         static let energyRefreshDays: Int = 7
         /// Look-back used to find "the latest weight" for a day.
         static let weightLookbackDays: Int = 30
+        /// The latest logged weight is shown (with its date) however old it is, up to this many days back. It feeds
+        /// guardrail maths only inside `weightLookbackDays`.
+        static let latestWeightDisplayLookbackDays: Int = 3_650
         /// Upper bound for one workout fetch.
         static let maxWorkoutsPerFetch: Int = 2_000
         /// Source key for samples whose bundle ID is unknown.

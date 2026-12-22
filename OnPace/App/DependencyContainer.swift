@@ -157,6 +157,10 @@ protocol HealthDataSource: Sendable {
     func queryWeight(
         around date: Date
     ) async throws -> WeightSample?
+
+    /// The most recent body mass sample however old (for display with its date). Never used for guardrail maths
+    /// unless it is within `weightLookbackDays`.
+    func queryLatestWeight(around date: Date) async throws -> WeightSample?
     
     /// Query dietary energy by source with entry counts (for multi-source handling).
     func queryDietaryEnergyBySource(
@@ -182,6 +186,7 @@ protocol HealthDataSource: Sendable {
 }
 
 extension HealthDataSource {
+    func queryLatestWeight(around date: Date) async throws -> WeightSample? { try await queryWeight(around: date) }
     func refreshAuthorizationStatus() async {}
 }
 
@@ -303,7 +308,10 @@ final class MockHealthDataSource: HealthDataSource, @unchecked Sendable {
         return scriptedWorkoutChanges
     }
 
+    private(set) var bodyMassChangeAnchorsRequested: [Data?] = []
+
     func bodyMassChanges(since anchor: Data?) async throws -> HealthChanges<WeightSample> {
+        bodyMassChangeAnchorsRequested.append(anchor)
         if shouldThrowOnChanges { throw FakeError.scriptedFailure }
         return scriptedBodyMassChanges
     }
