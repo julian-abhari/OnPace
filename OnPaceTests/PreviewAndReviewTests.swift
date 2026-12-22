@@ -244,10 +244,16 @@ final class WeeklyReviewViewModelTests: XCTestCase {
         XCTAssertEqual(m.source, .rules)
     }
 
+    /// Reviews for the current plan week only: the sample history seeds one for the previous week.
+    private func currentWeekReviews() throws -> [WeeklyReview] {
+        let lastWeek = PreviewData.today.dayOffset(-7).date
+        return try container.mainContext.fetch(FetchDescriptor<WeeklyReview>()).filter { $0.weekStart > lastWeek }
+    }
+
     func test_reviewIsStored_andReloadedWithoutAskingCoachAgain() async throws {
         coachOut = .coach(out("Stored."), repaired: false)
         await makeModel().load()
-        XCTAssertEqual(try container.mainContext.fetch(FetchDescriptor<WeeklyReview>()).count, 1)
+        XCTAssertEqual(try currentWeekReviews().count, 1, "exactly one stored review for this week (sample history also holds last week's)")
         let second = makeModel()
         await second.load()
         XCTAssertEqual(generateCalls, 1)
@@ -266,7 +272,7 @@ final class WeeklyReviewViewModelTests: XCTestCase {
         await m.refreshWithCoach()
         XCTAssertEqual(m.content?.summary, "Fresh.")
         XCTAssertEqual(m.source, .coach)
-        XCTAssertEqual(try container.mainContext.fetch(FetchDescriptor<WeeklyReview>()).count, 1)
+        XCTAssertEqual(try currentWeekReviews().count, 1, "exactly one stored review for this week (sample history also holds last week's)")
     }
 
     func test_noPlan_showsEmptyState() async {

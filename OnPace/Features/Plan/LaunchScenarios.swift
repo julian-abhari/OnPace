@@ -36,7 +36,6 @@ enum LaunchScenarios {
         }
         switch launch.sheet {
         case "planBuilder": router.present(.planBuilder)
-        case "planAdjust": router.present(.planAdjust)
         default: break
         }
         #endif

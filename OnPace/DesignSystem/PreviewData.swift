@@ -199,7 +199,10 @@ extension PreviewData {
     /// Mock services with a fixed clock at the sample "today" (09:00 plan time) and the given coach status.
     static func dependencies(coach: CoachConnectionStatus = .notConfigured) -> DependencyContainer {
         let deps = DependencyContainer.mock()
-        deps.clock = MockClock(referenceDate: today.date.addingTimeInterval(9 * 3600))
+        let clock = MockClock(referenceDate: today.date.addingTimeInterval(9 * 3600))
+        deps.clock = clock
+        // Real miss rules so sample screens show real consecutive-miss behaviour (group B).
+        deps.missDetector = MissDetector(clock: clock, planTimeZoneIdentifier: timeZoneIdentifier)
         deps.llmClient = DemoCoachClient(status: coach)
         return deps
     }

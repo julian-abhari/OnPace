@@ -75,6 +75,8 @@ enum AdjustmentStatus: String, Codable, Equatable {
     case partiallyApplied = "partiallyApplied"
     case declined = "declined"
     case invalid = "invalid"
+    /// Applied, then reversed with Undo (audit trail keeps the record).
+    case undone = "undone"
 }
 
 // MARK: - Plan Operation (Codable, stored in operationsJSON)

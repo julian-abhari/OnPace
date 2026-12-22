@@ -296,7 +296,8 @@ final class PlanOverviewStateTests: XCTestCase {
         XCTAssertEqual(header.weeksRemaining, 12)
         // Past run days: weeks 1 and 2 = 8 runs, 1 missed => 7/8 = 87.5% -> 88.
         XCTAssertEqual(header.adherencePercent, 88)
-        XCTAssertEqual(header.goalLines, ["Half Marathon"])
+        // Sample data: primary half marathon plus a secondary lose-weight goal (seeded for the Body screen).
+        XCTAssertEqual(header.goalLines, ["Half Marathon", "Lose weight"])
         XCTAssertEqual(header.raceText, "Sun, Mar 14")
     }
 

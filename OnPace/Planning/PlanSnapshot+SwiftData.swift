@@ -53,7 +53,7 @@ extension PlanSnapshot {
 extension WeekSnapshot {
     init(week: PlanWeek, timeZoneIdentifier: String) {
         let workouts = week.workouts.map { WorkoutSnapshot(workout: $0, timeZoneIdentifier: timeZoneIdentifier) }
-        // The week's own start day (workouts are an unordered relationship, so the first one is not the start).
+        // The stored week start day in the plan time zone (not the first workout: a week may start with a rest day).
         let startDay = CalendarDay(date: week.startDate, timeZoneIdentifier: timeZoneIdentifier)
         self.init(index: week.index, phase: week.phase, startDay: startDay, workouts: workouts)
     }

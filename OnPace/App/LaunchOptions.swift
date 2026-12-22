@@ -9,7 +9,7 @@
 //    -ui-tab today|plan|coach|progress|settings
 //    -ui-generated-plan          (with -ui-scenario empty) save a plan built by the real TemplateEngine, as onboarding would
 //    -ui-open-workout today|quality   push Workout Detail for today's / the first quality workout
-//    -ui-sheet planBuilder|planAdjust   present a sheet at launch
+//    -ui-sheet planBuilder|planAdjust|missedRun|missedTwice|watchExport|watchSheet   present a sheet at launch (adjust sheets need -ui-scenario sample)
 //    -ui-builder-step goals|fitness|preview   start the plan builder at a step with a half marathon chosen
 //
 
