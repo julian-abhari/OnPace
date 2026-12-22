@@ -119,6 +119,7 @@ enum TrainingConstants {
         static let longRunShareMax4Days: Double = 0.40       // 4 run days
         static let longRunShareMax5PlusDays: Double = 0.35   // 5+ run days
         static let longRunShareMin: Double = 0.25            // ≥ 3 run days
+        static let longRunShareMinFromRunDays: Int = 3
         
         /// G3b: Long-run caps by race type (meters)
         static let longRunCap5K: Double = 12_000
@@ -431,6 +432,46 @@ enum TrainingConstants {
     
     // MARK: Fuel Flag (under-fueling detection)
     
+    /// Goal-based templates without a race (spec §7).
+    enum GoalPlan {
+        static let defaultWeeksMaintain: Int = 12
+        static let defaultWeeksGetFaster: Int = 8
+        static let defaultWeeksGoFarther: Int = 12
+        static let defaultWeeksConsistency: Int = 8
+        static let minWeeks: Int = 4
+        static let maxWeeks: Int = 52
+        /// 3 weeks at level, then 1 step-back week (maintain, consistency, go-farther counted back from the end)
+        static let cycleLength: Int = 4
+        /// Maintain: one quality session per week, rotating tempo / fartlek / hills. Fartlek is built as strides.
+        static let maintainQuality: [QualitySlot] = [.tempo(blocks: 1, minutes: 15), .strides(reps: 6), .hills(reps: 6, seconds: 60)]
+
+        /// Get faster: 8-week blocks, recovery every 4th week, time-trial at the end of each block.
+        static let getFasterBlockWeeks: Int = 8
+        /// Spec says "flat to +5%/wk"; the builder picks 3%.
+        static let getFasterWeeklyGrowth: Double = 0.03
+        /// Position in the block: weeks 1-2 strides + fartlek; 3-5 tempo + hills; 6-8 intervals + tempo (4th and 8th are recovery).
+        static let getFasterBlock: [(phase: Phase, slot: QualitySlot)] = [
+            (.base, .strides(reps: 6)), (.base, .strides(reps: 6)),
+            (.build, .tempo(blocks: 2, minutes: 8)), (.recovery, .strides(reps: 4)),
+            (.build, .hills(reps: 8, seconds: 90)),
+            (.peak, .intervals(reps: 4, minutes: 3)), (.peak, .tempo(blocks: 2, minutes: 8)),
+            (.recovery, .strides(reps: 4)),
+        ]
+
+        /// Go farther: long run +1 km/week, volume up to +8%/week, one easy tempo or fartlek, final week is the test day.
+        static let goFartherLongRunGrowthMeters: Double = 1000
+        static let goFartherWeeklyVolumeGrowth: Double = 0.08
+        static let goFartherDefaultGainMeters: Double = 5000
+        static let goFartherQuality: [QualitySlot] = [.tempo(blocks: 1, minutes: 10), .strides(reps: 6)]
+        /// Slack on the minimum long-run share so rounding down to 100 m cannot cross the G3 floor.
+        static let shareHeadroomFactor: Double = 1.02
+        static let testDayTitle: String = "Test day"
+
+        /// Build consistency: fixed 3 short runs, ~30 minutes each on average.
+        static let consistencyDays: Int = 3
+        static let consistencyAverageRunMinutes: Double = 30
+    }
+
     enum Validation {
         /// Minutes per km assumed for a race effort without a spec (hard-minute estimate only).
         static let raceMinutesPerKmEstimate: Double = 5.0

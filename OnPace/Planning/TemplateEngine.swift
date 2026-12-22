@@ -27,6 +27,12 @@ enum PlanGenerationError: Error, Equatable {
     case raceDateBeforeStart
     /// Fewer weeks than a taper, a race week and some build can fit.
     case tooFewWeeks(available: Int, minimum: Int)
+    /// Go-farther target is not longer than the current long run.
+    case targetLongRunNotAboveCurrent(currentMeters: Double, targetMeters: Double)
+    /// The goal kind has no plan template (race needs a distance).
+    case unsupportedGoal(GoalKind)
+    /// Goal plan length outside the supported range.
+    case invalidGoalPlanWeeks(Int)
 }
 
 /// Non-fatal adjustments the caller should show to the user.
@@ -41,6 +47,10 @@ enum PlanWarning: Equatable {
     case extendedWithBaseBlock(extraWeeks: Int)
     /// Weeks end on the race weekday, so the long run moved to it.
     case longRunMovedToRaceWeekday(Weekday)
+    /// Build-consistency plans are fixed at this many days; the requested number is not used.
+    case daysPerWeekSetByTemplate(Int)
+    /// Not reachable at +1 km per week in this many weeks; the plan ends at this long run instead.
+    case targetLongRunNotReachable(reachableMeters: Double)
 }
 
 /// Secondary-goal and return-ramp adjustments that were applied (spec §7 modifiers, §10 ramps).
@@ -54,6 +64,10 @@ enum PlanModifier: Equatable {
     case consistencyFloor(minimumRunsPerWeek: Int)
     /// First `weeks` weeks are a return ramp (strides only, reduced volume).
     case returnRamp(weeks: Int)
+    /// Time-trial re-test at the end of each get-faster block (week indexes, 0-based).
+    case timeTrial(weekIndexes: [Int])
+    /// Final week of a go-farther plan is the test day for the target long run.
+    case testDay(weekIndex: Int)
 }
 
 struct GeneratedPlan: Equatable {
@@ -67,7 +81,7 @@ struct GeneratedPlan: Equatable {
 // MARK: - Engine
 
 struct TemplateEngine {
-    private let makeID: () -> UUID
+    let makeID: () -> UUID
 
     /// - Parameter makeID: source of workout/plan ids; inject a counter for fully deterministic output in tests.
     init(makeID: @escaping () -> UUID = { UUID() }) {
@@ -106,6 +120,7 @@ struct TemplateEngine {
 
     /// Generates the race plan for `parameters.raceDistance`.
     func generate(parameters: PlanParameters) throws -> GeneratedPlan {
+        if parameters.goalKind != .race { return try generateGoalPlan(parameters: parameters) }
         guard let distance = parameters.raceDistance else {
             throw PlanGenerationError.unsupportedRaceDistance(nil)
         }
@@ -182,21 +197,7 @@ struct TemplateEngine {
         }
 
         let weekStartWeekday = longRunWeekday.rawValue % TrainingConstants.WeekAnatomy.daysInWeek + 1
-        let layout: WeekLayout
-        do {
-            layout = try WeekLayout.make(
-                daysPerWeek: daysPerWeek,
-                weekStartWeekday: weekStartWeekday,
-                blockedWeekdays: parameters.blockedWeekdays
-            )
-        } catch let error as WeekLayoutError {
-            switch error {
-            case .longRunWeekdayBlocked(let weekday): throw PlanGenerationError.longRunWeekdayBlocked(weekday)
-            case .notEnoughAvailableDays(let requested, let available):
-                throw PlanGenerationError.notEnoughAvailableDays(requested: requested, available: available)
-            case .noValidLayout(let days): throw PlanGenerationError.noValidWeekLayout(daysPerWeek: days)
-            }
-        }
+        let layout = try Self.makeLayout(daysPerWeek: daysPerWeek, weekStartWeekday: weekStartWeekday, blockedWeekdays: parameters.blockedWeekdays)
 
         // Without a race date the first week is the first aligned day on/after startDate.
         guard let weekOneStart = raceAlignedStart ?? (0..<TrainingConstants.WeekAnatomy.daysInWeek)
@@ -303,13 +304,13 @@ struct TemplateEngine {
         }
     }
 
-    private static func quantize(_ meters: Double) -> Double {
+    static func quantize(_ meters: Double) -> Double {
         let quantum = TrainingConstants.Template.distanceQuantumMeters
         return ((meters / quantum) + TrainingConstants.Template.quantizeEpsilon).rounded(.down) * quantum
     }
 
     /// Linear interpolation on an evenly spaced curve; `x` runs 0...1.
-    private static func sample(_ curve: [Double], at x: Double) -> Double {
+    static func sample(_ curve: [Double], at x: Double) -> Double {
         guard curve.count > 1 else { return curve.first ?? 0 }
         let scaled = min(max(x, 0), 1) * Double(curve.count - 1)
         let lower = Int(scaled.rounded(.down))
@@ -426,10 +427,11 @@ struct TemplateEngine {
         let daysPerWeek: Int
         let easyPaceSecPerKm: Double
         let thresholdPaceSecPerKm: Double
-        let raceDistance: RaceDistanceType
+        /// nil for goal plans (no race).
+        let raceDistance: RaceDistanceType?
     }
 
-    private func qualitySlot(phase: Phase, position: Int) -> QualitySlot {
+    func qualitySlot(phase: Phase, position: Int) -> QualitySlot {
         let menu: [QualitySlot]
         switch phase {
         case .base: menu = TrainingConstants.QualityMenu.base
@@ -442,7 +444,7 @@ struct TemplateEngine {
         return menu[min(position, menu.count - 1)]
     }
 
-    private func buildWeek(
+    func buildWeek(
         index: Int,
         target: WeekTarget,
         position: Int,
@@ -533,7 +535,7 @@ struct TemplateEngine {
                 ))
             }
         }
-        let raceMeters = context.raceDistance.meters
+        guard let raceMeters = context.raceDistance?.meters else { return workouts }
         workouts.append(WorkoutSnapshot(
             id: makeID(),
             date: startDay.dayOffset(WeekLayout.longRunOffset),
@@ -546,10 +548,26 @@ struct TemplateEngine {
 
     // MARK: Return ramp and assembly
 
-    private static func suffix(for modifiers: [PlanModifier]) -> String {
+    static func makeLayout(daysPerWeek: Int, weekStartWeekday: Int, blockedWeekdays: Set<Weekday>) throws -> WeekLayout {
+        do {
+            return try WeekLayout.make(daysPerWeek: daysPerWeek, weekStartWeekday: weekStartWeekday, blockedWeekdays: blockedWeekdays)
+        } catch let error as WeekLayoutError {
+            switch error {
+            case .longRunWeekdayBlocked(let weekday): throw PlanGenerationError.longRunWeekdayBlocked(weekday)
+            case .notEnoughAvailableDays(let requested, let available):
+                throw PlanGenerationError.notEnoughAvailableDays(requested: requested, available: available)
+            case .noValidLayout(let days): throw PlanGenerationError.noValidWeekLayout(daysPerWeek: days)
+            }
+        }
+    }
+
+
+    static func suffix(for modifiers: [PlanModifier]) -> String {
         modifiers.map { modifier -> String in
             switch modifier {
             case .returnRamp: "+ramp"
+            case .timeTrial: "+tt"
+            case .testDay: "+test"
             case .weightLoss: "+wl"
             case .paceGoal: "+pace"
             case .consistencyFloor: "+floor"
@@ -571,7 +589,7 @@ struct TemplateEngine {
     /// Step-back ramp weeks (strides only when the gap was long) in front of, or in place of, the first weeks.
     /// Each is `factor` of the baseline; `replacing` > 0 overwrites that many leading weeks (race-date plans keep
     /// their length). Weeks in the 70-80% band are rounded into it so G2 accepts them as step-backs.
-    private func applyReturnRamp(
+    func applyReturnRamp(
         targets: [WeekTarget], stepBackFactors: [Double], startMeters: Double, replacing: Int, daysPerWeek: Int, quiet: Bool
     ) -> [WeekTarget] {
         let remaining = Array(targets.dropFirst(replacing))
@@ -593,7 +611,7 @@ struct TemplateEngine {
         return ramp + remaining
     }
 
-    private func assembleWeeks(targets: [WeekTarget], firstWeekStart: CalendarDay, context: WeekContext) -> [WeekSnapshot] {
+    func assembleWeeks(targets: [WeekTarget], firstWeekStart: CalendarDay, context: WeekContext) -> [WeekSnapshot] {
         var weeks: [WeekSnapshot] = []
         var blockPosition: [Phase: Int] = [:]
         for (index, target) in targets.enumerated() {
