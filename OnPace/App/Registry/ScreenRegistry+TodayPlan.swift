@@ -10,19 +10,19 @@ import SwiftUI
 
 extension ScreenRegistry {
     /// Today tab root (shell default: empty state / today's workout card).
-    @ViewBuilder static func todayRoot() -> some View { TodayShellRoot() }
+    @ViewBuilder static func todayRoot() -> some View { TodayRoot() }
 
     /// Plan tab root (shell default: empty state / week list).
-    @ViewBuilder static func planRoot() -> some View { PlanShellRoot() }
+    @ViewBuilder static func planRoot() -> some View { PlanOverviewScreen() }
 
     /// Pushed from Today and Plan.
-    @ViewBuilder static func workoutDetail(id: UUID) -> some View { ScreenPlaceholder(title: Strings.Workout.details) }
+    @ViewBuilder static func workoutDetail(id: UUID) -> some View { WorkoutDetailRoot(id: id) }
 
     /// Sheet: build or rebuild a plan (also the content behind onboarding steps B2-B5).
-    @ViewBuilder static func planBuilder() -> some View { ScreenPlaceholder(title: Strings.Shell.buildPlan) }
+    @ViewBuilder static func planBuilder() -> some View { PlanBuilderScreen() }
 
     /// Onboarding steps after the welcome screen. Call `onFinish` once a plan is active.
     @ViewBuilder static func onboarding(onFinish: @escaping () -> Void) -> some View {
-        ScreenPlaceholder(title: Strings.Onboarding.planPreview)
+        OnboardingScreen(onFinish: onFinish)
     }
 }

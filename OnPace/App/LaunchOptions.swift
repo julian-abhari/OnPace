@@ -7,6 +7,10 @@
 //    -ui-coach connected|offline|notset|unknown   coach status (with -ui-scenario)
 //    -ui-skip-onboarding         start past the onboarding gate
 //    -ui-tab today|plan|coach|progress|settings
+//    -ui-generated-plan          (with -ui-scenario empty) save a plan built by the real TemplateEngine, as onboarding would
+//    -ui-open-workout today|quality   push Workout Detail for today's / the first quality workout
+//    -ui-sheet planBuilder|planAdjust   present a sheet at launch
+//    -ui-builder-step goals|fitness|preview   start the plan builder at a step with a half marathon chosen
 //
 
 import Foundation
@@ -16,6 +20,10 @@ struct LaunchOptions {
     var coach: CoachConnectionStatus = .notConfigured
     var skipOnboarding = false
     var tab: AppRouter.Tab?
+    var generatedPlan = false
+    var openWorkout: String?
+    var sheet: String?
+    var builderStep: String?
 
     static var current: LaunchOptions {
         #if DEBUG
@@ -44,6 +52,10 @@ struct LaunchOptions {
         }
         options.skipOnboarding = arguments.contains("-ui-skip-onboarding")
         options.tab = value(after: "-ui-tab").flatMap { name in AppRouter.Tab.allCases.first { String(describing: $0) == name } }
+        options.generatedPlan = arguments.contains("-ui-generated-plan")
+        options.openWorkout = value(after: "-ui-open-workout")
+        options.sheet = value(after: "-ui-sheet")
+        options.builderStep = value(after: "-ui-builder-step")
         return options
     }
 }

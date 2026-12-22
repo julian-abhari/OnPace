@@ -32,6 +32,7 @@ struct OnPaceApp: App {
         let router = AppRouter()
         if launch.skipOnboarding { router.deferOnboarding() }
         if let tab = launch.tab { router.selectedTab = tab }
+        LaunchScenarios.apply(launch, router: router, container: container, dependencies: dependencies)
         _router = State(initialValue: router)
     }
 
