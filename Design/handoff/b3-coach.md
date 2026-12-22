@@ -12,12 +12,15 @@ Test commands (scripts live in the session scratchpad; re-create if gone):
 - B1: `PlanGateValidator` (AdjustmentGate over fresh PlanSnapshot + full PlanValidationContext via AdjustmentInputBuilder); `CoachService(validatorProvider:)` + per-call `validator:` override; container sets `modelContainer` (OnPaceApp one line) and builds the service with the provider. Tests: CoachValidationTests.
 - M8 generated workout limits (WorkoutSpecMapper.limitProblems, feeds repair); m1 temperature (structured clamp 0.2-0.4, chat = setting+0.3); m2 budget from config; m4 snapshot fields (signals via AdjustmentInput, flags, forbiddenOps, plan-day dates, optional easy pace, run type); M2 service swap on config change (container side).
 
+- M13 stream: consumer-cancel returns wasCancelled (no false "connected"), transport cancels HTTP body on termination, HTTP status kept on stream (401/404/5xx), one retry before first text, `data:` without space; T1/T2 tests via real cancel + URLProtocol stub (RealStreamPathTests)
+- M12 chat reply guard (calorie + medical patterns -> withheld note `Strings.CoachUI.replyWithheld`); M14 session guard in CoachService.sendChat + VM turn id; M2 chat VM resolves service per use (`serviceProvider`) and budget per use. Tests: CoachChatGuardTests, CoachChatViewModelTests additions.
+
 ## In progress
 - (nothing uncommitted)
 
 ## Next
 2. Surfaces: Plan Adjust "Ask coach", Today note, Run Detail comment, plan personalization, onboarding coach step
-3. M2 (chat VM resolves service per send), M12, M13, M14, m6, T1-T3 T6 T7, ui-a11y M5
+3. m6, T3 (hollow client tests), T6, T7, ui-a11y M5 (status probe)
 
 ## Gotchas / decisions
 - Units for task prompts come from the snapshot's `"units"` field (`PromptBuilder.units(fromSnapshot:)`), not a service default.

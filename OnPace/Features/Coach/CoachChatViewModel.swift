@@ -132,7 +132,11 @@ final class CoachChatViewModel {
 
     let chips = ChatChip.Kind.allCases.map(ChatChip.init(kind:))
 
-    private let service: CoachChatServicing
+    /// Resolved on every use, so a connection change in Settings is picked up (a captured service would keep
+    /// talking to the old client and config).
+    private let serviceProvider: () -> CoachChatServicing
+    private var service: CoachChatServicing { serviceProvider() }
+    private var turn = UUID()
     private let status: () -> CoachConnectionStatus
     private let snapshot: () -> String
     private let templateDraft: () -> GeneratedWorkoutDraft
@@ -140,12 +144,13 @@ final class CoachChatViewModel {
     private let recheck: () async -> Void
     private let context: ModelContext?
     private let clock: Clock
-    private let usableWindow: Int
+    private let budget: () -> TokenBudget
+    private var usableWindow: Int { budget().usableWindow }
     private var activeTask: Task<Void, Never>?
     private var thread: CoachThread?
     private var lastUserText: String?
 
-    init(service: CoachChatServicing,
+    convenience init(service: CoachChatServicing,
          status: @escaping () -> CoachConnectionStatus,
          snapshot: @escaping () -> String,
          templateDraft: @escaping () -> GeneratedWorkoutDraft,
@@ -154,7 +159,20 @@ final class CoachChatViewModel {
          context: ModelContext? = nil,
          clock: Clock = SystemClock(),
          budget: TokenBudget = TokenBudget()) {
-        self.service = service
+        self.init(serviceProvider: { service }, status: status, snapshot: snapshot, templateDraft: templateDraft,
+                  todayRationale: todayRationale, recheck: recheck, context: context, clock: clock, budget: { budget })
+    }
+
+    init(serviceProvider: @escaping () -> CoachChatServicing,
+         status: @escaping () -> CoachConnectionStatus,
+         snapshot: @escaping () -> String,
+         templateDraft: @escaping () -> GeneratedWorkoutDraft,
+         todayRationale: @escaping () -> String?,
+         recheck: @escaping () async -> Void = {},
+         context: ModelContext? = nil,
+         clock: Clock = SystemClock(),
+         budget: @escaping () -> TokenBudget = { TokenBudget() }) {
+        self.serviceProvider = serviceProvider
         self.status = status
         self.snapshot = snapshot
         self.templateDraft = templateDraft
@@ -162,7 +180,7 @@ final class CoachChatViewModel {
         self.recheck = recheck
         self.context = context
         self.clock = clock
-        self.usableWindow = budget.usableWindow
+        self.budget = budget
     }
 
     // MARK: State
@@ -228,6 +246,7 @@ final class CoachChatViewModel {
     func newChat() async {
         activeTask?.cancel()
         activeTask = nil
+        turn = UUID()      // the cancelled turn must not reset state that now belongs to the new chat
         await service.startNewChat()
         thread?.isActive = false
         try? context?.save()
@@ -250,6 +269,8 @@ final class CoachChatViewModel {
         let reply = ChatItem(role: .coach, text: "", state: .streaming)
         append(reply)
         isBusy = true
+        let myTurn = UUID()
+        turn = myTurn
         let buffer = ChunkBuffer()
         let snap = snapshot()
         activeTask = Task { [weak self] in
@@ -269,6 +290,7 @@ final class CoachChatViewModel {
             } catch {
                 failTurn(reply.id, partial: buffer.text, reason: .serverProblem(error.localizedDescription))
             }
+            guard turn == myTurn else { return }
             isBusy = false
             await refreshTokens()
         }
@@ -321,9 +343,12 @@ final class CoachChatViewModel {
         let pending = ChatItem(role: .coach, text: "", state: .streaming)
         append(pending)
         isBusy = true
+        let myTurn = UUID()
+        turn = myTurn
         let snap = snapshot()
         activeTask = Task { [weak self] in
             guard let self else { return }
+            defer { if turn == myTurn { isBusy = false } }
             do {
                 let result = try await service.generatedWorkout(snapshot: snap)
                 switch result {
@@ -342,7 +367,6 @@ final class CoachChatViewModel {
             } catch {
                 items.removeAll { $0.id == pending.id }
             }
-            isBusy = false
         }
     }
 

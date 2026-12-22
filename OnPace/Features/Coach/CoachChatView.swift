@@ -26,7 +26,7 @@ private struct CoachChatContent: View {
     init(deps: DependencyContainer, context: ModelContext) {
         let loader = CoachContextLoader(context: context, clock: deps.clock, missDetector: deps.missDetector)
         _model = State(initialValue: CoachChatViewModel(
-            service: deps.coachService,
+            serviceProvider: { deps.coachService },
             status: { deps.llmClient.connectionStatus },
             snapshot: { loader.snapshotJSON() },
             templateDraft: { loader.templateDraft() },
@@ -35,7 +35,7 @@ private struct CoachChatContent: View {
                 _ = await deps.llmClient.testConnection()
                 deps.coachStatusDidChange()
             },
-            context: context, clock: deps.clock))
+            context: context, clock: deps.clock, budget: { deps.llmConfig.tokenBudget }))
     }
 
     var body: some View {

@@ -38,6 +38,8 @@ struct ChatReply: Sendable, Equatable {
     let text: String
     let wasCancelled: Bool
     let didSummarize: Bool
+    /// True when the reply tripped the calorie/medical guard and `text` is the short withheld note instead.
+    var wasWithheld = false
 }
 
 // MARK: - Service
@@ -275,17 +277,32 @@ actor CoachService {
         snapshot: String,
         onChunk: @Sendable (String) -> Void
     ) async throws -> ChatReply {
+        // "New chat" can run while a reply streams (the actor re-enters at every await): a turn that started in an
+        // older session must not write into, or remove from, the new one.
+        let session = chatSessionID
         let didSummarize = await compactIfNeeded()
+        guard session == chatSessionID else { throw CancellationError() }
         chatMessages.append(ChatMessage(role: .user, content: text))
         
         let prompt = PromptBuilder.buildChatMessages(
-            snapshotJSON: snapshot, rollingSummary: rollingSummary, recent: chatMessages, units: units)
+            snapshotJSON: snapshot, rollingSummary: rollingSummary, recent: chatMessages,
+            units: PromptBuilder.units(fromSnapshot: snapshot))
         do {
             let response = try await client.chatStream(messages: prompt, onChunk: onChunk)
+            guard session == chatSessionID else {
+                return ChatReply(text: response.text, wasCancelled: true, didSummarize: didSummarize)   // orphaned: not stored
+            }
+            // Hard rules 5 and 6: screen the final text; a tripped reply is swapped for a note and never kept in history.
+            if !CoachPipeline.chatReplyProblems(response.text).isEmpty {
+                chatMessages.append(ChatMessage(role: .assistant, content: Strings.CoachUI.replyWithheld))
+                return ChatReply(text: Strings.CoachUI.replyWithheld, wasCancelled: false, didSummarize: didSummarize, wasWithheld: true)
+            }
             if !response.text.isEmpty { chatMessages.append(ChatMessage(role: .assistant, content: response.text)) }
             return ChatReply(text: response.text, wasCancelled: response.wasCancelled, didSummarize: didSummarize)
         } catch {
-            chatMessages.removeLast()
+            if session == chatSessionID, let last = chatMessages.last, last.role == .user, last.content == text {
+                chatMessages.removeLast()
+            }
             if error is CancellationError { throw error }
             throw CoachChatError.unavailable(Self.reason(for: error))
         }

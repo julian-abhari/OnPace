@@ -18,6 +18,11 @@ import Observation
 import os
 #endif
 
+/// A non-2xx answer on the streaming path (the body is not read).
+struct HTTPStatusError: Error, Equatable {
+    let statusCode: Int
+}
+
 // MARK: - Transport Protocol
 
 /// Injectable transport for network calls, enables URLProtocol testing.
@@ -42,33 +47,26 @@ final class URLSessionTransport: LLMAuthenticatedTransport {
     
     func stream(for request: URLRequest) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream(String.self) { continuation in
-            Task {
+            let task = Task {
                 do {
                     let (bytes, response) = try await session.bytes(for: request)
-                    
-                    // Check HTTP status first
-                    guard let httpResponse = response as? HTTPURLResponse else {
-                        continuation.finish(throwing: URLError(.badServerResponse))
-                        return
-                    }
-                    
-                    guard (200...299).contains(httpResponse.statusCode) else {
-                        continuation.finish(throwing: URLError(.badServerResponse))
-                        return
-                    }
-                    
-                    // Stream lines from the response
+                    guard let httpResponse = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+                    // Keep the status so 401 / 404 / 5xx are not all reported as "server problem".
+                    guard (200...299).contains(httpResponse.statusCode) else { throw HTTPStatusError(statusCode: httpResponse.statusCode) }
                     for try await line in bytes.lines {
                         continuation.yield(line)
                     }
-                    
+                    continuation.finish()
                 } catch is CancellationError {
-                    // Just finish on cancellation
-                    return
+                    continuation.finish()
+                } catch let error as URLError where error.code == .cancelled {
+                    continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)
                 }
             }
+            // A stopped or timed-out reader must stop the HTTP body too, so the server stops generating.
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
     
@@ -519,37 +517,52 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
         
         var accumulatedText = ""
         var wasCancelled = false
+        var attempt = 0
         
-        do {
-            // The watchdog (first token 45 s, idle gap 30 s) runs in its own task via the injected sleeper,
-            // so it fires even when the server sends nothing at all.
-            for try await line in watchedLines(transport.stream(for: request)) {
-                // [DONE] and malformed/comment/keep-alive lines yield nil or throw StreamEndError.
-                if let content = try? extractContentFromSSELine(line) {
-                    accumulatedText += content
-                    onChunk(content)
+        while true {
+            do {
+                // The watchdog (first token 45 s, idle gap 30 s) runs in its own task via the injected sleeper,
+                // so it fires even when the server sends nothing at all.
+                for try await line in watchedLines(transport.stream(for: request)) {
+                    // [DONE] and malformed/comment/keep-alive lines yield nil or throw StreamEndError.
+                    if let content = try? extractContentFromSSELine(line) {
+                        accumulatedText += content
+                        onChunk(content)
+                    }
                 }
+                
+                // Cancelling the consuming task ends the stream quietly (no CancellationError): that is a stop,
+                // not a finished reply, and it must not mark the coach connected.
+                if Task.isCancelled {
+                    wasCancelled = true
+                } else {
+                    protectedSetConnectionStatus(.connected(latencyMs: 0))
+                }
+                break
+            } catch is CancellationError {
+                // User stopped the chat: keep what we have. Connection status is unchanged.
+                wasCancelled = true
+                break
+            } catch let error as LLMError {
+                switch error {
+                case .timeout, .idleTimeout:
+                    protectedSetConnectionStatus(.offline(reason: "Stream timeout"))
+                default:
+                    protectedSetConnectionStatus(.error(message: error.localizedDescription))
+                }
+                throw error
+            } catch {
+                // Network / HTTP errors while connecting or streaming (status codes keep their meaning).
+                let mapped = mapToLLMError(error)
+                // Contract §8: one retry (1 s offline, 2 s busy / 5xx), only if nothing has been shown yet.
+                if attempt == 0, accumulatedText.isEmpty, let delay = retryDelay(for: mapped) {
+                    attempt += 1
+                    try await sleeper.sleep(seconds: delay)
+                    continue
+                }
+                updateConnectionStatus(for: mapped)
+                throw mapped
             }
-            
-            // Successful stream completion - update connection status
-            protectedSetConnectionStatus(.connected(latencyMs: 0))
-            
-        } catch is CancellationError {
-            // User stopped the chat: keep what we have. Connection status is unchanged.
-            wasCancelled = true
-        } catch let error as LLMError {
-            switch error {
-            case .timeout, .idleTimeout:
-                protectedSetConnectionStatus(.offline(reason: "Stream timeout"))
-            default:
-                protectedSetConnectionStatus(.error(message: error.localizedDescription))
-            }
-            throw error
-        } catch {
-            // Network errors during streaming
-            let mapped = mapToLLMError(error)
-            updateConnectionStatus(for: mapped)
-            throw mapped
         }
         
         // Strip thinking tags if configured and present
@@ -620,12 +633,14 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
         }
         
         // Handle data: lines
-        guard trimmed.hasPrefix("data: ") else {
+        // SSE allows "data:" with or without the single space after the colon.
+        guard trimmed.hasPrefix("data:") else {
             // Malformed line - skip it
             return nil
         }
         
-        let content = String(trimmed.dropFirst(6))
+        let content = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+        if content.isEmpty { return nil }
         
         // Check for [DONE] in data payload
         if content == "[DONE]" {
@@ -697,10 +712,6 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
             switch httpResponse.statusCode {
             case 200..<300:
                 protectedSetConnectionStatus(.connected(latencyMs: 0))  // Latency calculated by caller if needed
-            case 401, 403:
-                throw LLMError.authenticationError("Authentication failed - check API key")
-            case 404:
-                throw LLMError.notFound("Model or URL not found")
             case 400:
                 // May indicate JSON mode not supported - the ladder in the caller downgrades and retries once
                 let body = String(data: data, encoding: .utf8) ?? ""
@@ -711,13 +722,9 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
                         throw LLMError.jsonObjectNotSupported
                     }
                 }
-                throw LLMError.badRequest("Bad request - server may not support requested format")
-            case 429, 503:
-                throw LLMError.serverBusy("Server busy - retry recommended")
-            case 500..<600:
-                throw LLMError.serverError("Server error \(httpResponse.statusCode)")
+                throw Self.llmError(forStatus: 400)
             default:
-                throw LLMError.networkError("HTTP \(httpResponse.statusCode)")
+                throw Self.llmError(forStatus: httpResponse.statusCode)
             }
         }
         
@@ -735,6 +742,18 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
     
     private static let offlineMessage = "Can't reach your coach. Is Tailscale on?"
     
+    /// HTTP status -> typed error (LLM_CONTRACT §8), shared by the request/response and streaming paths.
+    static func llmError(forStatus code: Int) -> LLMError {
+        switch code {
+        case 401, 403: .authenticationError("Authentication failed - check API key")
+        case 404: .notFound("Model or URL not found")
+        case 400: .badRequest("Bad request - server may not support requested format")
+        case 429, 503: .serverBusy("Server busy - retry recommended")
+        case 500..<600: .serverError("Server error \(code)")
+        default: .networkError("HTTP \(code)")
+        }
+    }
+    
     /// Convert any thrown error into a typed LLMError. Connectivity failures become `.unreachable`
     /// so the UI can tell "offline" apart from HTTP errors.
     private func mapToLLMError(_ error: Error) -> LLMError {
@@ -743,6 +762,7 @@ final class OpenAICompatibleClient: LLMClient, @unchecked Sendable {
             return llmError
         }
         if error is TimeoutError { return .unreachable(Self.offlineMessage) }
+        if let http = error as? HTTPStatusError { return Self.llmError(forStatus: http.statusCode) }
         if let urlError = error as? URLError {
             switch urlError.code {
             case .notConnectedToInternet, .timedOut, .networkConnectionLost, .dnsLookupFailed,
