@@ -196,3 +196,104 @@ final class RunCommentTests: XCTestCase {
         }
     }
 }
+
+// MARK: - Today coach note (SCREENS C5)
+
+@MainActor
+final class TodayCoachNoteTests: XCTestCase {
+    private var container: ModelContainer!
+    private var deps: DependencyContainer!
+    private var layout: AdjustmentFixtures.Layout!
+
+    override func setUp() async throws {
+        container = try ModelContainerFactory.makeInMemoryContainer()
+        deps = DependencyContainer.mock()
+        let clock = MockClock(referenceDate: AdjustmentFixtures.today.date.addingTimeInterval(9 * 3600))
+        deps.clock = clock
+        deps.missDetector = MissDetector(clock: clock, planTimeZoneIdentifier: AdjustmentFixtures.tz)
+        deps.modelContainer = container
+        layout = AdjustmentFixtures.layout()
+        _ = AdjustmentFixtures.materialize(layout, in: container.mainContext)
+        // Today (Mon 12/21) is W3-D1, an easy 5 km. Give it a rationale for the template fallback.
+        for w in try container.mainContext.fetch(FetchDescriptor<PlannedWorkout>()) where w.id == layout.id(week: 2, slot: 0) {
+            w.rationale = "Easy miles build your base."
+        }
+        try container.mainContext.save()
+    }
+
+    private func rec(note: String, kind: String = "keep", ops: String = "") -> String {
+        #"{"schemaVersion":1,"note":"\#(note)","suggestion":{"kind":"\#(kind)","reason":null,"operations":[\#(ops)]}}"#
+    }
+
+    func test_connected_showsTheCoachNote_andCachesItForTheDay() async {
+        let client = ScriptedLLMClient(raw: [rec(note: "Easy day. Keep it conversational.")])
+        deps.llmClient = client
+        let cache = InMemoryCoachNoteCache()
+        let model = TodayCoachNoteModel(cache: cache)
+        await model.load(context: container.mainContext, deps: deps)
+        XCTAssertEqual(model.note, .init(text: "Easy day. Keep it conversational.", isCoach: true))
+        XCTAssertEqual(client.calls.count, 1)
+
+        let again = TodayCoachNoteModel(cache: cache)
+        await again.load(context: container.mainContext, deps: deps)
+        XCTAssertEqual(again.note?.text, "Easy day. Keep it conversational.")
+        XCTAssertEqual(client.calls.count, 1, "cached per day: no second request")
+    }
+
+    func test_notConfigured_showsTheTemplateWhy_withoutCallingTheCoach() async {
+        let client = ScriptedLLMClient([])
+        client.connectionStatus = .notConfigured
+        deps.llmClient = client
+        let model = TodayCoachNoteModel(cache: InMemoryCoachNoteCache())
+        await model.load(context: container.mainContext, deps: deps)
+        XCTAssertEqual(model.note, .init(text: "Easy miles build your base.", isCoach: false))
+        XCTAssertEqual(client.calls.count, 0)
+    }
+
+    func test_coachFailure_fallsBackToTheTemplateWhy() async {
+        deps.llmClient = ScriptedLLMClient([.failure(LLMError.unreachable("offline"))])
+        let model = TodayCoachNoteModel(cache: InMemoryCoachNoteCache())
+        await model.load(context: container.mainContext, deps: deps)
+        XCTAssertEqual(model.note, .init(text: "Easy miles build your base.", isCoach: false))
+    }
+
+    func test_noteWithACalorieTarget_isNeverShown() async {
+        let bad = rec(note: "Eat 1,400 calories today.")
+        deps.llmClient = ScriptedLLMClient(raw: [bad, bad])
+        let model = TodayCoachNoteModel(cache: InMemoryCoachNoteCache())
+        await model.load(context: container.mainContext, deps: deps)
+        XCTAssertEqual(model.note?.isCoach, false)
+    }
+
+    func test_validatedSuggestion_becomesAProposedAdjustment_andNeverChangesThePlan() async throws {
+        let ops = #"{"op":"scaleDistance","ref":"W3-D1","factor":0.85}"#
+        deps.llmClient = ScriptedLLMClient(raw: [rec(note: "Take it a little shorter today.", kind: "easier", ops: ops)])
+        let model = TodayCoachNoteModel(cache: InMemoryCoachNoteCache())
+        await model.load(context: container.mainContext, deps: deps)
+        let stored = try container.mainContext.fetch(FetchDescriptor<PlanAdjustment>()).filter { $0.source == .coach }
+        XCTAssertEqual(stored.count, 1)
+        XCTAssertEqual(stored[0].status, .proposed)
+        let monday = try container.mainContext.fetch(FetchDescriptor<PlannedWorkout>()).first { $0.id == layout.id(week: 2, slot: 0) }
+        XCTAssertEqual(monday?.targetDistanceMeters, 5_000, "a suggestion is a proposal until the athlete applies it")
+    }
+
+    func test_suggestionThatBreaksTheGuardrails_isNotStored() async throws {
+        let ops = #"{"op":"scaleDistance","ref":"W3-D1","factor":1.5}"#
+        let bad = rec(note: "Stretch it out.", kind: "swap", ops: ops)
+        deps.llmClient = ScriptedLLMClient(raw: [bad, bad])
+        let model = TodayCoachNoteModel(cache: InMemoryCoachNoteCache())
+        await model.load(context: container.mainContext, deps: deps)
+        XCTAssertTrue(try container.mainContext.fetch(FetchDescriptor<PlanAdjustment>()).filter { $0.source == .coach }.isEmpty)
+        XCTAssertEqual(model.note?.isCoach, false)
+    }
+
+    func test_completedWorkoutOrRestDay_showsNoNote() async throws {
+        for w in try container.mainContext.fetch(FetchDescriptor<PlannedWorkout>()) where w.id == layout.id(week: 2, slot: 0) { w.status = .completed }
+        let client = ScriptedLLMClient([])
+        deps.llmClient = client
+        let model = TodayCoachNoteModel(cache: InMemoryCoachNoteCache())
+        await model.load(context: container.mainContext, deps: deps)
+        XCTAssertNil(model.note)
+        XCTAssertEqual(client.calls.count, 0)
+    }
+}
