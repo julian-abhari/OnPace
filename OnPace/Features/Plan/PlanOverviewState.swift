@@ -34,7 +34,7 @@ enum PlanOverviewState {
     static func header(plan: TrainingPlan, snapshot: PlanSnapshot, goals: [Goal], today: CalendarDay, units: UnitSystem) -> PlanHeaderSummary {
         let tz = plan.timeZoneIdentifier
         let remaining = snapshot.weeks.filter { !today.isAfter($0.startDay.dayOffset(6)) }.count
-        let pastRuns = snapshot.weeks.flatMap(\.runDays).filter { $0.date.isBefore(today) }
+        let pastRuns = snapshot.weeks.flatMap(\.workouts).filter { $0.type.isRunningDay }.filter { $0.date.isBefore(today) }
         let settled = pastRuns.filter { [.completed, .missed, .skipped].contains($0.status) }
         let adherence = settled.isEmpty ? nil : Int((Double(settled.filter { $0.status == .completed }.count) / Double(settled.count) * 100).rounded())
         let ordered = goals.filter { $0.status == .active }.sorted { $0.isPrimary && !$1.isPrimary }

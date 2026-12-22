@@ -19,8 +19,8 @@ extension PreviewData {
         addEnergy(context, tz: tz)
         context.insert(WeeklyReview(
             weekStart: today.dayOffset(-7).date,
-            summary: "Three of four runs done and your long run was your longest yet. Nice steady week.",
-            takeaways: ["Long run up to 6 mi", "Keep Wednesday's quality session relaxed"],
+            summary: "All four runs done and your long run was your longest yet. Nice steady week.",
+            takeaways: ["Long run up to 5.5 mi", "Keep Wednesday's quality session relaxed"],
             source: .rules, createdAt: today.date))
     }
 

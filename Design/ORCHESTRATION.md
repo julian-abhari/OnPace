@@ -40,6 +40,7 @@ The owner is unavailable; these keep the stricter/safer reading. Spec files are 
 4. **FeasibilityChecker:** follow §4 exactly (D2/D1 > 4 → low confidence; 8-week effort window with dated efforts; best = fastest Riegel-equivalent; round to 5 s/mi; no-data → T-derived estimate with low confidence + "do a time trial" prompt, never a bare "unlikely").
 5. **Plan time zone** is an explicit field on `PlanParameters`/`TrainingPlan`; never `TimeZone.current`/`Calendar.current` for plan days.
 6. **WorkoutKit stub must never report success:** until the real mapper/exporter exists the stub returns a failure ("WorkoutKit unavailable"), never `.scheduled`.
+7. **Return ramp (owner, Dec 22):** a ramp applies only when run history shows a real gap (spec §10 table); choosing or defaulting to `experience = returning` with unknown history adds no ramp. A ramp that applies is shown in the plan preview.
 
 ## Reviewer findings (Sonnet 5.5, Dec 21): Design/review/review-{planning,health,coach}.md
 Blockers/majors are mandatory work items; each branch's handoff lists them. Reviews were taken against branch snapshots that predate the Phase 1 CalendarDay fix — re-verify against merged code (merge `main` into the branch before starting).

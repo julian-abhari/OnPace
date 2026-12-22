@@ -493,4 +493,56 @@ final class TemplateEngineTests: XCTestCase {
         if tooManyHard { problems.append("more than one hard session in a week") }
         return Array(problems.prefix(3))
     }
+
+    // MARK: Structured sessions: warm-up, cool-down and threshold pace (planning review M8)
+
+    /// Every generated tempo, interval and hill session has a warm-up and a cool-down (spec §5: no hard effort cold).
+    func testGeneratedQualitySessionsAlwaysHaveWarmUpAndCoolDown() throws {
+        var plans: [GeneratedPlan] = []
+        for days in [3, 4, 5] { plans.append(try generate(parameters(days: days))) }
+        var goal = parameters()
+        goal.raceDistance = nil
+        goal.goalKind = .getFaster
+        plans.append(try TemplateEngine().generate(parameters: goal))
+
+        var checked = 0
+        for generated in plans {
+            for workout in generated.plan.weeks.flatMap(\.workouts) where [.tempo, .intervals, .hills].contains(workout.type) {
+                let spec = try XCTUnwrap(workout.spec, "\(workout.type) on \(workout.date.iso8601) has no spec")
+                XCTAssertNotNil(spec.warmup, "\(workout.type) on \(workout.date.iso8601) has no warm-up")
+                XCTAssertNotNil(spec.cooldown, "\(workout.type) on \(workout.date.iso8601) has no cool-down")
+                checked += 1
+            }
+        }
+        XCTAssertGreaterThan(checked, 20, "the plans must actually contain quality sessions")
+    }
+
+    private func firstTempoPaceRange(_ generated: GeneratedPlan) throws -> (fast: Double, slow: Double) {
+        let tempo = try XCTUnwrap(generated.plan.weeks.flatMap(\.workouts).first { $0.type == .tempo })
+        let steps = try XCTUnwrap(tempo.spec).blocks.flatMap(\.steps)
+        let work = try XCTUnwrap(steps.first { $0.purpose == .work })
+        guard case .paceRange(let fast, let slow)? = work.step.target else { throw XCTSkip("tempo work step has no pace range") }
+        return (fast, slow)
+    }
+
+    func testTempoPaceComesFromTheUsersReferenceEffort() throws {
+        // 10K in 50:00 = 300 s/km. Spec §3: T = pace10K x 1.02 = 306; tempo range = T x 0.99 ... 1.03 = 302.94 ... 315.18.
+        var params = parameters()
+        params.referenceEffort = ReferenceEffort(distanceMeters: 10_000, timeSeconds: 3_000, date: monday.date)
+        let generated = try generate(params)
+        let range = try firstTempoPaceRange(generated)
+        XCTAssertEqual(range.fast, 302.94, accuracy: 0.01)
+        XCTAssertEqual(range.slow, 315.18, accuracy: 0.01)
+        XCTAssertEqual(generated.thresholdPace.secPerKm, 306, accuracy: 0.001)
+        XCTAssertEqual(generated.thresholdPace.confidence, .high)
+    }
+
+    func testTempoPaceFallsBackToEasyPaceWithLowConfidence() throws {
+        // No effort given: T = easy 391 / 1.18 = 331.356; tempo range = 328.04 ... 341.30.
+        let generated = try generate(parameters())
+        let range = try firstTempoPaceRange(generated)
+        XCTAssertEqual(range.fast, 328.04, accuracy: 0.01)
+        XCTAssertEqual(range.slow, 341.30, accuracy: 0.01)
+        XCTAssertEqual(generated.thresholdPace.confidence, .low)
+    }
 }

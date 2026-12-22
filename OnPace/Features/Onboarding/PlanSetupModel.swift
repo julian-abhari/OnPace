@@ -50,6 +50,10 @@ final class PlanSetupModel {
     var targetWeightKg: Double?
     var targetWeightDate: Date?
     var currentWeightKg: Double?
+    /// Known from the profile; lets G7 check the target BMI. Nil is unknown (no BMI check).
+    var heightCm: Double?
+    /// The user confirmed a 0.5-1.0%/week pace (G7 aggressive path). Reset whenever the weight inputs change.
+    private(set) var confirmedAggressiveWeightLoss = false
 
     // MARK: Fitness and schedule (B3)
     var units: UnitSystem
@@ -93,6 +97,7 @@ final class PlanSetupModel {
     func prefill(from profile: UserProfile?) {
         guard let profile else { return }
         units = profile.units
+        heightCm = profile.heightCm
         if let pace = profile.easyPaceSecPerKm { easyPaceSecPerKm = pace }
         daysPerWeek = min(max(profile.weeklyRunDaysAvailable, 2), 5)
         if let raw = profile.longRunWeekday, let day = Weekday(rawValue: raw) { longRunWeekday = day }
@@ -157,11 +162,62 @@ final class PlanSetupModel {
 
     /// Race date is required for races; a target time, when typed, must parse.
     var goalsAreValid: Bool {
+        if !weightGuardrailViolations.isEmpty { return false }
         if raceDistance != nil {
             if raceDay.isBefore(today) { return false }
             if !targetTimeText.trimmingCharacters(in: .whitespaces).isEmpty, targetTimeSeconds == nil { return false }
         }
         return true
+    }
+
+    // MARK: Weight guardrails (G7)
+
+    private var weightGoalSelected: Bool { isSelected(.loseWeight) }
+
+    /// G7 inputs derived from what the user typed: rate needed to reach the target by its date, and target BMI.
+    var weightGuardrailContext: PlanValidationContext {
+        let inputs = PlanValidationContext.bodyInputs(
+            currentKg: currentWeightKg, targetKg: targetWeightKg,
+            targetDay: targetWeightDate.map { CalendarDay(date: $0, timeZoneIdentifier: timeZoneIdentifier) }, today: today, heightCm: heightCm)
+        return PlanValidationContext(today: today, requestedWeeklyWeightLossPercent: inputs.weeklyLossFraction, targetBMI: inputs.targetBMI,
+                                     confirmedAggressiveWeightLoss: confirmedAggressiveWeightLoss)
+    }
+
+    /// Violations the validator reports for the typed weight goal (none unless a weight goal is selected).
+    var weightGuardrailViolations: [PlanViolation] {
+        guard weightGoalSelected else { return [] }
+        return PlanValidator().validateBodyGuardrails(context: weightGuardrailContext)
+    }
+
+    /// True when the typed goal implies 0.5-1.0%/week: the user may confirm it (shown with a warning), it is never chosen for them.
+    var weightRateIsAggressive: Bool {
+        guard weightGoalSelected, let rate = weightGuardrailContext.requestedWeeklyWeightLossPercent else { return false }
+        return rate > TrainingConstants.Guardrail.defaultMaxWeeklyLossPercent + 0.0000001
+            && rate <= TrainingConstants.Guardrail.hardCapWeeklyLossPercent + 0.0000001
+    }
+
+    /// Plain-language note about the typed weight goal; nil when it is fine.
+    var weightGuardrailText: String? {
+        if weightRateIsAggressive { return Strings.Setup.weightFasterThanUsual }
+        for violation in weightGuardrailViolations {
+            switch violation {
+            case .weightLossRateExceeded: return Strings.Setup.weightTooFast
+            case .targetBMITooLow: return Strings.Setup.weightTargetTooLow
+            default: continue
+            }
+        }
+        return nil
+    }
+
+    func confirmAggressiveWeightLoss(_ confirmed: Bool) {
+        confirmedAggressiveWeightLoss = confirmed
+        regenerate()
+    }
+
+    /// Call after the typed weight or date changes: a confirmation applies only to the pace the user saw.
+    func weightInputsChanged() {
+        confirmedAggressiveWeightLoss = false
+        regenerate()
     }
 
     var raceDay: CalendarDay { CalendarDay(date: raceDate, timeZoneIdentifier: timeZoneIdentifier) }
@@ -308,11 +364,16 @@ final class PlanSetupModel {
 
     // MARK: - Generation
 
+    /// Days since the last run from Health history; 0 when history is unknown (never guessed, so no ramp).
+    var measuredGapDays: Int {
+        if case .found(let found) = history { return max(found.daysSinceLastRun, 0) }
+        return 0
+    }
+
     func makeParameters() -> PlanParameters {
         let primary = primaryGoal ?? .maintain
         let secondary = Set(secondaryGoals)
-        let gap: Int
-        if case .found(let found) = history { gap = found.daysSinceLastRun } else { gap = 0 }
+        let gap = measuredGapDays
         return PlanParameters(
             raceDistance: raceDistance,
             raceDate: raceDistance == nil ? nil : raceDate,
@@ -327,7 +388,7 @@ final class PlanSetupModel {
             timeZoneIdentifier: timeZoneIdentifier,
             startDate: CalendarDay(date: startDate, timeZoneIdentifier: timeZoneIdentifier),
             weightGoalActive: primary == .loseWeight || secondary.contains(.loseWeight),
-            returningAfterGapDays: experience == .returning,
+            returningAfterGapDays: gap > SetupDefaults.returningGapDays,
             gapDays: gap,
             goalKind: primary,
             secondaryGoalKinds: secondary)
@@ -349,7 +410,13 @@ final class PlanSetupModel {
     var issue: SetupIssue? { if case .failed(let issue) = generation { issue } else { nil } }
 
     var warningTexts: [String] {
-        generatedPlan?.warnings.map { SetupWarningText.text($0, units: units) } ?? []
+        guard let generated = generatedPlan else { return [] }
+        var texts = generated.warnings.map { SetupWarningText.text($0, units: units) }
+        // A return ramp is never silent: say it in the preview (spec §10).
+        for modifier in generated.modifiers {
+            if case .returnRamp(let weeks) = modifier { texts.insert(Strings.Setup.noteReturnRamp(weeks: weeks, gapDays: measuredGapDays), at: 0) }
+        }
+        return texts
     }
 
     // MARK: Feasibility (spec: TRAINING_TEMPLATES §4)
@@ -364,7 +431,7 @@ final class PlanSetupModel {
         }
         let input = FeasibilityInput(
             efforts: efforts, today: today, targetTimeSeconds: target, goalDistanceMeters: distance.meters,
-            weeksAvailable: weeks, experienceLevel: experience, isReturningAfterGap: experience == .returning,
+            weeksAvailable: weeks, experienceLevel: experience, isReturningAfterGap: measuredGapDays > SetupDefaults.returningGapDays,
             easyPaceSecPerKm: easyPaceSecPerKm)
         return try? FeasibilityChecker().check(input: input)
     }
@@ -391,6 +458,10 @@ final class PlanSetupModel {
                 goal.startWeightKg = currentWeightKg
                 goal.targetWeightKg = targetWeightKg
                 goal.targetDate = targetWeightDate
+                // Stored in percent per week: the default cap, or the confirmed aggressive ceiling.
+                goal.maxWeeklyLossPercent = confirmedAggressiveWeightLoss
+                    ? TrainingConstants.Guardrail.hardCapWeeklyLossPercent * 100
+                    : TrainingConstants.Guardrail.defaultMaxWeeklyLossPercent * 100
             default: break
             }
             goal.weeklyRunsTarget = daysPerWeek

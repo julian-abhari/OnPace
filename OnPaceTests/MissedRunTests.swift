@@ -161,4 +161,25 @@ final class MissedRunTests: XCTestCase {
     func testUnknownWorkoutShowsNotFound() {
         XCTAssertEqual(vm(UUID()).state, .notFound)
     }
+
+    func testAFailedMoveLeavesNoProposedRecordBehind() throws {
+        // apply() can fail after the move was recorded (for example a save error). The record must not stay `.proposed`,
+        // or Today shows it as a suggestion the user never asked for.
+        let layout = F.layout(statuses: [1: [0: .completed, 1: .completed, 2: .completed, 3: .missed]])
+        _ = F.materialize(layout, in: context)
+        let screen = vm(layout.id(week: 1, slot: 3))
+        let ops: [PlanOperation] = [.pausePlan(from: F.today.date, until: nil)]
+        let applier = AdjustmentApplier(context: context, watch: MockWatchExporter(), clock: deps.clock, undoStore: store)
+        let draft = AdjustmentDraft(kind: .missedMove, trigger: .manual, headline: "h", rationale: "r", operations: ops,
+                                    changes: [], signals: F.signals())
+        let record = try applier.record(draft, replacingPending: false)
+        XCTAssertEqual(record.status, .proposed)
+        screen.discardIfStillProposed(record)
+        XCTAssertEqual(record.status, .invalid)
+        // A record that was applied is left alone.
+        let applied = try applier.record(draft, replacingPending: false)
+        applied.status = .applied
+        screen.discardIfStillProposed(applied)
+        XCTAssertEqual(applied.status, .applied)
+    }
 }

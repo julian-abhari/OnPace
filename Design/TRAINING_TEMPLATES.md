@@ -25,7 +25,7 @@ All distances below are in kilometers (internal units); the UI converts.
 - `experience`: `new | returning | regular | experienced`
 - `easyPaceSecPerKm`, optional reference effort (distance + time within 8 weeks), optional `maxHR`
 - `startDate`, `weeksAvailable = weeks(startDate → raceDate)`
-- Flags: `weightGoalActive` (→ weight-friendly modifiers), `returningAfterGapDays`
+- Flags: `weightGoalActive` (→ weight-friendly modifiers), `returningAfterGapDays` (run history shows a gap > 14 days; feasibility only). `gapDays` is the measured days since the last run (0 = unknown).
 
 Defaults for the owners: `experience = returning`, `daysPerWeek = 4` (starting at 3 if the last 4 weeks averaged ≤ 3), easy pace ≈ 391 s/km (10:30/mi).
 
@@ -190,6 +190,7 @@ Time-based steps are preferred for intervals on watch workouts when distance acc
 | 4–7 days | next week at ~80% volume, quality as planned only if feeling good |
 | 8–14 days | week 1 back at ~60%, no intensity; week 2 ~80%; then resume |
 | > 14 days | rebuild at ~50% for week 1, then the returning-runner ramp; re-run feasibility; race goals may be re-targeted |
+- **A ramp applies ONLY to a measured gap** (run history shows N days since the last run, N > 3). `experience = returning`, or an unknown/empty history, never adds a ramp (owner decision Dec 22 2026). When a ramp applies, the plan preview says so ("It has been N days since your last run, so the first weeks ease you back in…").
 - **Illness/injury:** plan pauses (no push messages); on return use the ramp above. Pain → "rest and see a clinician," no intensity proposals.
 
 ---

@@ -249,6 +249,16 @@ enum WorkoutStatus: String, Codable, Equatable {
     case skipped = "skipped"
     case moved = "moved"
     case paused = "paused"
+
+    /// The one definition of a "live" workout: still part of the plan as it stands (to do, done, or held by a pause).
+    /// `.moved` originals (their planned copy carries the run), `.missed` and `.skipped` runs are history, not plan:
+    /// plan snapshots, week targets and the Today week totals all count only live workouts, so a Move never counts a run twice.
+    var isLive: Bool {
+        switch self {
+        case .planned, .completed, .paused: true
+        case .missed, .skipped, .moved: false
+        }
+    }
 }
 
 // MARK: - Miss Reason

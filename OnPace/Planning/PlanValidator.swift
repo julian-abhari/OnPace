@@ -32,6 +32,8 @@ enum PlanViolation: Equatable, CustomStringConvertible {
     case operationOnPastDate(workoutID: UUID?, date: CalendarDay)
     case operationOnCompletedWorkout(workoutID: UUID)
     case raceWeekNewStressor(weekIndex: Int)
+    /// An operation would push the race week (the race date) later; race plans compress the base, never move the race (spec §10).
+    case raceDateWouldMove(raceWeekIndex: Int)
     case invalidOperation(reason: String)
 
     var description: String {
@@ -82,8 +84,71 @@ enum PlanViolation: Equatable, CustomStringConvertible {
             return "G12: Operation targets completed workout \(workoutID)"
         case .raceWeekNewStressor(let week):
             return "G13: Race week \(week) introduces a new stressor"
+        case .raceDateWouldMove(let week):
+            return "G13: Operation would move the race in week \(week); race dates never move"
         case .invalidOperation(let reason):
             return "Invalid operation: \(reason)"
+        }
+    }
+
+    /// How badly the rule is broken: the offending magnitude, larger = worse, in the direction that breaks the rule
+    /// (excess over the limit, or shortfall under a minimum). Zero for yes/no violations. Compared only between
+    /// violations with the same `identity`, so units need not match across rules.
+    var severity: Double {
+        switch self {
+        case .weeklyVolumeIncreaseExceeded(_, _, let new, let maxAllowed): return new - maxAllowed
+        case .longRunShareExceeded(_, let share, let allowedMax, _): return share - allowedMax
+        case .longRunShareTooLow(_, let share, let allowedMin, _): return allowedMin - share
+        case .longRunCapExceeded(_, let distance, let cap): return distance - cap
+        case .longRunGrowthExceeded(_, let prev, let new, let maxGrowth): return (new - prev) - maxGrowth
+        case .tooManyHardSessions(_, let count, let allowedMax): return Double(count - allowedMax)
+        case .insufficientRestDays(_, let count, let required): return Double(required - count)
+        case .tooManyConsecutiveRunDays(_, let count, let maxAllowed): return Double(count - maxAllowed)
+        case .taperVolumeIncrease(_, let prev, let new): return new - prev
+        case .weightLossRateExceeded(let weekly, _): return weekly
+        case .targetBMITooLow(let bmi, let minAllowed): return minAllowed - bmi
+        case .perRunEditExceeded(_, let original, let new, let maxPercent):
+            return original > 0 ? abs(new - original) / original - maxPercent : abs(new - original)
+        case .tempoSessionTooLong(_, let minutes, let maxAllowed): return minutes - maxAllowed
+        case .intervalFastMinutesExceeded(_, let minutes, let maxAllowed): return minutes - maxAllowed
+        case .hillRepsExceeded(_, let reps, let maxAllowed): return Double(reps - maxAllowed)
+        case .sessionDurationExceeded(_, let minutes, let maxAllowed): return minutes - maxAllowed
+        case .recoveryWeekFrequencyViolation, .hardDaysAdjacent, .fuelFlagBlocksIncrease, .volumeAndIntensityIncreasedSameWeek,
+             .operationOnPastDate, .operationOnCompletedWorkout, .raceWeekNewStressor, .raceDateWouldMove, .invalidOperation:
+            return 0
+        }
+    }
+
+    /// What this violation is about, without its numbers: the case plus the week (or workout) it points at.
+    /// `AdjustmentGate` compares plans by identity, not payload: any edit in a week changes the figures inside a
+    /// violation that week already had, and that must not make an existing problem look new.
+    var identity: String {
+        switch self {
+        case .weeklyVolumeIncreaseExceeded(let week, _, _, _): return "G1.\(week)"
+        case .recoveryWeekFrequencyViolation(let start, let end): return "G2.\(start)-\(end)"
+        case .longRunShareExceeded(let week, _, _, _): return "G3max.\(week)"
+        case .longRunShareTooLow(let week, _, _, _): return "G3min.\(week)"
+        case .longRunCapExceeded(let week, _, _): return "G3cap.\(week)"
+        case .longRunGrowthExceeded(let week, _, _, _): return "G3grow.\(week)"
+        case .tooManyHardSessions(let week, _, _): return "G4count.\(week)"
+        case .hardDaysAdjacent(let week, _, _): return "G4adj.\(week)"
+        case .insufficientRestDays(let week, _, _): return "G5rest.\(week)"
+        case .tooManyConsecutiveRunDays(let week, _, _): return "G5run.\(week)"
+        case .taperVolumeIncrease(let week, _, _): return "G6.\(week)"
+        case .weightLossRateExceeded: return "G7rate"
+        case .targetBMITooLow: return "G7bmi"
+        case .fuelFlagBlocksIncrease: return "G8"
+        case .volumeAndIntensityIncreasedSameWeek(let week): return "G9.\(week)"
+        case .perRunEditExceeded(let id, _, _, _): return "G10.\(id)"
+        case .tempoSessionTooLong(let id, _, _): return "G11tempo.\(id)"
+        case .intervalFastMinutesExceeded(let id, _, _): return "G11int.\(id)"
+        case .hillRepsExceeded(let id, _, _): return "G11hill.\(id)"
+        case .sessionDurationExceeded(let id, _, _): return "G11dur.\(id)"
+        case .operationOnPastDate(let id, let date): return "G12past.\(id.map(\.uuidString) ?? "-").\(date.iso8601)"
+        case .operationOnCompletedWorkout(let id): return "G12done.\(id)"
+        case .raceWeekNewStressor(let week): return "G13.\(week)"
+        case .raceDateWouldMove(let week): return "G13move.\(week)"
+        case .invalidOperation(let reason): return "invalid.\(reason)"
         }
     }
 }
@@ -115,6 +180,9 @@ struct PlanValidationContext: Equatable {
     /// G7: target BMI when height is known.
     var targetBMI: Double?
 
+    /// G7: the user explicitly confirmed an aggressive rate (0.5-1.0%/week). Never set automatically (ORCHESTRATION decision 3).
+    var confirmedAggressiveWeightLoss: Bool
+
     /// G8: number of logged intake days in last 7 days.
     var loggedIntakeDaysLast7: Int?
 
@@ -131,6 +199,7 @@ struct PlanValidationContext: Equatable {
         today: CalendarDay,
         requestedWeeklyWeightLossPercent: Double? = nil,
         targetBMI: Double? = nil,
+        confirmedAggressiveWeightLoss: Bool = false,
         loggedIntakeDaysLast7: Int? = nil,
         averageDailyDeficitKcal: Double? = nil,
         daysIntakeBelowBasalLast7: Int? = nil,
@@ -139,10 +208,28 @@ struct PlanValidationContext: Equatable {
         self.today = today
         self.requestedWeeklyWeightLossPercent = requestedWeeklyWeightLossPercent
         self.targetBMI = targetBMI
+        self.confirmedAggressiveWeightLoss = confirmedAggressiveWeightLoss
         self.loggedIntakeDaysLast7 = loggedIntakeDaysLast7
         self.averageDailyDeficitKcal = averageDailyDeficitKcal
         self.daysIntakeBelowBasalLast7 = daysIntakeBelowBasalLast7
         self.estimatedBasalKcal = estimatedBasalKcal
+    }
+
+    /// G7 inputs from a weight goal: the weekly loss as a fraction of current weight (0.005 = 0.5%) needed to reach the
+    /// target by its date, and the BMI at the target when height is known. Nil when the goal is not a loss, the date
+    /// is not in the future, or a figure is missing (missing is unknown, never 0).
+    private static let secondsPerDay = 86_400.0
+
+    static func bodyInputs(currentKg: Double?, targetKg: Double?, targetDay: CalendarDay?, today: CalendarDay,
+                           heightCm: Double?) -> (weeklyLossFraction: Double?, targetBMI: Double?) {
+        var rate: Double?
+        if let currentKg, let targetKg, let targetDay, currentKg > 0, targetKg < currentKg, targetDay.isAfter(today) {
+            let days = (targetDay.date.timeIntervalSince(today.date) / Self.secondsPerDay).rounded()   // whole days: DST shifts the interval by an hour
+            rate = (currentKg - targetKg) / (days / 7) / currentKg
+        }
+        var bmi: Double?
+        if let targetKg, let heightCm, targetKg > 0, heightCm > 0 { bmi = targetKg / pow(heightCm / 100, 2) }
+        return (rate, bmi)
     }
 
     var fuelFlagActive: Bool {
@@ -487,18 +574,19 @@ struct PlanValidator {
 
     // MARK: - Body/fuel guardrails
 
-    private func validateBodyGuardrails(context: PlanValidationContext) -> [PlanViolation] {
+    func validateBodyGuardrails(context: PlanValidationContext) -> [PlanViolation] {
         var violations: [PlanViolation] = []
 
         if let weeklyLoss = context.requestedWeeklyWeightLossPercent {
             if weeklyLoss > TrainingConstants.Guardrail.hardCapWeeklyLossPercent + 0.0000001 {
+                // > 1.0%/week: rejected, confirmed or not.
                 violations.append(.weightLossRateExceeded(
                     weeklyPercent: weeklyLoss,
                     maxAllowed: TrainingConstants.Guardrail.hardCapWeeklyLossPercent
                 ))
-            } else if weeklyLoss > TrainingConstants.Guardrail.defaultMaxWeeklyLossPercent + 0.0000001 {
-                // Spec states default <= 0.5%, hard cap 1%; reject goals implying more.
-                // Treat >0.5% as exceeding the default guardrail.
+            } else if weeklyLoss > TrainingConstants.Guardrail.defaultMaxWeeklyLossPercent + 0.0000001,
+                      !context.confirmedAggressiveWeightLoss {
+                // 0.5-1.0%/week is allowed only as an explicit user-confirmed choice (ORCHESTRATION decision 3).
                 violations.append(.weightLossRateExceeded(
                     weeklyPercent: weeklyLoss,
                     maxAllowed: TrainingConstants.Guardrail.defaultMaxWeeklyLossPercent
@@ -593,14 +681,18 @@ struct PlanValidator {
             }
 
         case .insertStepBackWeek(let afterWeekIndex, let volumeFactor):
-            if afterWeekIndex < -1 {
+            if afterWeekIndex < 0 {
                 violations.append(.invalidOperation(reason: "insertStepBackWeek afterWeekIndex invalid"))
             }
             if volumeFactor <= 0 || volumeFactor > 1.0 {
                 violations.append(.invalidOperation(reason: "insertStepBackWeek volumeFactor must be in (0, 1]"))
             }
-            if !plan.weeks.contains(where: { $0.index == afterWeekIndex }) && afterWeekIndex != -1 {
+            if !plan.weeks.contains(where: { $0.index == afterWeekIndex }) {
                 violations.append(.invalidOperation(reason: "insertStepBackWeek references missing week index \(afterWeekIndex)"))
+            }
+            // Inserting a week slides every later week by seven days. If the race week is among them the race moves.
+            if let raceWeek = plan.weeks.first(where: { $0.phase.isRace }), raceWeek.index > afterWeekIndex {
+                violations.append(.raceDateWouldMove(raceWeekIndex: raceWeek.index))
             }
 
         case .pausePlan(let from, _):
@@ -657,7 +749,7 @@ struct PlanValidator {
                 title: workout.title,
                 targetDistanceMeters: workout.targetDistanceMeters,
                 spec: workout.spec,
-                status: .moved
+                status: workout.status   // PlanMutator.moveRun only changes the date; the status stays (not `.moved`, which is not live)
             )
             let without = removing(workoutID: workoutID, from: plan)
             return .success(inserting(workout: moved, into: without))
@@ -700,11 +792,7 @@ struct PlanValidator {
 
     private func inserting(workout: WorkoutSnapshot, into plan: PlanSnapshot) -> PlanSnapshot {
         var weeks = plan.weeks
-        if let index = weeks.firstIndex(where: { contains(day: workout.date, in: $0) }) {
-            var workouts = weeks[index].workouts
-            workouts.append(workout)
-            weeks[index] = WeekSnapshot(index: weeks[index].index, phase: weeks[index].phase, startDay: weeks[index].startDay, workouts: workouts)
-        } else if let index = bestWeekIndex(for: workout.date, in: weeks) {
+        if let index = Self.weekPosition(for: workout.date, in: weeks) {
             var workouts = weeks[index].workouts
             workouts.append(workout)
             weeks[index] = WeekSnapshot(index: weeks[index].index, phase: weeks[index].phase, startDay: weeks[index].startDay, workouts: workouts)
@@ -713,6 +801,14 @@ struct PlanValidator {
             weeks = [WeekSnapshot(index: 0, phase: .base, startDay: workout.date, workouts: [workout])]
         }
         return PlanSnapshot(id: plan.id, timeZoneIdentifier: plan.timeZoneIdentifier, raceDistance: plan.raceDistance, weeks: weeks)
+    }
+
+    /// Position (in `weeks`, sorted by index) of the week a day belongs to: the latest week whose `startDay` is on or
+    /// before it, else the first. Same rule as `PlanMutator.week(for:)`, so validator and mutator always agree on which
+    /// week an added or moved run lands in (membership comes from the stored week start, not from workout dates).
+    static func weekPosition(for day: CalendarDay, in weeks: [WeekSnapshot]) -> Int? {
+        guard !weeks.isEmpty else { return nil }
+        return weeks.lastIndex { !$0.startDay.isAfter(day) } ?? 0
     }
 
     private func removing(workoutID: UUID, from plan: PlanSnapshot) -> PlanSnapshot {
@@ -732,11 +828,13 @@ struct PlanValidator {
         return PlanSnapshot(id: plan.id, timeZoneIdentifier: plan.timeZoneIdentifier, raceDistance: plan.raceDistance, weeks: weeks)
     }
 
-    private func insertingStepBackWeek(afterWeekIndex: Int, volumeFactor: Double, in plan: PlanSnapshot) -> PlanSnapshot {
+    func insertingStepBackWeek(afterWeekIndex: Int, volumeFactor: Double, in plan: PlanSnapshot) -> PlanSnapshot {
         let sorted = plan.weeks.sorted { $0.index < $1.index }
-        guard let anchor = sorted.first(where: { $0.index == afterWeekIndex }) ?? sorted.last else { return plan }
+        // An unknown anchor is an invalid operation (reported by validateOperation); the plan stays as it is.
+        guard let anchor = sorted.first(where: { $0.index == afterWeekIndex }) else { return plan }
 
-        let copiedWorkouts = anchor.workouts.map { workout in
+        // Live workouts only, same set as PlanMutator: a moved original is represented by its planned copy.
+        let copiedWorkouts = anchor.liveWorkouts.map { workout in
             WorkoutSnapshot(
                 id: UUID(),
                 date: workout.date.dayOffset(7),
@@ -760,7 +858,8 @@ struct PlanValidator {
             let shiftedWorkouts = week.index > afterWeekIndex
                 ? week.workouts.map { shiftWorkout($0, byDays: 7) }
                 : week.workouts
-            newWeeks.append(WeekSnapshot(index: shiftedIndex, phase: week.phase, startDay: week.startDay, workouts: shiftedWorkouts))
+            let shiftedStart = week.index > afterWeekIndex ? week.startDay.dayOffset(7) : week.startDay
+            newWeeks.append(WeekSnapshot(index: shiftedIndex, phase: week.phase, startDay: shiftedStart, workouts: shiftedWorkouts))
         }
         if !inserted {
             newWeeks.append(newWeek)
@@ -913,30 +1012,6 @@ struct PlanValidator {
 
     private func isPast(day: CalendarDay, today: CalendarDay) -> Bool {
         day.isBefore(today)
-    }
-
-    private func contains(day: CalendarDay, in week: WeekSnapshot) -> Bool {
-        let sorted = week.workouts.map(\.date).sorted(by: { lhs, rhs in
-            if lhs.year != rhs.year { return lhs.year < rhs.year }
-            if lhs.month != rhs.month { return lhs.month < rhs.month }
-            return lhs.day < rhs.day
-        })
-        guard let first = sorted.first, let last = sorted.last else { return false }
-        return day.isBetween(first, last)
-    }
-
-    private func bestWeekIndex(for day: CalendarDay, in weeks: [WeekSnapshot]) -> Int? {
-        guard !weeks.isEmpty else { return nil }
-        // Prefer a week whose date range contains the day; else nearest by start.
-        if let idx = weeks.firstIndex(where: { contains(day: day, in: $0) }) {
-            return idx
-        }
-        let sorted = weeks.enumerated().sorted { lhs, rhs in
-            let lStart = lhs.element.workouts.map(\.date.date).min() ?? .distantFuture
-            let rStart = rhs.element.workouts.map(\.date.date).min() ?? .distantFuture
-            return abs(lStart.timeIntervalSince(day.date)) < abs(rStart.timeIntervalSince(day.date))
-        }
-        return sorted.first?.offset
     }
 
     private func longRunCapKm(for raceDistance: RaceDistanceType?) -> Double {

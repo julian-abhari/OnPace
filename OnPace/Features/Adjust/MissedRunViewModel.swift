@@ -141,8 +141,10 @@ final class MissedRunViewModel {
         let draft = AdjustmentDraft(kind: .missedMove, trigger: .manual, headline: Strings.MissedRun.moveIt,
                                     rationale: Strings.Miss.moveWithinWeek(), operations: ops,
                                     changes: AdjustmentChangeBuilder.changes(for: ops, in: snapshot), signals: signalsForAudit(plan))
+        var recorded: PlanAdjustment?
         do {
             let record = try applier.record(draft, replacingPending: false)
+            recorded = record
             let event = ensureEvent()
             let eventID = event.id, before = event.resolution, reasonBefore = event.reason
             let original = workout
@@ -155,7 +157,10 @@ final class MissedRunViewModel {
                 event.resolution = .moved
             }
             finish(.moved)
-        } catch { errorText = Strings.MissedRun.errorMessage }
+        } catch {
+            discardIfStillProposed(recorded)
+            errorText = Strings.MissedRun.errorMessage
+        }
     }
 
     // MARK: I did it
@@ -183,15 +188,28 @@ final class MissedRunViewModel {
                                     rationale: Strings.MissedRun.pauseMessage, operations: ops,
                                     changes: AdjustmentChangeBuilder.changes(for: ops, in: PlanSnapshot(plan: plan)),
                                     signals: signalsForAudit(plan))
+        var recorded: PlanAdjustment?
         do {
             let record = try applier.record(draft, replacingPending: false)
+            recorded = record
             let event = ensureEvent()
             _ = try await applier.apply(record, to: plan, validation: validationContext(plan)) { _, _ in
                 if workout.status == .planned { workout.status = .missed }
                 event.resolution = .paused
             }
             finish(.paused)
-        } catch { errorText = Strings.MissedRun.errorMessage }
+        } catch {
+            discardIfStillProposed(recorded)
+            errorText = Strings.MissedRun.errorMessage
+        }
+    }
+
+    /// A move/pause is recorded before it is applied. If applying failed the record must not linger as a `.proposed`
+    /// rules adjustment, or Today would show it as a "suggestion" the user never asked for.
+    func discardIfStillProposed(_ record: PlanAdjustment?) {
+        guard let record, record.status == .proposed else { return }
+        record.status = .invalid
+        try? context.save()
     }
 
     // MARK: Helpers
@@ -221,7 +239,12 @@ final class MissedRunViewModel {
     private func builder() -> AdjustmentInputBuilder { AdjustmentInputBuilder(missDetector: deps.missDetector) }
 
     private func validationContext(_ plan: TrainingPlan) -> PlanValidationContext {
-        builder().validationContext(today: today(plan), energyDays: (try? context.fetch(FetchDescriptor<EnergyDay>())) ?? [])
+        let goals = ((try? context.fetch(FetchDescriptor<Goal>())) ?? []).filter { $0.status == .active }
+        return builder().validationContext(
+            today: today(plan), energyDays: (try? context.fetch(FetchDescriptor<EnergyDay>())) ?? [],
+            weightGoal: goals.first { $0.targetWeightKg != nil },
+            weights: (try? context.fetch(FetchDescriptor<BodyMassSample>())) ?? [],
+            heightCm: (try? context.fetch(FetchDescriptor<UserProfile>()))?.first?.heightCm)
     }
 
     private func signalsForAudit(_ plan: TrainingPlan) -> AdjustmentSignals {

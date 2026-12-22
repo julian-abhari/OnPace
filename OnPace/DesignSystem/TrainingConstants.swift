@@ -392,7 +392,6 @@ enum TrainingConstants {
         static let gapOver14DaysFactors: [Double] = [0.50, 0.70, 0.80]
         
         /// `returningAfterGapDays == true` without a day count is treated as a gap of this many days.
-        static let assumedGapDaysWhenFlagged: Int = 15
     }
     
     // MARK: Miss Handling

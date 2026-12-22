@@ -161,6 +161,46 @@ final class AdjustmentApplierTests: XCTestCase {
         XCTAssertEqual(after, expected)
     }
 
+    /// Week 2 after a Move: Monday's easy 5 km is `.moved`, its copy is a planned easy 5 km on Tuesday (Dec 22).
+    private func moveMondayToTuesdayInWeekTwo() -> PlannedWorkout {
+        let original = workout(layout.id(week: 2, slot: 0))
+        original.status = .moved
+        let copyDay = F.today.dayOffset(1).date
+        let copy = PlannedWorkout(date: copyDay, originalDate: copyDay, type: .easy, title: "Easy Run",
+                                  specJSON: WorkoutSpecAdjuster.encode(WorkoutSpec.easyRun(distanceKm: 5)), targetDistanceMeters: 5_000,
+                                  targetDurationSeconds: 1_950, effortHint: "x", planVersionCreated: 2)
+        context.insert(copy)
+        plan.weeks.first { $0.index == 2 }!.workouts.append(copy)
+        return copy
+    }
+
+    func testStepBackAfterAMoveCopiesTheRunOnceAndNeverDoublesIt() async throws {
+        _ = moveMondayToTuesdayInWeekTwo()
+        let record = try proposal([.insertStepBackWeek(afterWeekIndex: 2, volumeFactor: 0.75)])
+        _ = try await applier.apply(record, to: plan)
+
+        let inserted = try XCTUnwrap(plan.weeks.first { $0.index == 3 })
+        XCTAssertEqual(inserted.workouts.count, 4, "Mon/Tue run appears once, plus Wed, Fri, Sun: the week keeps its four runs")
+        XCTAssertEqual(inserted.workouts.reduce(0) { $0 + $1.targetDistanceMeters }, 18_900)
+        XCTAssertTrue(inserted.workouts.allSatisfy { $0.status == .planned })
+        XCTAssertEqual(inserted.workouts.map(\.date).min(), F.today.dayOffset(8).date, "first copied run: the moved copy's Tuesday, a week later (Dec 29)")
+    }
+
+    func testWeekTargetCountsALiveRunOnceAfterAMove() async throws {
+        _ = moveMondayToTuesdayInWeekTwo()
+        let record = try proposal([.scaleDistance(workoutID: layout.id(week: 2, slot: 2), factor: 1.0)])
+        _ = try await applier.apply(record, to: plan)
+        // Tue easy 5 + Wed tempo 6 + Fri easy 5 + Sun long 9 = 25 km. The moved Monday original must not add its 5 km again.
+        XCTAssertEqual(plan.weeks.first { $0.index == 2 }!.targetDistanceMeters, 25_000)
+    }
+
+    func testStepBackAfterAnUnknownWeekIsRefusedAndChangesNothing() async throws {
+        let before = dump(plan)
+        let record = try proposal([.insertStepBackWeek(afterWeekIndex: -1, volumeFactor: 0.75)])
+        do { _ = try await applier.apply(record, to: plan); XCTFail("must be refused") } catch {}
+        XCTAssertEqual(dump(plan), before)
+    }
+
     func testUndoIsRefusedOnceAChangedRunHasBeenCompleted() async throws {
         let id = layout.id(week: 2, slot: 0)
         let record = try proposal([.scaleDistance(workoutID: id, factor: 0.8)])

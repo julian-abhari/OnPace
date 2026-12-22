@@ -100,6 +100,7 @@ struct GoalsStepView: View {
                     .onChange(of: weightText) { _, text in
                         let value = Double(text.replacingOccurrences(of: ",", with: "."))
                         model.targetWeightKg = value.map { model.units == .imperial ? Weight(pounds: $0).kg : $0 }
+                        model.weightInputsChanged()
                     }
                 if let current = model.currentWeightKg {
                     let shown = model.units == .imperial ? Weight(kg: current).pounds : current
@@ -108,11 +109,18 @@ struct GoalsStepView: View {
                 }
             }
             DatePicker(Strings.Setup.targetDate,
-                       selection: Binding(get: { model.targetWeightDate ?? model.today.dayOffset(90).date }, set: { model.targetWeightDate = $0 }),
+                       selection: Binding(get: { model.targetWeightDate ?? model.today.dayOffset(90).date }, set: { model.targetWeightDate = $0; model.weightInputsChanged() }),
                        in: model.today.date..., displayedComponents: .date)
                 .environment(\.timeZone, TimeZone(identifier: model.timeZoneIdentifier) ?? .current)
                 .frame(minHeight: Spacing.minTap)
             Text(Strings.Setup.weightPaceNote).font(AppFont.caption).foregroundStyle(ThemeColors.textSecondary)
+            if let warning = model.weightGuardrailText {
+                Text(warning).font(AppFont.callout).foregroundStyle(ThemeColors.textPrimary)
+                if model.weightRateIsAggressive {
+                    Toggle(Strings.Setup.weightConfirmFaster, isOn: Binding(get: { model.confirmedAggressiveWeightLoss }, set: { model.confirmAggressiveWeightLoss($0) }))
+                        .frame(minHeight: Spacing.minTap)
+                }
+            }
         }
         .padding(Spacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
