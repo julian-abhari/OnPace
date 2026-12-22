@@ -31,3 +31,13 @@ final class MockSleeper: Sleeper, @unchecked Sendable {
         // No real waiting - instant completion for tests
     }
 }
+
+/// Recording sleeper that captures individual sleep calls for testing retry delays.
+final class RecordingSleeper: Sleeper, @unchecked Sendable {
+    private(set) var recordedDelays: [TimeInterval] = []
+    
+    func sleep(seconds: TimeInterval) async throws {
+        recordedDelays.append(seconds)
+        // No real waiting - instant completion for tests
+    }
+}
