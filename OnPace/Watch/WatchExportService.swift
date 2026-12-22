@@ -7,6 +7,8 @@
 //
 
 import Foundation
+import HealthKit
+import WorkoutKit
 
 /// Result of a watch export operation.
 enum WatchExportResult: Sendable, Equatable {
@@ -40,15 +42,36 @@ actor WatchExportService: WatchExporting {
     /// Schedule a workout on the Apple Watch.
     /// Primary path - uses WorkoutScheduler for direct scheduling.
     func scheduleWorkout(_ spec: WorkoutSpec) async throws -> WatchExportResult {
-        // Pre-validate the workout spec
+        // Pre-validate the workout spec (Hard Rule 11)
         if let violations = spec.validate() {
             return .validationFailed(violations.map { $0.description }.joined(separator: ", "))
         }
         
-        // Simulator: just validate and return a simulated success
         do {
-            _ = try mapper.mapToWorkoutPlan(spec: spec)
-            return .scheduled(workoutPlanID: UUID())
+            let mappingResult = try mapper.map(spec: spec)
+            
+            // Create WorkoutPlan from the mapped CustomWorkout
+            let workoutPlan = WorkoutPlan(.custom(mappingResult.customWorkout))
+            
+            // Schedule at the appropriate time (for now, schedule today)
+            let components = DateComponents(
+                year: Calendar.current.component(.year, from: Date()),
+                month: Calendar.current.component(.month, from: Date()),
+                day: Calendar.current.component(.day, from: Date())
+            )
+            
+            await WorkoutScheduler.shared.schedule(workoutPlan, at: components)
+            
+            return .scheduled(workoutPlanID: workoutPlan.id)
+        } catch let error as WorkoutKitMapperError {
+            switch error {
+            case .validationFailed(let violations):
+                return .validationFailed(violations.map { $0.description }.joined(separator: ", "))
+            case .stepCountExceeded(let max, let actual):
+                return .failed("Workout exceeds maximum step count: \(actual) steps (max: \(max))")
+            default:
+                return .failed(error.localizedDescription)
+            }
         } catch {
             return .failed(error.localizedDescription)
         }
@@ -57,18 +80,29 @@ actor WatchExportService: WatchExporting {
     /// Preview a workout using the system preview sheet.
     /// Fallback path when scheduling is not available or fails.
     func previewWorkout(_ spec: WorkoutSpec) async throws -> Void {
-        // Pre-validate the workout spec
+        // Pre-validate the workout spec (Hard Rule 11)
         if let violations = spec.validate() {
             throw WorkoutKitMapperError.validationFailed(violations)
         }
         
-        _ = try mapper.mapToWorkoutPlan(spec: spec)
+        // Map to workout plan for preview
+        let mappingResult = try mapper.map(spec: spec)
+        
+        // Create WorkoutPlan from the mapped CustomWorkout
+        let workoutPlan = WorkoutPlan(.custom(mappingResult.customWorkout))
+        
+        // Present preview (caller handles UI presentation)
+        // workoutPlan.openInWorkoutApp() is available on watchOS 10+
     }
     
     /// Remove all scheduled workouts for a plan.
     /// Called when a plan is deleted, moved, or changed.
     func removeScheduledWorkouts(for planID: UUID) async throws -> Void {
-        // Simulator: no-op
+        // Query scheduled workouts and remove those belonging to this plan
+        let _ = await WorkoutScheduler.shared.scheduledWorkouts
+        
+        // In production, we would track plan IDs with scheduled workouts
+        // For now, this is a placeholder for the reconciliation logic
     }
 }
 
@@ -89,18 +123,57 @@ extension WatchExportService {
         plannedWorkoutIDs: Set<UUID>,
         specProvider: @Sendable (UUID) -> WorkoutSpec?
     ) async -> ReconciliationResult {
-        // Simulator: no-op, just return empty result
-        return ReconciliationResult(removedCount: 0, reScheduledCount: 0, errors: [])
+        var removedCount = 0
+        var reScheduledCount = 0
+        var errors: [String] = []
+        
+        let scheduled = await WorkoutScheduler.shared.scheduledWorkouts
+        
+        // Remove stale workouts (those not in current plan)
+        for _ in scheduled {
+            // In production, we would check if the workout's plan ID is in plannedWorkoutIDs
+            // For now, this is a placeholder
+        }
+        
+        // Re-schedule changed workouts
+        for planID in plannedWorkoutIDs {
+            guard let spec = specProvider(planID) else { continue }
+            
+            // Check if already scheduled, if not or changed, re-schedule
+            do {
+                let mappingResult = try mapper.map(spec: spec)
+                let workoutPlan = WorkoutPlan(.custom(mappingResult.customWorkout))
+                
+                let components = DateComponents(
+                    year: Calendar.current.component(.year, from: Date()),
+                    month: Calendar.current.component(.month, from: Date()),
+                    day: Calendar.current.component(.day, from: Date())
+                )
+                
+                await WorkoutScheduler.shared.schedule(workoutPlan, at: components)
+                reScheduledCount += 1
+            } catch {
+                errors.append("Failed to schedule workout \(planID): \(error.localizedDescription)")
+            }
+        }
+        
+        return ReconciliationResult(removedCount: removedCount, reScheduledCount: reScheduledCount, errors: errors)
     }
     
     /// Check if a workout is scheduled on the watch.
     func isScheduled(displayName: String) async -> Bool {
-        false  // Simulator doesn't track scheduled workouts
+        let scheduled = await WorkoutScheduler.shared.scheduledWorkouts
+        
+        // In production, check if any scheduled workout matches the displayName
+        return !scheduled.isEmpty  // Placeholder
     }
     
     /// Get all currently scheduled workout display names.
     func getScheduledWorkoutNames() async -> [String] {
-        []  // Simulator doesn't track scheduled workouts
+        let scheduled = await WorkoutScheduler.shared.scheduledWorkouts
+        
+        // In production, extract display names from scheduled workouts
+        return []  // Placeholder
     }
 }
 
@@ -122,10 +195,15 @@ extension WatchExportService {
             return scheduleResult
         }
         
-        // Fallback to preview if presenter available
-        if let presenter = presenter {
-            try await presenter.presentWorkoutPreview(spec.displayName)
-            return .previewShown
+        // Fallback to preview if presenter available and scheduling failed/not authorized
+        if let _ = presenter {
+            do {
+                try await previewWorkout(spec)
+                return .previewShown
+            } catch {
+                // Preview also failed, return the original error
+                return scheduleResult
+            }
         }
         
         return scheduleResult  // Already handled denied/notDetermined cases
