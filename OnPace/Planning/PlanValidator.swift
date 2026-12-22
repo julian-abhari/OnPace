@@ -208,14 +208,8 @@ struct PlanValidator {
 
             // G9: No increase in both volume and intensity in the same week.
             // Exception: Transition from recovery week naturally increases both.
-            if let previousWeek {
-                let volumeIncreased = week.totalDistanceKm > previousWeek.totalDistanceKm + 0.0001
-                let intensityIncreased = week.intensityScore > previousWeek.intensityScore + 0.0001
-                let isFollowingRecovery = previousWeek.phase.isRecovery
-                if volumeIncreased && intensityIncreased && !week.phase.isRecovery 
-                    && !week.phase.isTaper && !week.phase.isRace && !isFollowingRecovery {
-                    violations.append(.volumeAndIntensityIncreasedSameWeek(weekIndex: week.index))
-                }
+            if let previousWeek, Self.raisesVolumeAndIntensity(week, after: previousWeek) {
+                violations.append(.volumeAndIntensityIncreasedSameWeek(weekIndex: week.index))
             }
 
             // G13
@@ -815,12 +809,28 @@ struct PlanValidator {
     // MARK: - Helpers
 
     private func allowedVolumeKm(previousNonRecoveryVolumeKm previous: Double) -> Double {
+        Self.maxAllowedWeeklyKm(previousNonRecoveryKm: previous)
+    }
+
+    /// G1 limit: the most a week may run given the previous non-recovery week.
+    /// Shared with TemplateEngine so generation and validation use one definition.
+    static func maxAllowedWeeklyKm(previousNonRecoveryKm previous: Double) -> Double {
         let percentCap = previous * (1 + TrainingConstants.Guardrail.maxWeeklyVolumeIncreasePercent)
         if previous < TrainingConstants.Guardrail.smallPlanThresholdKm {
             let absoluteCap = previous + TrainingConstants.Guardrail.maxWeeklyVolumeIncreaseKmForSmallPlans
             return max(percentCap, absoluteCap)
         }
         return percentCap
+    }
+
+    /// G9 test shared with TemplateEngine: both volume and intensity rise vs the previous week,
+    /// outside the weeks that legitimately step up (recovery, the week after one, taper, race).
+    static func raisesVolumeAndIntensity(_ week: WeekSnapshot, after previousWeek: WeekSnapshot) -> Bool {
+        let volumeIncreased = week.totalDistanceKm > previousWeek.totalDistanceKm + 0.0001
+        let intensityIncreased = week.intensityScore > previousWeek.intensityScore + 0.0001
+        let isFollowingRecovery = previousWeek.phase.isRecovery
+        return volumeIncreased && intensityIncreased && !week.phase.isRecovery
+            && !week.phase.isTaper && !week.phase.isRace && !isFollowingRecovery
     }
 
     private func windowContainsValidRecoveryWeek(_ weeks: [WeekSnapshot]) -> Bool {

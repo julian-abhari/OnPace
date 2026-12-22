@@ -142,11 +142,11 @@ enum TrainingConstants {
     // MARK: Template Parameters
     
     enum Template {
-        /// Minimum weeks by race type
-        static let minWeeks5K: Int = 8
-        static let minWeeks10K: Int = 10
-        static let minWeeksHalf: Int = 12
-        static let minWeeksMarathon: Int = 16
+        /// Minimum weeks by race type (spec §6 "Min weeks"; fewer → compress & warn)
+        static let minWeeks5K: Int = 6
+        static let minWeeks10K: Int = 8
+        static let minWeeksHalf: Int = 10
+        static let minWeeksMarathon: Int = 14
         
         /// Peak long run distances (meters)
         static let peakLongRun5K: Double = 12_000
@@ -159,109 +159,123 @@ enum TrainingConstants {
         static let taperWeeksHalf: Int = 2
         static let taperWeeksMarathon: Int = 3
         
-        /// Volume caps by days/week (meters) - half marathon baseline
+        /// Peak weekly volume caps by run days/week (meters), half marathon (spec §6).
+        /// The 2-day cap is NOT in the spec (it lists 3-6 days); it is an extension. See Design/STATUS.md "Needs verification".
+        static let peakVolumeCap2Days: Double = 25_000
         static let peakVolumeCap3Days: Double = 35_000
         static let peakVolumeCap4Days: Double = 45_000
         static let peakVolumeCap5Days: Double = 55_000
         static let peakVolumeCap6Days: Double = 65_000
         
-        /// Race distance scaling factors
+        /// Race distance scaling factors for the caps above (spec §6)
         static let volumeScale5K: Double = 0.70
         static let volumeScale10K: Double = 0.85
         static let volumeScaleMarathon: Double = 1.30
         
-        /// Volume increase limit per week
-        static let maxWeeklyVolumeIncrease: Double = 0.10
-        
-        /// Step-back week frequency
-        static let stepBackWeekInterval: Int = 4
-        
-        /// Step-back volume factor (recovery week at 70-80% of previous build)
-        static let stepBackVolumeFactor: Double = 0.75
-        
         /// Peak volume factor (peak = min(1.9 × baseline, cap))
         static let peakVolumeFactor: Double = 1.9
         
-        /// Taper reduction percentages (per spec section 6)
-        static let taperReductionWeek1: Double = 0.15  // ~15% reduction
-        static let taperReductionWeek2: Double = 0.35  // ~35% reduction
+        /// Step-back frequency (every 4th week)
+        static let stepBackWeekInterval: Int = 4
         
-        /// Race week baseline volume (meters)
-        static let raceWeekBaseVolume: Double = 12_000
+        // MARK: Progression curves (phase-pattern constants; spec §11 is the template)
         
-        /// Default baseline weekly meters for scaling
-        static let defaultBaselineWeeklyMeters: Double = 20_000
+        /// Fraction of the way from baseline to peak weekly volume for the 9 non-recovery
+        /// weeks (base, build, peak) of the 14-week half. Section 11: 20, 22, 24, 26, 28, 30, 32, 35, 38 km
+        /// for baseline 20 / peak 38 → (v − 20) / 18. Other plan lengths resample this curve.
+        static let volumeProgressionCurve: [Double] = [0, 1.0 / 9, 2.0 / 9, 3.0 / 9, 4.0 / 9, 5.0 / 9, 6.0 / 9, 5.0 / 6, 1]
         
-        /// Long run growth cap per week (G3b: ≤+2 km)
-        static let maxLongRunGrowthPerWeek: Double = 2_000
+        /// Same idea for the long run (6, 7, 8, 9, 10, 11, 12, 13, 15 km in section 11).
+        static let longRunProgressionCurve: [Double] = [0, 1.0 / 9, 2.0 / 9, 3.0 / 9, 4.0 / 9, 5.0 / 9, 6.0 / 9, 7.0 / 9, 1]
         
-        /// Minimum long run distance (meters)
-        static let minLongRunDistance: Double = 5_000
+        /// Recovery-week volume as a fraction of the preceding non-recovery week (G2 band 70-80%).
+        /// Section 11: week 4 is −20%, week 8 is −23%. Used in order, last value repeats.
+        static let recoveryVolumeFactors: [Double] = [0.80, 0.77]
         
-        /// Quality session distance share by days/week
-        static let qualityShare3Days: Double = 0.27
-        static let qualityShare4Days: Double = 0.23
-        static let qualityShare5Days: Double = 0.20
-        static let qualityShare6Days: Double = 0.18
+        /// Recovery-week long run as a fraction of the preceding non-recovery long run (section 11: 8 → 6 km).
+        static let recoveryLongRunFactor: Double = 0.75
         
-        /// Recovery/easy session share by days/week
-        static let recoveryShare4Days: Double = 0.18
-        static let recoveryShare5Days: Double = 0.12
-        static let recoveryShare6Days: Double = 0.12
+        /// Taper volume reduction vs the peak week, per taper week (spec "~−15% / ~−35%"; section 11 table: 38 → 32 → 24 km,
+        /// i.e. −15.8% and −36.8%, so the second reduction is 0.37).
+        static let taperVolumeReductions: [Double] = [0.15, 0.37]
         
-        /// Base phase long run share target (conservative to leave room for G3 caps)
-        static let baseLongRunShare: Double = 0.33
+        /// Long run share of volume in taper weeks (section 11: 11/32 and 8/24).
+        static let taperLongRunShare: Double = 0.34
         
-        /// Build phase long run share target (capped by G3 max per days/week)
-        static let buildLongRunShare: Double = 0.38
+        /// Race-week non-race running volume as a fraction of the last taper week (section 11: ~12 of 24 km).
+        static let raceWeekVolumeFactor: Double = 0.5
         
-        /// Peak phase long run share target (capped by G3 max per days/week)
-        static let peakLongRunShare: Double = 0.38
+        /// Long run share at plan start and at peak, by run days/week.
+        /// 4 days: 6/20 = 30% at start, 15/38 = 39.5% at peak (section 11). Every value sits inside the G3 band.
+        static let longRunStartShare: [Int: Double] = [2: 0.50, 3: 0.38, 4: 0.30, 5: 0.30]
+        static let longRunPeakShare: [Int: Double] = [2: 0.55, 3: 0.42, 4: 0.395, 5: 0.34]
         
-        /// Taper phase long run share target
-        static let taperLongRunShare: Double = 0.36
+        /// Relative size of the non-long runs, by run days/week. First entry is the quality session,
+        /// the rest are easy runs in calendar order (spec §5; 4 days from the section 11 week-11 anatomy 8.5 / 8 / 6.5 km).
+        static let nonLongRunWeights: [Int: [Double]] = [
+            2: [1],
+            3: [27, 28],
+            4: [8.5, 8, 6.5],
+            5: [20, 18, 16, 12],
+        ]
         
-        /// Recovery phase long run share target (lowered for 5+ day plans)
-        static let recoveryLongRunShare: Double = 0.35  // Per section 11: wk4=6/19=32%, wk8=8/23=35%
+        /// Weekly distances and run distances are planned in this quantum (meters).
+        static let distanceQuantumMeters: Double = 100
         
-        /// Race phase long run share target (small easy run)
-        static let raceLongRunShare: Double = 0.30
+        /// Absorbs floating-point error when rounding down to the quantum (in quanta).
+        static let quantizeEpsilon: Double = 1e-6
         
-        // MARK: Volume Progression Multipliers (rule-based, not hardcoded tables)
+        /// Smallest average run (meters) a plan may be built on; below this the days/week request is refused.
+        static let minAverageRunMeters: Double = 3_000
         
-        /// Base phase progression multipliers: gradual build from baseline, ≤10% weekly growth (G1)
-        /// Pattern: B → +5% → +8% (total ~13% over 2 weeks, averaging ≤10%/week)
-        static let baseVolumeProgression: [Double] = [1.0, 1.05, 1.13]
+        /// Warm-up / cool-down bounds (minutes each) when fitting a quality session to its planned distance.
+        static let minWarmupCooldownMinutes: Int = 5
+        static let maxWarmupCooldownMinutes: Int = 25
         
-        /// Build phase progression multipliers: continue growth toward peak, respecting G1
-        static let buildVolumeProgression: [Double] = [1.15, 1.24, 1.35]
+        /// A quality session whose structure alone exceeds the planned distance by more than this is replaced by strides.
+        static let qualityFitTolerance: Double = 0.10
         
-        /// Peak phase progression multipliers: build to target peak volume
-        static let peakVolumeProgression: [Double] = [1.35, 1.45, 1.55]
+        /// Strides: rep count when a quality session is replaced, and the shortest easy portion (minutes).
+        static let fallbackStridesRepCount: Int = 4
+        static let minStridesEasyMinutes: Int = 5
+        
+        /// Jog recovery between tempo blocks / interval reps / hill reps (minutes), spec §9
+        static let recoveryBetweenRepsMinutes: Int = 2
     }
     
     // MARK: Phase Patterns
     
-    enum Phase {
-        /// Half marathon 14-week pattern
-        static let halfMarathonPattern: [String] = [
-            "base", "base", "base",      // Weeks 1-3
-            "recovery",                   // Week 4
-            "build", "build", "build",   // Weeks 5-7
-            "recovery",                   // Week 8
-            "peak", "peak", "peak",      // Weeks 9-11
-            "taper", "taper",             // Weeks 12-13
-            "race"                        // Week 14
+    enum PhasePattern {
+        /// Half marathon 14 weeks (spec §6): 3 base · recovery · 3 build · recovery · 3 peak · 2 taper · race
+        static let halfMarathon: [Phase] = [
+            .base, .base, .base,
+            .recovery,
+            .build, .build, .build,
+            .recovery,
+            .peak, .peak, .peak,
+            .taper, .taper,
+            .race,
         ]
-        
-        /// Quality sessions by phase (half/10K)
-        enum Quality {
-            static let base = ["strides", "fartlek"]
-            static let build = ["tempo", "hills", "intervals"]
-            static let peak = ["continuous tempo", "intervals", "long run with race pace segments"]
-            static let taper = ["short quality session"]
-            static let recovery = ["strides only", "no hard session"]
-        }
+    }
+    
+    // MARK: Quality session menu (spec §6 "Quality sessions by phase", half/10K)
+    //
+    // Hard minutes never rise from one week to the next inside a block because G9 forbids raising volume and
+    // intensity in the same week (the section 11 quality column does: see handoff). Order inside a block is
+    // therefore from hardest to easiest; the first week after a recovery week may step up.
+    
+    enum QualityMenu {
+        /// Base: strides only (relaxed; counts as easy)
+        static let base: [QualitySlot] = [.strides(reps: 4), .strides(reps: 5), .strides(reps: 6)]
+        /// Build: tempo 2 × 8 (16 hard min) → hills 8 × 90 s (12) → intervals 4 × 3 (12)
+        static let build: [QualitySlot] = [.tempo(blocks: 2, minutes: 8), .hills(reps: 8, seconds: 90), .intervals(reps: 4, minutes: 3)]
+        /// Peak: continuous tempo 22 (22) → intervals 5 × 3 (15) → intervals 4 × 3 (12)
+        static let peak: [QualitySlot] = [.tempo(blocks: 1, minutes: 22), .intervals(reps: 5, minutes: 3), .intervals(reps: 4, minutes: 3)]
+        /// Taper: one short quality (2 × 8 tempo, then 4 × 3), spec §6
+        static let taper: [QualitySlot] = [.tempo(blocks: 2, minutes: 8), .intervals(reps: 4, minutes: 3)]
+        /// Recovery weeks and race week: strides only
+        static let recovery: [QualitySlot] = [.strides(reps: 4)]
+        static let race: [QualitySlot] = [.strides(reps: 4)]
     }
     
     // MARK: Week Anatomy (volume shares)
@@ -297,6 +311,12 @@ enum TrainingConstants {
         
         /// Minimum rest between hard days
         static let minDaysBetweenHardSessions: Int = 1
+        
+        /// Days in a plan week
+        static let daysInWeek: Int = 7
+        
+        /// Quality session sits at least this many days (around the week ring) from the long run (spec §5)
+        static let minQualityDaysFromLongRun: Int = 2
     }
     
     // MARK: Return Ramps (gap handling)

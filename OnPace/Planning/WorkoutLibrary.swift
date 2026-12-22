@@ -327,7 +327,9 @@ extension WorkoutSpec {
         repCount: Int,
         workMinutes: Int,
         recoveryMinutes: Int = 2,
-        thresholdPaceSecPerKm: Double
+        thresholdPaceSecPerKm: Double,
+        warmupMinutes: Int = 10,
+        cooldownMinutes: Int = 10
     ) -> WorkoutSpec {
         return WorkoutSpec(
             displayName: "Intervals",
@@ -335,7 +337,7 @@ extension WorkoutSpec {
             location: .outdoor,
             warmup: StepSpec(
                 name: "Warm-up",
-                goal: .time(seconds: 10 * 60),
+                goal: .time(seconds: warmupMinutes * 60),
                 target: nil  // Easy by feel
             ),
             blocks: [
@@ -366,7 +368,7 @@ extension WorkoutSpec {
             ],
             cooldown: StepSpec(
                 name: "Cool-down",
-                goal: .time(seconds: 10 * 60),
+                goal: .time(seconds: cooldownMinutes * 60),
                 target: nil  // Easy by feel
             )
         )
