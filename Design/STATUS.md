@@ -184,3 +184,13 @@ Sample data: "No runs logged" next to 88% adherence is a UI wording issue, not d
 - Scheduling permission prompt when the toggle is turned on; the Watch window rolling forward; moved/skipped runs disappearing from the Watch; the zone 2 alert showing on easy and long runs.
 - Pull-to-refresh and foreground sync on a device with real data; store migration on an existing install.
 
+
+## Settings, data handling, warnings and weight from Health (branch julian-abhari/nm-b4-settings)
+- **Delete all** now removes every SwiftData model (swept from `SchemaV1.models`), scheduled Watch workouts (failure is reported: data is still deleted and the toast tells the user to clear the Watch app), the app's UserDefaults domain, coach connection and key, plan-adjustment undo logs and the exported file, and resets the in-memory coach (`applyCoachConfig(LLMConfig())`).
+- **Export** is a readable summary (profile, goals, plan with weeks and workouts, runs), spec updated; fetch and write errors surface. The file is removed when the share sheet closes.
+- **Profile & goals:** weight target edits run the G7 rate and BMI checks (rate uses the latest Health weight only within 30 days, else the goal's start weight); 0.5-1.0%/week is accepted only up to a ceiling already confirmed in the plan builder. Run days 2-5 via `TrainingConstants.Guardrail.runDaysPerWeekRange` (saved 6-7 clamp to 5). Save tolerances compare against what the field showed (1 s, 0.1 lb/kg are edits; rounding is never saved).
+- **Weekly review** is rebuilt when the week's stats differ from the stored review. **Save to plan** keeps a Watch marker so the plan-edit reconcile replaces the old workout.
+- **Weight from Health:** goals step and builder read the latest weight on open and after a grant; shown with its date (also in Settings); older than 30 days it is shown but not used for guardrails; sync reads body mass and workouts from scratch when no local rows exist and keeps the newest weight past the 12-month backfill; missing weight explains how to check permission without saying denied.
+- Dead `TabRoots.swift`, `ShellContext` and unused Settings/Shell strings removed; one disclaimer string remains (`SettingsUI.disclaimer`, shown in Settings > About).
+- Zero warnings outside `OnPace/Coach`; 11 remain inside it (OpenAICompatibleClient: unused values, redundant casts, captured `pump`).
+- Open: onboarding's day picker still uses literal `2...5` (could adopt the constant); unused `Strings.Shell.coach*` kept for the coach builder; needs device check of weight read and Watch replace.
