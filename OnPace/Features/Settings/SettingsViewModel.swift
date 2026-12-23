@@ -26,16 +26,21 @@ final class SettingsViewModel {
         }
     }
 
-    func clearExport() { exportURL = nil }
+    /// Called when the share sheet closes: the exported file holds the user's runs and plan, so it does not stay in the temp folder.
+    func clearExport() {
+        exportURL = nil
+        data.removeExportFile()
+    }
 
-    /// True when everything was removed.
-    func deleteAll() async -> Bool {
+    /// nil when the delete failed (see `errorMessage`); otherwise everything local is gone, and the outcome says
+    /// whether Watch workouts still have to be removed by hand.
+    func deleteAll() async -> DeleteAllOutcome? {
         errorMessage = nil
         isDeleting = true
         defer { isDeleting = false }
-        do { try await data.deleteAll(); return true } catch {
+        do { return try await data.deleteAll() } catch {
             errorMessage = Strings.SettingsUI.deleteFailed
-            return false
+            return nil
         }
     }
 

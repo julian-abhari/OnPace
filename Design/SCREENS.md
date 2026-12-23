@@ -11,7 +11,7 @@ Conventions: units shown per user setting (miles default); stored in meters/seco
 
 ### A.1 Visual language
 - Calm, confident, forward-moving. Generous whitespace, large numerals for key metrics, SF Symbols, system fonts (SF Pro, rounded for numerals).
-- One accent color (suggest a warm coral or forest green); status never conveyed by color alone (icon + label).
+- One accent color: a rich, bright leaf green (light `#177A32`, dark `#62E27C`), with an earthy plant-based palette for phases (moss, deep teal, plum, raspberry, honey). Native SwiftUI look otherwise. Status never conveyed by color alone (icon + label).
 - Full dark mode and Dynamic Type support.
 
 ### A.2 Tone of copy
@@ -42,7 +42,7 @@ Logo, "Next Mile — Keep Moving Forward," one-line value prop, **Get started**.
 ### B3. Fitness and schedule
 - "Your recent running": prefilled from Health history if permission granted; otherwise ask — recent run distance and time, runs per week, or "I'm new/returning."
 - Typical easy pace (prefilled; editable). Optional recent race or time trial.
-- Days per week available (2–6; default from recent history), preferred long-run day, days that are unavailable, plan start date.
+- Days per week available (2–5, the v1 cap so G5 keeps 2 rest days; Settings uses the same range; default from recent history), preferred long-run day, days that are unavailable, plan start date.
 - Defaults for the owners' profile: "Returning runner," 3 days/week building to 4.
 
 ### B4. Permissions
@@ -169,11 +169,11 @@ Summary (distance, time, pace, avg HR, active kcal), plan-vs-actual card, splits
 
 ## H. Settings (tab 5)
 
-- **Profile & goals**: edit goals, weight goal, easy pace, schedule, units (mi/km, lb/kg).
+- **Profile & goals**: edit goals, weight goal, easy pace, schedule, units (mi/km, lb/kg; applies as soon as it is picked, everything else on Save). Editing the weight target runs the same G7 checks as onboarding (rate to the target date, target BMI); a pace of 0.5–1.0%/week is accepted only if it was already confirmed in the plan builder.
 - **Coach connection** (H1).
 - **Health & Watch**: permission statuses, preferred intake source, "Re-check permissions" help, toggle **Keep the next 7 days on my Watch** (default off), toggle **Easy-day pace guard** (default off; adds an HR-zone or pace alert to easy runs), **Reset Watch workouts** (removes all scheduled workouts and re-sends).
 - **Plan**: archived plans, reset plan.
-- **Data**: export (JSON), delete local data.
+- **Data**: export, delete local data. Export is a **readable JSON summary** (profile, goals, plan with weeks and workouts, runs), not a full backup: it omits body weight and energy history, coach chats, weekly reviews, adjustments and sync state, there is no import, and the API key is never included. Delete removes everything the app keeps (database, scheduled Watch workouts, preferences, coach connection and key, undo logs, any exported file); if the Watch cannot be cleared the user is told to remove the workouts in the Watch app.
 - **About**: version, tagline, disclaimer ("Next Mile is not medical advice").
 
 ### H1. Coach Connection

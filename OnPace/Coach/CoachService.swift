@@ -38,6 +38,8 @@ struct ChatReply: Sendable, Equatable {
     let text: String
     let wasCancelled: Bool
     let didSummarize: Bool
+    /// True when the reply tripped the calorie/medical guard and `text` is the short withheld note instead.
+    var wasWithheld = false
 }
 
 // MARK: - Service
@@ -46,9 +48,11 @@ actor CoachService {
     
     private let client: LLMClient
     private let validator: PlanValidating?
+    /// Builds a validator from fresh plan data for each call (the live app); a stale snapshot can never be used.
+    private let validatorProvider: (@Sendable () async -> PlanValidating?)?
     private let stripThinking: Bool
     private let units: String
-    private let budget: TokenBudget
+    let budget: TokenBudget
     
     // Chat session: a new one per app open (the service is created per launch); `startNewChat()` for "New chat".
     private(set) var chatSessionID = UUID()
@@ -57,13 +61,15 @@ actor CoachService {
     
     init(
         client: LLMClient,
-        validator: PlanValidating?,
+        validator: PlanValidating? = nil,
+        validatorProvider: (@Sendable () async -> PlanValidating?)? = nil,
         stripThinking: Bool = true,
         units: String = "imperial",
         budget: TokenBudget = TokenBudget()
     ) {
         self.client = client
         self.validator = validator
+        self.validatorProvider = validatorProvider
         self.stripThinking = stripThinking
         self.units = units
         self.budget = budget
@@ -74,9 +80,10 @@ actor CoachService {
     func adjustmentProposal(
         snapshot: String,
         env: ProposalEnvironment,
+        validator: PlanValidating? = nil,
         fallback: @Sendable () -> CoachProposal?
     ) async throws -> CoachResult<CoachProposal> {
-        try await execute(.adjustmentProposal, snapshot: snapshot, fallback: fallback) { raw, validator in
+        try await execute(.adjustmentProposal, snapshot: snapshot, validator: validator, fallback: fallback) { raw, validator in
             switch CoachPipeline.decode(raw, as: AdjustmentProposal.self, stripThinking: self.stripThinking) {
             case .problems(let p): return .problems(p)
             case .ok(let dto):
@@ -100,9 +107,10 @@ actor CoachService {
     func todayRecommendation(
         snapshot: String,
         env: ProposalEnvironment,
+        validator: PlanValidating? = nil,
         fallback: @Sendable () -> CoachTodayRec?
     ) async throws -> CoachResult<CoachTodayRec> {
-        try await execute(.todayRecommendation, snapshot: snapshot, fallback: fallback) { raw, validator in
+        try await execute(.todayRecommendation, snapshot: snapshot, validator: validator, fallback: fallback) { raw, validator in
             switch CoachPipeline.decode(raw, as: TodayRec.self, stripThinking: self.stripThinking) {
             case .problems(let p): return .problems(p)
             case .ok(let dto):
@@ -120,9 +128,10 @@ actor CoachService {
     func planPersonalization(
         snapshot: String,
         env: ProposalEnvironment,
+        validator: PlanValidating? = nil,
         fallback: @Sendable () -> CoachPlanTweaks?
     ) async throws -> CoachResult<CoachPlanTweaks> {
-        try await execute(.planPersonalization, snapshot: snapshot, fallback: fallback) { raw, validator in
+        try await execute(.planPersonalization, snapshot: snapshot, validator: validator, fallback: fallback) { raw, validator in
             switch CoachPipeline.decode(raw, as: PlanTweaks.self, stripThinking: self.stripThinking) {
             case .problems(let p): return .problems(p)
             case .ok(let dto):
@@ -145,6 +154,7 @@ actor CoachService {
             case .problems(let p): return .problems(p)
             case .ok(let dto):
                 var problems = dto.workout.validate() ?? []
+                if problems.isEmpty { problems += WorkoutSpecMapper.map(dto.workout).problems }   // spec validity + §6.6 limits
                 problems += CoachPipeline.textProblems([dto.rationale, dto.effortHint])
                 return problems.isEmpty ? .ok(dto) : .problems(problems)
             }
@@ -173,7 +183,7 @@ actor CoachService {
             case .ok(let dto):
                 let text = dto.comment.trimmingCharacters(in: .whitespacesAndNewlines)
                 var problems = text.isEmpty ? ["comment must not be empty"] : []
-                problems += CoachPipeline.textProblems([text])
+                problems += CoachPipeline.chatReplyProblems(text)   // calorie targets and medical advice never reach the card
                 return problems.isEmpty ? .ok(RunComment(comment: CoachPipeline.clip(text, 240))) : .problems(problems)
             }
         }
@@ -192,6 +202,7 @@ actor CoachService {
     private func execute<Out: Sendable>(
         _ task: CoachTask,
         snapshot: String,
+        validator override: PlanValidating? = nil,
         fallback: @Sendable () -> Out?,
         stage: (String, PlanValidating?) throws -> StageOutcome<Out>
     ) async throws -> CoachResult<Out> {
@@ -199,6 +210,12 @@ actor CoachService {
             if let value = fallback() { return .fallback(value, reason: reason) }
             return .unavailable(reason: reason)
         }
+        
+        // Resolved once per call, from fresh data: an explicit validator (e.g. a plan that is not saved yet), else
+        // the provider's, else the fixed one. Nil means operations cannot be checked, so they are never shown.
+        var validator: PlanValidating? = override
+        if validator == nil, let validatorProvider { validator = await validatorProvider() }
+        if validator == nil { validator = self.validator }
         
         var repair: RepairRequest?
         for attemptIndex in 0...1 {
@@ -260,17 +277,32 @@ actor CoachService {
         snapshot: String,
         onChunk: @Sendable (String) -> Void
     ) async throws -> ChatReply {
+        // "New chat" can run while a reply streams (the actor re-enters at every await): a turn that started in an
+        // older session must not write into, or remove from, the new one.
+        let session = chatSessionID
         let didSummarize = await compactIfNeeded()
+        guard session == chatSessionID else { throw CancellationError() }
         chatMessages.append(ChatMessage(role: .user, content: text))
         
         let prompt = PromptBuilder.buildChatMessages(
-            snapshotJSON: snapshot, rollingSummary: rollingSummary, recent: chatMessages, units: units)
+            snapshotJSON: snapshot, rollingSummary: rollingSummary, recent: chatMessages,
+            units: PromptBuilder.units(fromSnapshot: snapshot))
         do {
             let response = try await client.chatStream(messages: prompt, onChunk: onChunk)
+            guard session == chatSessionID else {
+                return ChatReply(text: response.text, wasCancelled: true, didSummarize: didSummarize)   // orphaned: not stored
+            }
+            // Hard rules 5 and 6: screen the final text; a tripped reply is swapped for a note and never kept in history.
+            if !CoachPipeline.chatReplyProblems(response.text).isEmpty {
+                chatMessages.append(ChatMessage(role: .assistant, content: Strings.CoachUI.replyWithheld))
+                return ChatReply(text: Strings.CoachUI.replyWithheld, wasCancelled: false, didSummarize: didSummarize, wasWithheld: true)
+            }
             if !response.text.isEmpty { chatMessages.append(ChatMessage(role: .assistant, content: response.text)) }
             return ChatReply(text: response.text, wasCancelled: response.wasCancelled, didSummarize: didSummarize)
         } catch {
-            chatMessages.removeLast()
+            if session == chatSessionID, let last = chatMessages.last, last.role == .user, last.content == text {
+                chatMessages.removeLast()
+            }
             if error is CancellationError { throw error }
             throw CoachChatError.unavailable(Self.reason(for: error))
         }

@@ -40,6 +40,10 @@ extension Strings {
         static let targetTimeInvalid = "Use a time like 1:55:00 or 25:30."
         static func targetWeight(unit: String) -> String { "Target weight (\(unit))" }
         static func currentWeightFromHealth(_ value: String, unit: String) -> String { "Latest from Health: \(value) \(unit)" }
+        static func latestWeightWithDate(_ value: String, unit: String, date: String) -> String { "Latest from Health: \(value) \(unit), logged \(date)" }
+        static let weightTooOld = "That weight is more than 30 days old, so your plan doesn't use it. Log a new weight in Health to include it."
+        static let weightNotFound = "We can't see a weight in Apple Health. To check, open Health, tap your profile picture, then Apps, Next Mile, and look at Weight."
+        static let connectHealth = "Connect Apple Health"
         static let targetDate = "Target date"
         static let weightPaceNote = "Weight goals stay gentle. Your plan keeps the same training load, and we never set calorie targets."
 
@@ -134,10 +138,18 @@ extension Strings {
         static let issueGeneric = "We couldn't build a plan from these numbers. Check them and try again."
         static func warnBaselineCapped(_ cap: String) -> String { "Your weekly distance is above what this plan starts at, so it begins near \(cap)." }
         static func warnCompressed(from: Int, to: Int) -> String { "Race day is close, so the plan is \(to) weeks instead of \(from). Early base weeks were skipped." }
+        static let cautionTitle = "Worth a look before you start"
         static func warnBelowMinimum(weeks: Int, minimum: Int) -> String { "\(weeks) weeks is shorter than the \(minimum) we recommend. Consider a later race or a gentler goal." }
         static func warnExtended(extra: Int) -> String { "You have time to spare, so \(extra) easy base weeks come first." }
         static func warnLongRunMoved(_ day: String) -> String { "Your long run moved to \(day) so the plan ends on race day." }
         static func warnDaysSet(_ days: Int) -> String { "This plan uses \(days) run days a week." }
+        static let weightFasterThanUsual = "That is faster than the usual pace of up to 0.5% of your body weight a week. You can confirm it, or pick a later date."
+        static let weightTooFast = "That is faster than we can plan for. Pick a later date or a smaller change."
+        static let weightTargetTooLow = "That target is below a healthy range. Pick a higher target."
+        static let weightConfirmFaster = "I understand and want this pace"
+        static func noteReturnRamp(weeks: Int, gapDays: Int) -> String {
+            "It has been \(gapDays) days since your last run, so the first \(weeks) \(weeks == 1 ? "week eases" : "weeks ease") you back in with shorter, easier runs."
+        }
         static func warnLongRunReach(_ distance: String) -> String { "Your target long run is a stretch in this time. The plan builds to \(distance)." }
 
         // Feasibility
@@ -165,6 +177,10 @@ extension Strings {
         static let watchCardMessage = "Send any workout to your Watch. The system asks for permission the first time you send one."
         static let watchGotIt = "Got it"
         static let watchNoted = "We'll ask when you first send a workout."
+        static let coachSetUp = "Set up coach"
+        static let coachSaveUse = "Save and use"
+        static let coachSaved = "Coach saved. You can change it any time in Settings."
+        static let coachHide = "Not now"
         static let coachCardTitle = "Coach"
         static let coachCardMessage = "Optional chat and plan ideas. Set it up any time in the Coach tab."
         static let permissionsFootnote = "Nothing here changes your plan. Skipping is always fine."
@@ -225,6 +241,14 @@ extension Strings {
     enum Today {
         static let restTitle = "Rest day"
         static let tomorrow = "Tomorrow"
+        static func closedNote(_ status: WorkoutStatus) -> String {
+            switch status {
+            case .skipped: "Skipped. Tomorrow stays as planned."
+            case .moved: "Moved to another day. Tomorrow stays as planned."
+            case .missed: "This one didn't happen. Tomorrow stays as planned."
+            default: "On hold. Tomorrow stays as planned."
+            }
+        }
         static let pausedTitle = "Your plan is paused"
         static let pausedMessage = "Take the time you need. When you're ready, we'll ease you back in."
         static let endedTitle = "You finished this plan"

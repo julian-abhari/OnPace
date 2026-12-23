@@ -24,9 +24,9 @@ private struct CoachChatContent: View {
     @FocusState private var composerFocused: Bool
 
     init(deps: DependencyContainer, context: ModelContext) {
-        let loader = CoachContextLoader(context: context, clock: deps.clock)
+        let loader = CoachContextLoader(context: context, clock: deps.clock, missDetector: deps.missDetector)
         _model = State(initialValue: CoachChatViewModel(
-            service: deps.coachService,
+            serviceProvider: { deps.coachService },
             status: { deps.llmClient.connectionStatus },
             snapshot: { loader.snapshotJSON() },
             templateDraft: { loader.templateDraft() },
@@ -35,7 +35,7 @@ private struct CoachChatContent: View {
                 _ = await deps.llmClient.testConnection()
                 deps.coachStatusDidChange()
             },
-            context: context, clock: deps.clock))
+            context: context, clock: deps.clock, budget: { deps.llmConfig.tokenBudget }))
     }
 
     var body: some View {
@@ -211,12 +211,12 @@ private struct CoachChatContent: View {
                             .foregroundStyle(ThemeColors.accent)
                     }
                     .disabled(!model.isEnabled(chip))
-                    .opacity(model.isEnabled(chip) ? 1 : 0.4)
+                    .opacity(model.isEnabled(chip) ? 1 : 0.55)
                     .accessibilityHint(chip.needsCoach && model.availability != .ready ? Strings.CoachUI.chipNeedsCoach : "")
-                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 }
             }
         }
+        .scrollClipDisabled()
         .accessibilityLabel(Strings.CoachUI.chipsLabel)
     }
 }

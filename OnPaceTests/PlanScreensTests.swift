@@ -50,6 +50,13 @@ final class TodayStateTests: XCTestCase {
         XCTAssertEqual(s.dateText, "Mon, Dec 21")
     }
 
+    func testSkippedTodayIsClosedAndOffersNoWatchSend() throws {
+        try XCTUnwrap(plan.workout(on: PreviewData.today)).status = .skipped
+        let s = state(on: PreviewData.today)
+        guard case .closed(let card, _, _, _) = s.content else { return XCTFail("expected closed, got \(s.content)") }
+        XCTAssertEqual(card.status, .skipped)
+    }
+
     func testTuesdayIsRestWithWednesdayPreview() {
         let s = state(on: PreviewData.today.dayOffset(1))
         guard case .rest(let tomorrow, _) = s.content else { return XCTFail("expected rest") }
@@ -66,9 +73,19 @@ final class TodayStateTests: XCTestCase {
 
     func testWeekDistanceTargetSumsRunDistancesAndNothingDoneYet() {
         let s = state(on: PreviewData.today)
-        XCTAssertEqual(s.weekTargetMeters, 24_000, accuracy: 600)  // four runs rounded to 100 m from a 24 km week
+        // Mon easy 5.3 + Wed strides (10 min easy + 6 strides, about 3.0 km from the library spec) + Fri easy 4.3 + Sun long 9.6.
+        XCTAssertEqual(s.weekTargetMeters, 22_200, accuracy: 100)
         XCTAssertEqual(s.weekDoneMeters, 0)
         XCTAssertEqual(s.weekFraction, 0)
+    }
+
+    func testWeekTargetDoesNotCountAMovedOriginal() throws {
+        // Monday's easy run (5.3 km) is moved: the original turns `.moved` and a planned copy would carry the run.
+        let monday = try XCTUnwrap(plan.allWorkouts.first {
+            CalendarDay(date: $0.date, timeZoneIdentifier: PreviewData.timeZoneIdentifier) == PreviewData.today && $0.type == .easy
+        })
+        monday.status = .moved
+        XCTAssertEqual(state(on: PreviewData.today).weekTargetMeters, 16_900, accuracy: 100)   // 22.2 km - 5.3 km
     }
 
     func testLastWeekShowsMissedAndCompleted() {
@@ -76,7 +93,8 @@ final class TodayStateTests: XCTestCase {
         XCTAssertTrue(s.week.contains { $0.kind == .completed })
         XCTAssertTrue(s.week.contains { $0.kind == .missed })
         XCTAssertGreaterThan(s.weekDoneMeters, 0)
-        XCTAssertLessThan(s.weekDoneMeters, s.weekTargetMeters)
+        // The missed Friday run is not a live workout, so it is not in the week target and the other three runs fill it.
+        XCTAssertEqual(s.weekDoneMeters, s.weekTargetMeters)
     }
 
     func testMissedBannerNamesTheDayAndSupportiveCopyHasNoGuilt() throws {
@@ -338,46 +356,3 @@ final class PlanOverviewStateTests: XCTestCase {
     }
 }
 
-@MainActor
-final class WatchWindowTests: XCTestCase {
-    func testWindowIsSevenDaysOfPlannedRunsOnly() throws {
-        let container = PreviewData.container(.activePlan)
-        let plan = try XCTUnwrap(container.mainContext.fetch(FetchDescriptor<TrainingPlan>()).first)
-        // Sample specs are valid single-step runs. Mon Dec 21 ... Sun Dec 27 has runs on Mon, Wed, Fri, Sun.
-        let desired = WatchWindowPlanner.desired(plan: plan, today: PreviewData.today)
-        XCTAssertEqual(desired.map { $0.day.iso8601 }, ["2026-12-21", "2026-12-23", "2026-12-25", "2026-12-27"])
-    }
-
-    func testSkippedAndCompletedAreNotDesired() throws {
-        let container = PreviewData.container(.activePlan)
-        let plan = try XCTUnwrap(container.mainContext.fetch(FetchDescriptor<TrainingPlan>()).first)
-        try XCTUnwrap(plan.workout(on: PreviewData.today)).status = .skipped
-        let desired = WatchWindowPlanner.desired(plan: plan, today: PreviewData.today)
-        XCTAssertEqual(desired.count, 3)
-    }
-
-    func testSettingDefaultsOffAndPersists() {
-        let defaults = UserDefaults(suiteName: "WatchWindowTests-\(UUID().uuidString)")!
-        let a = WatchWindowSettings(defaults: defaults)
-        XCTAssertFalse(a.keepNext7Days)
-        a.keepNext7Days = true
-        XCTAssertTrue(WatchWindowSettings(defaults: defaults).keepNext7Days)
-    }
-
-    func testSyncDoesNothingWhenOffAndReconcilesWhenOn() async throws {
-        let container = PreviewData.container(.activePlan)
-        let plan = try XCTUnwrap(container.mainContext.fetch(FetchDescriptor<TrainingPlan>()).first)
-        let exporter = MockWatchExporter()
-        let clock = MockClock(referenceDate: PreviewData.today.date.addingTimeInterval(9 * 3600))
-        let sync = WatchWindowSync(exporter: exporter, clock: clock)
-        let settings = WatchWindowSettings(defaults: UserDefaults(suiteName: "WatchWindowTests-\(UUID().uuidString)")!)
-        let off = await sync.sync(plan: plan, settings: settings, context: container.mainContext)
-        XCTAssertNil(off)
-        XCTAssertTrue(exporter.scheduledWorkouts.isEmpty)
-        settings.keepNext7Days = true
-        let result = await sync.sync(plan: plan, settings: settings, context: container.mainContext)
-        XCTAssertEqual(result?.scheduledCount, 4)
-        XCTAssertEqual(exporter.scheduledWorkouts.count, 4)
-        XCTAssertNotNil(try XCTUnwrap(plan.workout(on: PreviewData.today)).watchScheduledAt)
-    }
-}

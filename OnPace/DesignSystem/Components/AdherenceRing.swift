@@ -15,6 +15,12 @@ struct AdherenceRing: View {
     @ScaledMetric(relativeTo: .title) private var diameter: CGFloat = 76
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// "No data yet" instead of reading the dash glyph aloud.
+    private var spokenLabel: String {
+        let value = fraction == nil ? Strings.Components.noDataYet : centerText
+        return caption.map { "\(value), \($0)" } ?? value
+    }
+
     var body: some View {
         ZStack {
             Circle().stroke(ThemeColors.accent.opacity(0.14), lineWidth: lineWidth)
@@ -30,7 +36,7 @@ struct AdherenceRing: View {
         .frame(width: diameter, height: diameter)
         .padding(lineWidth / 2)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(caption.map { "\(centerText), \($0)" } ?? centerText)
+        .accessibilityLabel(spokenLabel)
     }
 }
 

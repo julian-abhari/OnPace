@@ -59,7 +59,7 @@ final class WatchExportViewModel {
         let d = CalendarDay(date: w.date, timeZoneIdentifier: plan.timeZoneIdentifier)
         day = d
         dayText = Formatting.weekdayDate(w.date, timeZoneIdentifier: plan.timeZoneIdentifier)
-        spec = WorkoutSpecAdjuster.decode(w.specJSON)
+        spec = WatchExportSpec.make(for: w, easyPaceGuard: deps.watchSettingsStore.load().easyPaceGuard)
         state = spec == nil ? .invalid : .ready
     }
 

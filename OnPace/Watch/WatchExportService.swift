@@ -63,11 +63,27 @@ struct ReconciliationResult: Sendable, Equatable {
     var scheduledCount = 0
     var unchangedCount = 0
     var errors: [String] = []
+    /// True when nothing could be scheduled because WorkoutKit scheduling is not authorized.
+    var notAuthorized = false
+    /// Workouts that could not be mapped or scheduled (a subset of `errors`; the rest of `desired` still went through).
+    var failedWorkoutIDs: Set<UUID> = []
+    /// True when WorkoutKit cannot schedule at all on this device (simulator, no paired watch).
+    var unavailable: Bool { errors.contains(WatchExportResult.unavailableMessage) }
+    /// True when every error belongs to one workout, so the other desired workouts are on the watch.
+    var onlyPerWorkoutFailures: Bool { !notAuthorized && !unavailable && errors.count == failedWorkoutIDs.count }
     /// Targets that did not become watch alerts, per workout, for in-app display.
     var droppedAlerts: [UUID: [DroppedAlert]] = [:]
 }
 
+/// Outcome of asking for WorkoutKit scheduling permission.
+enum WatchSchedulingAuthorization: Sendable, Equatable {
+    case authorized, notAuthorized, unavailable
+}
+
 protocol WatchExporting: Sendable {
+    /// Asks for scheduling permission (shows the system prompt only while undecided). Call it when the user turns
+    /// on "Keep the next 7 days"; `reconcile` itself never prompts.
+    func requestSchedulingAuthorization() async -> WatchSchedulingAuthorization
     func scheduleWorkout(_ spec: WorkoutSpec, workoutID: UUID, on day: CalendarDay) async -> WatchExportResult
     func removeScheduledWorkout(workoutID: UUID) async -> WatchRemoveResult
     /// nil = cannot tell (WorkoutKit unavailable); never a guess.
@@ -77,6 +93,7 @@ protocol WatchExporting: Sendable {
 
 /// Used wherever WorkoutKit is missing: every operation fails explicitly.
 struct UnavailableWatchExporter: WatchExporting {
+    func requestSchedulingAuthorization() async -> WatchSchedulingAuthorization { .unavailable }
     func scheduleWorkout(_ spec: WorkoutSpec, workoutID: UUID, on day: CalendarDay) async -> WatchExportResult {
         if let violations = spec.validate() {
             return .validationFailed(violations.map { $0.description }.joined(separator: ", "))
@@ -198,6 +215,13 @@ actor WatchExportService: WatchExporting {
         self.sleep = sleep
     }
 
+    func requestSchedulingAuthorization() async -> WatchSchedulingAuthorization {
+        guard scheduler.isSupported else { return .unavailable }
+        var state = await scheduler.authorization()
+        if state == .notDetermined { state = await scheduler.requestAuthorization() }
+        return state == .authorized ? .authorized : .notAuthorized
+    }
+
     // MARK: Schedule
 
     func scheduleWorkout(_ spec: WorkoutSpec, workoutID: UUID, on day: CalendarDay) async -> WatchExportResult {
@@ -293,6 +317,7 @@ actor WatchExportService: WatchExporting {
         }
         guard await scheduler.authorization() == .authorized else {
             result.errors.append("Watch scheduling is not authorized")
+            result.notAuthorized = true
             return result
         }
 
@@ -309,6 +334,7 @@ actor WatchExportService: WatchExporting {
                 if !m.droppedAlerts.isEmpty { result.droppedAlerts[item.id] = m.droppedAlerts }
             } catch {
                 result.errors.append("Workout \(item.id): \(error.localizedDescription)")
+                result.failedWorkoutIDs.insert(item.id)
             }
         }
 
@@ -337,6 +363,7 @@ actor WatchExportService: WatchExporting {
             guard let m = mapped[item.id] else { continue }
             guard remaining < scheduler.maxScheduledCount else {
                 result.errors.append("Workout \(item.id): the watch schedule is full")
+                result.failedWorkoutIDs.insert(item.id)
                 continue
             }
             let date = Self.dateComponents(for: item.day)

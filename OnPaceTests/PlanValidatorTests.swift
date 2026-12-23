@@ -665,8 +665,8 @@ final class PlanValidatorTests: XCTestCase {
             currentPlan: plan(weeks: [w]),
             context: context(today: "2026-01-01")
         )
-        // Should not crash; may or may not be valid depending on remaining workouts.
-        XCTAssertNotNil(result.violations, "removeRun last workout should not crash")
+        // Without the 6 km long run the week is 14 km on 3 run days (no long run, so no share rule), one tempo, 4 non-run days.
+        XCTAssertEqual(result, .valid)
     }
 
     /// Pause plan that results in a week with no runs should not crash.
@@ -678,8 +678,8 @@ final class PlanValidatorTests: XCTestCase {
             currentPlan: plan(weeks: [w]),
             context: context(today: "2026-01-01")
         )
-        // Should not crash
-        XCTAssertNotNil(result.violations, "pausePlan should not crash")
+        // Paused runs stay in the plan (held, not removed): the week keeps its 20 km and nothing breaks.
+        XCTAssertEqual(result, .valid)
     }
 
     // MARK: - Property-style randomized diff test
@@ -696,6 +696,20 @@ final class PlanValidatorTests: XCTestCase {
             let op = randomInvalidOperation(rng: &rng, knownWorkoutID: knownID, plan: p)
             let result = validator.validate(operations: [op], currentPlan: p, context: ctx)
             XCTAssertFalse(result.isValid, "Expected invalid op to fail validation: \(op)")
+        }
+    }
+
+    func testRandomizedDiffs_validOperationsAlwaysValidate() {
+        // The false-positive side: edits well inside the +/-20% per-run limit on one easy run must never be rejected.
+        var rng = SeededRNG(seed: 0xBEEF)
+        let base = makeWeek(index: 0, phase: .base, start: "2026-01-05", easy1Km: 5, qualityKm: 5, easy2Km: 4, longKm: 6)
+        let p = plan(weeks: [base])
+        let easyID = base.workouts.first(where: { $0.type == .easy })!.id
+        let factors = [0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.15]
+        for _ in 0..<50 {
+            let factor = factors[rng.nextInt(upperBound: factors.count)]
+            let result = validator.validate(operations: [.scaleDistance(workoutID: easyID, factor: factor)], currentPlan: p, context: context(today: "2026-01-01"))
+            XCTAssertEqual(result, .valid, "scale x\(factor) should be valid: \(result.violations)")
         }
     }
 
@@ -722,6 +736,152 @@ final class PlanValidatorTests: XCTestCase {
             return .pausePlan(from: day("2025-12-20").date, until: nil)
         }
     }
+
+    // MARK: - Live workouts, race date, step-back (planning review M4, M5, M6)
+
+    func testSnapshotCountsOnlyLiveWorkouts() {
+        // Mon easy 5 (moved: its copy is Tue), Tue easy 5, Wed tempo 6 (missed), Thu easy 4 (skipped), Sat long 9, Sun easy 3 (completed).
+        let w = week(index: 0, phase: .base, workouts: [
+            workout(date: "2026-01-05", type: .easy, km: 5, status: .moved),
+            workout(date: "2026-01-06", type: .easy, km: 5),
+            workout(date: "2026-01-07", type: .tempo, km: 6, status: .missed),
+            workout(date: "2026-01-08", type: .easy, km: 4, status: .skipped),
+            workout(date: "2026-01-10", type: .long, km: 9),
+            workout(date: "2026-01-11", type: .easy, km: 3, status: .completed),
+        ])
+        XCTAssertEqual(w.runDays.count, 3)
+        XCTAssertEqual(w.totalDistanceKm, 17, accuracy: 0.0001)   // 5 + 9 + 3
+        XCTAssertTrue(w.hardSessions.isEmpty, "the missed tempo is not a hard session of the plan")
+    }
+
+    func testMovedWorkoutDoesNotCountTwiceInVolumeOrHardSessions() {
+        // A hard run moved from Wed to Fri leaves a .moved original on Wed and a planned copy on Fri: one hard session.
+        let w = week(index: 0, phase: .base, workouts: [
+            workout(date: "2026-01-05", type: .easy, km: 5),
+            workout(date: "2026-01-07", type: .tempo, km: 6, status: .moved),
+            workout(date: "2026-01-09", type: .tempo, km: 6),
+            workout(date: "2026-01-11", type: .long, km: 9),
+        ])
+        XCTAssertEqual(w.hardSessions.count, 1)
+        XCTAssertEqual(w.totalDistanceKm, 20, accuracy: 0.0001)
+    }
+
+    func testStepBackCopiesOnlyLiveWorkouts() {
+        // Anchor week: Mon easy 5 moved to Tue (original .moved), Tue easy 5, Thu easy 4, Sun long 6 => 3 live runs, 15 km.
+        let anchor = week(index: 0, phase: .base, workouts: [
+            workout(date: "2026-01-05", type: .easy, km: 5, status: .moved),
+            workout(date: "2026-01-06", type: .easy, km: 5),
+            workout(date: "2026-01-08", type: .easy, km: 4),
+            workout(date: "2026-01-11", type: .long, km: 6),
+        ])
+        let result = validator.insertingStepBackWeek(afterWeekIndex: 0, volumeFactor: 0.75, in: plan(race: nil, weeks: [anchor]))
+        let inserted = result.weeks.first { $0.index == 1 }!
+        XCTAssertEqual(inserted.workouts.count, 3, "the moved original is not copied: never double a workout")
+        XCTAssertEqual(inserted.totalDistanceKm, 11.25, accuracy: 0.0001)   // 0.75 x 15
+        XCTAssertEqual(inserted.startDay, day("2026-01-12"))
+    }
+
+    func testStepBackShiftsLaterWeekStartDaysWithTheirWorkouts() {
+        let w0 = makeWeek(index: 0, phase: .base, start: "2026-01-05", easy1Km: 5, qualityKm: 5, easy2Km: 4, longKm: 6)
+        let w1 = makeWeek(index: 1, phase: .base, start: "2026-01-12", easy1Km: 5, qualityKm: 5, easy2Km: 4, longKm: 6)
+        let result = validator.insertingStepBackWeek(afterWeekIndex: 0, volumeFactor: 0.75, in: plan(race: nil, weeks: [w0, w1]))
+        let moved = result.weeks.first { $0.index == 2 }!
+        XCTAssertEqual(moved.startDay, day("2026-01-19"))
+        XCTAssertEqual(moved.workouts.map(\.date.date).min(), day("2026-01-19").date)
+    }
+
+    func testStepBackBeforeTheRaceWeekIsRefusedBecauseItWouldMoveTheRace() {
+        let w0 = makeWeek(index: 0, phase: .taper, start: "2026-01-05", easy1Km: 5, qualityKm: 5, easy2Km: 4, longKm: 8, qualityType: .tempo, qualitySpec: tempoSpec(minutes: 16))
+        let start = day("2026-01-12")
+        let raceWeek = week(index: 1, phase: .race, start: "2026-01-12", workouts: [
+            workout(date: start.iso8601, type: .easy, km: 4),
+            workout(date: start.dayOffset(3).iso8601, type: .easy, km: 3),
+            workout(date: start.dayOffset(6).iso8601, type: .race, km: 21.1),
+        ])
+        let result = validator.validate(operations: [.insertStepBackWeek(afterWeekIndex: 0, volumeFactor: 0.75)],
+                                        currentPlan: plan(weeks: [w0, raceWeek]), context: context(today: "2026-01-01"))
+        XCTAssertTrue(result.violations.contains(.raceDateWouldMove(raceWeekIndex: 1)), "\(result.violations)")
+    }
+
+    func testStepBackAfterTheRaceWeekDoesNotMoveTheRace() {
+        let w0 = makeWeek(index: 0, phase: .taper, start: "2026-01-05", easy1Km: 5, qualityKm: 5, easy2Km: 4, longKm: 8, qualityType: .tempo, qualitySpec: tempoSpec(minutes: 16))
+        let result = validator.validate(operations: [.insertStepBackWeek(afterWeekIndex: 0, volumeFactor: 0.75)],
+                                        currentPlan: plan(race: nil, weeks: [w0]), context: context(today: "2026-01-01"))
+        XCTAssertFalse(result.violations.contains { if case .raceDateWouldMove = $0 { return true }; return false })
+    }
+
+    func testStepBackAfterWeekMinusOneIsInvalid() {
+        let w0 = makeWeek(index: 0, phase: .base, start: "2026-01-05", easy1Km: 5, qualityKm: 5, easy2Km: 4, longKm: 6)
+        let result = validator.validate(operations: [.insertStepBackWeek(afterWeekIndex: -1, volumeFactor: 0.75)],
+                                        currentPlan: plan(race: nil, weeks: [w0]), context: context(today: "2026-01-01"))
+        XCTAssertTrue(result.violations.contains(.invalidOperation(reason: "insertStepBackWeek afterWeekIndex invalid")), "\(result.violations)")
+    }
+
+    func testMoveSimulationKeepsTheRunLive() {
+        // Intervals on Sat moved to Thu, next to Wednesday's tempo. The moved run must still count as a live hard session,
+        // or this move would pass unchecked (the simulation used to mark it `.moved`).
+        let intervalsID = UUID()
+        let w = week(index: 0, phase: .base, workouts: [
+            workout(date: "2026-01-05", type: .easy, km: 5),
+            workout(date: "2026-01-07", type: .tempo, km: 5, spec: tempoSpec(minutes: 16)),
+            workout(date: "2026-01-09", type: .easy, km: 4),
+            workout(id: intervalsID, date: "2026-01-10", type: .intervals, km: 5),
+            workout(date: "2026-01-11", type: .long, km: 9),
+        ])
+        let result = validator.validate(operations: [.moveRun(workoutID: intervalsID, to: day("2026-01-08").date)],
+                                        currentPlan: plan(weeks: [w]), context: context(today: "2026-01-01"))
+        XCTAssertTrue(result.violations.contains { if case .hardDaysAdjacent = $0 { return true }; return false }, "\(result.violations)")
+    }
+
+    func testViolationIdentityIgnoresNumbersButNotWeekOrKind() {
+        let a = PlanViolation.longRunShareExceeded(weekIndex: 3, share: 0.48, allowedMax: 0.4, runDays: 4)
+        let b = PlanViolation.longRunShareExceeded(weekIndex: 3, share: 0.45, allowedMax: 0.4, runDays: 4)
+        let otherWeek = PlanViolation.longRunShareExceeded(weekIndex: 4, share: 0.48, allowedMax: 0.4, runDays: 4)
+        XCTAssertEqual(a.identity, b.identity)
+        XCTAssertNotEqual(a.identity, otherWeek.identity)
+        XCTAssertNotEqual(a.identity, PlanViolation.longRunShareTooLow(weekIndex: 3, share: 0.2, allowedMin: 0.25, runDays: 4).identity)
+    }
+
+    private func gateFixtureWithLongRunOverShare() -> (week: WeekSnapshot, plan: PlanSnapshot, ctx: PlanValidationContext) {
+        // Baseline: long run 12 of 25 km = 48% on 4 run days (G3 max 40%).
+        let w = week(index: 0, phase: .base, workouts: [
+            workout(date: "2026-01-05", type: .easy, km: 5),
+            workout(date: "2026-01-07", type: .easy, km: 4),
+            workout(date: "2026-01-09", type: .easy, km: 4),
+            workout(date: "2026-01-11", type: .long, km: 12),
+        ])
+        return (w, plan(race: nil, weeks: [w]), context(today: "2026-01-01"))
+    }
+
+    func testGateAcceptsAnEasingEditInAWeekThatAlreadyHadTheViolation() {
+        let f = gateFixtureWithLongRunOverShare()
+        XCTAssertTrue(validator.validate(plan: f.plan, context: f.ctx).violations.contains { if case .longRunShareExceeded = $0 { return true }; return false },
+                      "fixture must start with the G3 violation")
+        // Long run 12 -> 10.8 km: share 10.8 / 23.8 = 45%, better than 48%. Same problem, smaller.
+        let easeLong = PlanOperation.scaleDistance(workoutID: f.week.workouts[3].id, factor: 0.9)
+        XCTAssertTrue(AdjustmentGate().newViolations([easeLong], plan: f.plan, context: f.ctx).isEmpty)
+        // A different rule is still new and still refused: +50% on the long run breaks the per-run edit limit (G10).
+        let tooBig = PlanOperation.scaleDistance(workoutID: f.week.workouts[3].id, factor: 1.5)
+        XCTAssertTrue(AdjustmentGate().newViolations([tooBig], plan: f.plan, context: f.ctx).contains { if case .perRunEditExceeded = $0 { return true }; return false })
+    }
+
+    func testGateRejectsAnEditThatMakesAnExistingViolationWorse() {
+        let f = gateFixtureWithLongRunOverShare()
+        // Trimming an easy run 5 -> 4.5 km moves the share from 12/25 = 48% to 12/24.5 = 49%: the same G3 violation, worse.
+        let worse = PlanOperation.scaleDistance(workoutID: f.week.workouts[0].id, factor: 0.9)
+        let found = AdjustmentGate().newViolations([worse], plan: f.plan, context: f.ctx)
+        XCTAssertTrue(found.contains { if case .longRunShareExceeded = $0 { return true }; return false }, "\(found)")
+    }
+
+    func testViolationSeverityGrowsInTheDirectionThatBreaksTheRule() {
+        let small = PlanViolation.longRunShareExceeded(weekIndex: 0, share: 0.48, allowedMax: 0.4, runDays: 4)
+        let big = PlanViolation.longRunShareExceeded(weekIndex: 0, share: 0.49, allowedMax: 0.4, runDays: 4)
+        XCTAssertEqual(small.severity, 0.08, accuracy: 1e-9)
+        XCTAssertGreaterThan(big.severity, small.severity)
+        XCTAssertEqual(PlanViolation.targetBMITooLow(bmi: 17, minAllowed: 18.5).severity, 1.5, accuracy: 1e-9)
+        XCTAssertGreaterThan(PlanViolation.targetBMITooLow(bmi: 16, minAllowed: 18.5).severity, PlanViolation.targetBMITooLow(bmi: 17, minAllowed: 18.5).severity)
+        XCTAssertEqual(PlanViolation.weightLossRateExceeded(weeklyPercent: 0.012, maxAllowed: 0.01).severity, 0.012, accuracy: 1e-9)
+    }
 }
 
 /// Simple deterministic LCG for reproducible randomized tests.
@@ -742,4 +902,5 @@ private struct SeededRNG {
         precondition(upperBound > 0)
         return Int(nextUInt64() % UInt64(upperBound))
     }
+
 }

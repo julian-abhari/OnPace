@@ -12,7 +12,7 @@ import SwiftData
 struct WorkoutDetailRoot: View {
     let id: UUID
     @Environment(DependencyContainer.self) private var deps
-    var body: some View { WorkoutDetailScreen(id: id, exporter: deps.watchExporter, clock: deps.clock) }
+    var body: some View { WorkoutDetailScreen(id: id, exporter: deps.watchExporter, clock: deps.clock, settings: deps.watchSettingsStore) }
 }
 
 struct WorkoutDetailScreen: View {
@@ -26,9 +26,9 @@ struct WorkoutDetailScreen: View {
     @State private var actions: WorkoutActions
     @State private var confirmSkip = false
 
-    init(id: UUID, exporter: any WatchExporting, clock: any Clock) {
+    init(id: UUID, exporter: any WatchExporting, clock: any Clock, settings: any WatchSettingsStoring = InMemoryWatchSettingsStore()) {
         self.id = id
-        _actions = State(initialValue: WorkoutActions(exporter: exporter, clock: clock))
+        _actions = State(initialValue: WorkoutActions(exporter: exporter, clock: clock, settings: settings))
     }
 
     private var plan: TrainingPlan? { plans.current }
@@ -38,7 +38,9 @@ struct WorkoutDetailScreen: View {
     var body: some View {
         Group {
             if let plan, let workout {
-                content(WorkoutDetailState.make(workout: workout, plan: plan, units: units, runs: runs), workout: workout, plan: plan)
+                let state = WorkoutDetailState.make(workout: workout, plan: plan, units: units, runs: runs)
+                content(state, workout: workout, plan: plan)
+                    .toolbar { overflowToolbar(state, workout: workout) }
             } else {
                 EmptyState(symbol: "questionmark.folder", title: Strings.WorkoutDetail.notFound, message: Strings.WorkoutDetail.notFoundHint,
                            actionTitle: Strings.WorkoutDetail.backToToday) { router.popToRoot(.today); router.selectedTab = .today }
@@ -137,19 +139,26 @@ struct WorkoutDetailScreen: View {
 
     // MARK: Actions
 
+    /// The one filled button. Move, Mark done and Skip live in the toolbar menu so they never compete with it.
     @ViewBuilder private func actionButtons(_ state: WorkoutDetailState, workout: PlannedWorkout, plan: TrainingPlan) -> some View {
         if state.canSend {
-            VStack(spacing: Spacing.sm) {
-                Button(actions.watch.isSending ? Strings.WatchSend.sending : (state.isOnWatch ? Strings.WatchSend.sendAgain : Strings.Workout.sendToWatch)) { send(workout, plan) }
-                    .buttonStyle(.primary).disabled(actions.watch.isSending)
+            Button(actions.watch.isSending ? Strings.WatchSend.sending : (state.isOnWatch ? Strings.WatchSend.sendAgain : Strings.Workout.sendToWatch)) { send(workout, plan) }
+                .buttonStyle(.primary).disabled(actions.watch.isSending)
+        }
+    }
+
+    @ToolbarContentBuilder private func overflowToolbar(_ state: WorkoutDetailState, workout: PlannedWorkout) -> some ToolbarContent {
+        if state.canSend {
+            ToolbarItem(placement: .primaryAction) {
                 Menu {
                     Button { router.present(.planAdjust) } label: { Label(Strings.Today.moveOrSwap, systemImage: "arrow.left.arrow.right") }
                     Button { actions.markComplete(workout, context: context); Haptics.success() } label: { Label(Strings.Today.markDone, systemImage: "checkmark.circle") }
                     Button(role: .destructive) { confirmSkip = true } label: { Label(Strings.Workout.skip, systemImage: "forward.circle") }
                 } label: {
-                    Label(Strings.Workout.more, systemImage: "ellipsis.circle").frame(maxWidth: .infinity, minHeight: 44)
+                    Image(systemName: "ellipsis.circle")
                 }
-                .buttonStyle(.secondary)
+                .accessibilityLabel(Strings.Workout.moreActions)
+                .accessibilityIdentifier("detail-more-actions")
             }
         }
     }

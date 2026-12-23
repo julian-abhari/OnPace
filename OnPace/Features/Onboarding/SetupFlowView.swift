@@ -17,8 +17,9 @@ struct SetupFlowView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(DependencyContainer.self) private var deps
-    @Environment(AppRouter.self) private var router
     @Query private var plans: [TrainingPlan]
+    /// Presented from this view, not from the app shell: a view cannot show a dialog while its own sheet is up.
+    @State private var replaceConfirmation: ConfirmRequest?
 
     var body: some View {
         ScrollView {
@@ -46,6 +47,7 @@ struct SetupFlowView: View {
             }
         }
         .motion(value: model.step)
+        .confirmDestructive($replaceConfirmation)
     }
 
     @ViewBuilder private var stepContent: some View {
@@ -98,7 +100,7 @@ struct SetupFlowView: View {
     private func start() {
         // Replacing a running plan needs a plain confirmation (it archives the old one).
         if plans.current != nil {
-            router.confirmDestructive(.replacePlan { commit() })
+            replaceConfirmation = .replacePlan { commit() }
         } else {
             commit()
         }

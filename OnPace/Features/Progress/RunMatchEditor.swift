@@ -40,18 +40,21 @@ struct RunMatchEditor {
             otherRun.matchedPlannedWorkoutID = nil
         }
         run.matchedPlannedWorkoutID = workout.id
+        run.userUnmatched = false
         workout.matchedRunID = run.id
         workout.status = .completed
         resolveMissEvents(for: workout)
         try? context.save()
     }
 
-    /// Detach the run from its workout. The workout goes back to `.planned`; the next sync re-marks it missed if its window has closed.
+    /// Detach the run from its workout. The workout goes back to `.planned`; the next sync re-marks it missed if its window has closed, and does not re-match the run.
     func unmatch(_ run: CompletedRun, allWorkouts: [PlannedWorkout]) {
         if let id = run.matchedPlannedWorkoutID, let workout = allWorkouts.first(where: { $0.id == id }) {
             release(workout)
         }
         run.matchedPlannedWorkoutID = nil
+        // Sticky: sync never re-matches a run the user detached (spec §5.2.6). Matching by hand clears it.
+        run.userUnmatched = true
         try? context.save()
     }
 

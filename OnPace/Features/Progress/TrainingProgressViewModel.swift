@@ -152,14 +152,18 @@ final class TrainingProgressViewModel {
     }
 
     var weekDistanceValue: String {
-        guard let meters = selectedWeek?.actualMeters else { return Strings.ProgressUI.noRunsThisWeek }
+        guard let meters = selectedWeek?.actualMeters else { return "0" }
         return Formatting.distanceParts(meters: meters, units: units.system).value
     }
-    var weekDistanceUnit: String? { selectedWeek?.actualMeters == nil ? nil : units.distanceUnit }
+    var weekDistanceUnit: String? { units.distanceUnit }
     var weekCaption: String {
         guard let week = selectedWeek else { return "" }
         guard let planned = week.plannedMeters else {
             return week.runCount > 0 ? Strings.ProgressUI.runCount(week.runCount) : Strings.ProgressUI.noPlanThisWeek
+        }
+        if week.runCount == 0 {
+            let plannedText = Strings.ProgressUI.ofPlanned(units.distanceText(meters: planned))
+            return "\(week.isCurrent ? Strings.ProgressUI.noRunsYetThisWeek : Strings.ProgressUI.noRunsThisWeek) · \(plannedText)"
         }
         let plannedText = Strings.ProgressUI.ofPlanned(units.distanceText(meters: planned))
         return week.runCount > 0 ? "\(Strings.ProgressUI.runCount(week.runCount)) · \(plannedText)" : plannedText

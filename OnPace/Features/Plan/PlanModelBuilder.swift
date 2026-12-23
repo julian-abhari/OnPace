@@ -50,7 +50,7 @@ enum PlanModelBuilder {
             version: 1,
             timeZoneIdentifier: tz,
             weeks: weeks,
-            parametersJSON: parametersJSON(parameters: parameters, selection: selection))
+            parametersJSON: parametersJSON(parameters: parameters, selection: selection, thresholdPace: generated.thresholdPace))
     }
 
     private static func makeWorkout(_ workout: WorkoutSnapshot, phase: Phase, easyPaceSecPerKm: Double) -> PlannedWorkout {
@@ -73,7 +73,7 @@ enum PlanModelBuilder {
     }
 
     /// Keys read back by `PlanSnapshot(plan:)` (`raceDistance`) plus the inputs, for a later rebuild.
-    static func parametersJSON(parameters: PlanParameters, selection: PlanSetupSelection) -> Data {
+    static func parametersJSON(parameters: PlanParameters, selection: PlanSetupSelection, thresholdPace: ThresholdPace? = nil) -> Data {
         var object: [String: Any] = [
             "goalKind": selection.primaryGoalKind.rawValue,
             "daysPerWeek": selection.daysPerWeek,
@@ -85,6 +85,10 @@ enum PlanModelBuilder {
         if let race = selection.raceDistance, selection.primaryGoalKind == .race { object["raceDistance"] = race.rawValue }
         if let weekday = selection.longRunWeekday { object["longRunWeekday"] = weekday.rawValue }
         if let target = parameters.targetTimeSeconds { object["targetTimeSeconds"] = target }
+        if let threshold = thresholdPace {
+            object["thresholdPaceSecPerKm"] = threshold.secPerKm
+            object["thresholdConfidence"] = String(describing: threshold.confidence)
+        }
         return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data()
     }
 }

@@ -14,6 +14,18 @@ struct WatchSendBanner: View {
     let onDismiss: () -> Void
 
     var body: some View {
+        content
+            // VoiceOver hears the outcome even when focus is elsewhere (the button that started it is gone or unchanged).
+            .onChange(of: state) { _, new in
+                switch new {
+                case .sent(let name, _): AccessibilityNotification.Announcement(Strings.WatchSend.ready(name)).post()
+                case .failed(let message, _): AccessibilityNotification.Announcement(message).post()
+                case .sending, .idle: break
+                }
+            }
+    }
+
+    @ViewBuilder private var content: some View {
         switch state {
         case .idle:
             EmptyView()

@@ -110,9 +110,10 @@ extension TemplateEngine {
             modifiers.append(.returnRamp(weeks: rampFactors.count))
         }
 
+        let threshold = Self.thresholdPace(for: parameters)
         let context = WeekContext(
             layout: layout, daysPerWeek: daysPerWeek, easyPaceSecPerKm: parameters.easyPaceSecPerKm,
-            thresholdPaceSecPerKm: parameters.easyPaceSecPerKm / TrainingConstants.PaceZone.easyPaceToThresholdMultiplier,
+            thresholdPaceSecPerKm: threshold.secPerKm,
             raceDistance: nil
         )
         let plan = PlanSnapshot(
@@ -120,7 +121,7 @@ extension TemplateEngine {
             weeks: assembleWeeks(targets: targets, firstWeekStart: weekOneStart, context: context)
         )
         let templateID = "goal-\(primary.rawValue).\(daysPerWeek)day.\(parameters.experience.rawValue).v1"
-        return GeneratedPlan(modifiers: modifiers, plan: plan, templateID: templateID + Self.suffix(for: modifiers), warnings: warnings)
+        return GeneratedPlan(modifiers: modifiers, plan: plan, templateID: templateID + Self.suffix(for: modifiers), warnings: warnings, thresholdPace: threshold)
     }
 
     // MARK: Target builders

@@ -50,14 +50,20 @@ final class LLMConfig {
         baseURL != nil && modelName != nil
     }
     
-    /// Get the configured temperature for structured tasks
+    /// Structured tasks (LLM_CONTRACT §1): the setting, held in the contract's 0.2-0.4 band (default 0.4).
     var structuredTemperature: Double {
-        0.3  // Fixed low temperature for structured JSON output
+        min(max(temperature, TrainingConstants.Coach.structuredTemperatureRange.lowerBound),
+            TrainingConstants.Coach.structuredTemperatureRange.upperBound)
     }
     
-    /// Get the configured temperature for chat
+    /// Chat: the setting plus the chat offset, so the default 0.4 gives the contract's 0.7 and the slider still matters.
     var chatTemperature: Double {
-        0.7  // Higher temperature for creative chat responses
+        min(max(temperature + TrainingConstants.Coach.chatTemperatureOffset, 0), 1)
+    }
+    
+    /// Window and output reserve from the user's settings (an 8k model must summarize much sooner than a 128k one).
+    var tokenBudget: TokenBudget {
+        TokenBudget(windowSize: contextWindowTokens, maxOutputTokens: maxOutputTokens)
     }
 }
 

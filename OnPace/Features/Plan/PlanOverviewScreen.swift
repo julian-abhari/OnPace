@@ -39,6 +39,7 @@ struct PlanOverviewScreen: View {
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
         }
+        .refreshable { await deps.syncCoordinator?.run(.pullToRefresh) }
         .screenBackground()
         .navigationTitle(Strings.Tab.plan)
         .toolbar {
@@ -189,6 +190,7 @@ struct DayCard: View {
         .disabled(row.isRest)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(row.isRest ? [] : .isButton)
+        .accessibilityIdentifier(row.isRest ? "day-card-rest" : "day-card")
     }
 }
 

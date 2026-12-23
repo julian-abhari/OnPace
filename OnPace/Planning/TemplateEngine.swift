@@ -76,6 +76,8 @@ struct GeneratedPlan: Equatable {
     /// e.g. `half.4day.returning.v1`; stored on the plan so template changes can be tracked (spec §12).
     let templateID: String
     let warnings: [PlanWarning]
+    /// The threshold pace (T) the tempo and interval targets were built from, with where it came from (`.low` = easy-pace guess).
+    let thresholdPace: ThresholdPace
 }
 
 // MARK: - Engine
@@ -259,11 +261,12 @@ struct TemplateEngine {
             modifiers.append(.returnRamp(weeks: rampFactors.count))
         }
 
+        let threshold = Self.thresholdPace(for: parameters)
         let context = WeekContext(
             layout: layout,
             daysPerWeek: daysPerWeek,
             easyPaceSecPerKm: parameters.easyPaceSecPerKm,
-            thresholdPaceSecPerKm: parameters.easyPaceSecPerKm / TrainingConstants.PaceZone.easyPaceToThresholdMultiplier,
+            thresholdPaceSecPerKm: threshold.secPerKm,
             raceDistance: template.distance
         )
         let weeks = assembleWeeks(targets: targets, firstWeekStart: firstWeekStart, context: context)
@@ -275,7 +278,7 @@ struct TemplateEngine {
             weeks: weeks
         )
         let templateID = "\(template.slug).\(daysPerWeek)day.\(parameters.experience.rawValue).v1"
-        return GeneratedPlan(modifiers: modifiers, plan: plan, templateID: templateID + Self.suffix(for: modifiers), warnings: warnings)
+        return GeneratedPlan(modifiers: modifiers, plan: plan, templateID: templateID + Self.suffix(for: modifiers), warnings: warnings, thresholdPace: threshold)
     }
 
     // MARK: Weekly targets
@@ -575,11 +578,19 @@ struct TemplateEngine {
         }.sorted().joined()
     }
 
+    /// T for tempo/interval targets: the reference effort when the user gave one, else the easy-pace estimate (spec §3).
+    /// `generate` has already refused a non-positive easy pace, so the fallback always resolves.
+    static func thresholdPace(for parameters: PlanParameters) -> ThresholdPace {
+        ThresholdPace.resolve(referenceEffort: parameters.referenceEffort, easyPaceSecPerKm: parameters.easyPaceSecPerKm)
+            ?? ThresholdPace(secPerKm: parameters.easyPaceSecPerKm / TrainingConstants.PaceZone.easyPaceToThresholdMultiplier, confidence: .low)
+    }
+
     /// Volume factors for the first weeks back, from the gap in days (spec §10).
     static func returnRampFactors(for parameters: PlanParameters) -> [Double] {
         typealias Ramp = TrainingConstants.ReturnRamp
-        var gap = parameters.gapDays
-        if gap == 0 && parameters.returningAfterGapDays { gap = Ramp.assumedGapDaysWhenFlagged }
+        // Only a measured gap (run history) ramps. `experience == .returning` or `returningAfterGapDays` with an unknown
+        // history (gapDays 0) never adds a ramp: guessing a gap would cut a regular runner's first weeks to 50-80%.
+        let gap = parameters.gapDays
         if gap <= Ramp.maxGapContinueDays { return [] }
         if gap <= Ramp.maxGap4to7Days { return Ramp.gap4to7DaysFactors }
         if gap <= Ramp.maxGap8to14Days { return Ramp.gap8to14DaysFactors }

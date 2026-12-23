@@ -12,7 +12,7 @@ import SwiftData
 /// Registry entry: builds the actions object from the injected services once.
 struct TodayRoot: View {
     @Environment(DependencyContainer.self) private var deps
-    var body: some View { TodayScreen(exporter: deps.watchExporter, clock: deps.clock) }
+    var body: some View { TodayScreen(exporter: deps.watchExporter, clock: deps.clock, settings: deps.watchSettingsStore) }
 }
 
 struct TodayScreen: View {
@@ -28,20 +28,24 @@ struct TodayScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var actions: WorkoutActions
     @State private var dayTick = 0
+    /// Bumped when a sheet closes so the Health prompt re-reads the authorization state (the explainer may have just connected).
+    @State private var sheetCloseTick = 0
     @State private var confirmSkip = false
+    @State private var coachNote = TodayCoachNoteModel()
 
-    init(exporter: any WatchExporting, clock: any Clock) {
-        _actions = State(initialValue: WorkoutActions(exporter: exporter, clock: clock))
+    init(exporter: any WatchExporting, clock: any Clock, settings: any WatchSettingsStoring = InMemoryWatchSettingsStore()) {
+        _actions = State(initialValue: WorkoutActions(exporter: exporter, clock: clock, settings: settings))
     }
 
     private var plan: TrainingPlan? { plans.current }
     private var units: UnitSystem { profiles.first?.units ?? .imperial }
 
     private var state: TodayState {
+        _ = sheetCloseTick
         let tz = plan?.timeZoneIdentifier ?? TimeZone.current.identifier
         return TodayStateBuilder.make(
             plan: plan, units: units, today: CalendarDay(date: deps.clock.now, timeZoneIdentifier: tz), now: deps.clock.now,
-            runs: runs, misses: misses, adjustments: adjustments, healthAuthorization: deps.healthDataSource.authorizationStatus)
+            runs: runs, misses: misses, adjustments: adjustments, healthAuthorization: deps.syncCoordinator?.healthState ?? deps.healthDataSource.authorizationStatus)
     }
 
     var body: some View {
@@ -61,9 +65,12 @@ struct TodayScreen: View {
             .frame(maxWidth: .infinity)
             .motion(value: state.content)
         }
+        .refreshable { await deps.syncCoordinator?.run(.pullToRefresh) }
         .screenBackground()
         .toolbar(.hidden, for: .navigationBar)
+        .task(id: dayTick) { await coachNote.load(context: context, deps: deps) }
         .onChange(of: scenePhase) { _, phase in if phase == .active { dayTick += 1 } }
+        .onChange(of: router.sheet) { _, sheet in if sheet == nil { sheetCloseTick += 1 } }
         .id(dayTick)
         .confirmationDialog(Strings.Today.skipTitle, isPresented: $confirmSkip, titleVisibility: .visible) {
             if case .workout(_, let id, _) = state.content, let workout = workout(id) {
@@ -123,8 +130,17 @@ struct TodayScreen: View {
                 WorkoutCard(
                     model: model, onDetails: { router.push(.workoutDetail(id: id)) },
                     primaryTitle: actions.watch.isSending ? Strings.WatchSend.sending : (onWatch ? Strings.WatchSend.sendAgain : Strings.Workout.sendToWatch),
-                    onPrimary: { send(id) })
-                moreMenu(id)
+                    onPrimary: { send(id) }, menu: menuItems(id))
+                coachNoteView
+            }
+        case .closed(let model, let id, let tomorrow, let tomorrowID):
+            VStack(alignment: .leading, spacing: Spacing.md) {
+                WorkoutCard(model: model, onDetails: { router.push(.workoutDetail(id: id)) })
+                Text(Strings.Today.closedNote(model.status)).font(AppFont.body).foregroundStyle(ThemeColors.textSecondary)
+                if let tomorrow, let tomorrowID {
+                    Text(Strings.Today.tomorrow).font(AppFont.headline).accessibilityAddTraits(.isHeader)
+                    WorkoutCard(model: tomorrow, onDetails: { router.push(.workoutDetail(id: tomorrowID)) })
+                }
             }
         case .completed(let model, let id, let actual):
             VStack(alignment: .leading, spacing: Spacing.md) {
@@ -134,17 +150,29 @@ struct TodayScreen: View {
         }
     }
 
-    private func moreMenu(_ id: UUID) -> some View {
-        Menu {
-            Button { router.present(.planAdjust) } label: { Label(Strings.Today.moveOrSwap, systemImage: "arrow.left.arrow.right") }
-            if let workout = workout(id) {
-                Button { actions.markComplete(workout, context: context); Haptics.success() } label: { Label(Strings.Today.markDone, systemImage: "checkmark.circle") }
+    /// SCREENS C5: the coach's line for today. Without one the card is hidden, because the workout card
+    /// above already shows the template "why".
+    @ViewBuilder private var coachNoteView: some View {
+        if let note = coachNote.note, note.isCoach {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                Label(Strings.CoachUI.todayNoteLabel, systemImage: "sparkles")
+                    .font(AppFont.label).foregroundStyle(ThemeColors.textSecondary)
+                Text(note.text).font(AppFont.callout).fixedSize(horizontal: false, vertical: true)
             }
-            Button(role: .destructive) { confirmSkip = true } label: { Label(Strings.Workout.skip, systemImage: "forward.circle") }
-        } label: {
-            Label(Strings.Workout.more, systemImage: "ellipsis.circle").font(AppFont.label).frame(minHeight: Spacing.minTap)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Spacing.md)
+            .card()
+            .accessibilityElement(children: .combine)
         }
-        .padding(.leading, Spacing.xs)
+    }
+
+    private func menuItems(_ id: UUID) -> [CardMenuItem] {
+        var items = [CardMenuItem(title: Strings.Today.moveOrSwap, symbol: "arrow.left.arrow.right") { router.present(.planAdjust) }]
+        if let workout = workout(id) {
+            items.append(CardMenuItem(title: Strings.Today.markDone, symbol: "checkmark.circle") { actions.markComplete(workout, context: context); Haptics.success() })
+        }
+        items.append(CardMenuItem(title: Strings.Workout.skip, symbol: "forward.circle", isDestructive: true) { confirmSkip = true })
+        return items
     }
 
     // MARK: Watch

@@ -139,11 +139,10 @@ struct PlanParameters {
     /// Whether weight-loss goal is active (affects modifiers).
     var weightGoalActive: Bool
 
-    /// Whether runner is returning after a significant gap (>14 days).
+    /// Whether run history shows a significant gap (>14 days). Informs feasibility only; the return ramp comes from `gapDays`.
     var returningAfterGapDays: Bool
 
-    /// Days since the last run (spec §10 gap table). 0 = unknown/none. With `returningAfterGapDays` true and no count,
-    /// a gap of more than 14 days is assumed.
+    /// Measured days since the last run (spec §10 gap table). 0 = unknown/none: no ramp is applied for an unknown gap.
     var gapDays: Int
 
     /// What the plan is for. `.race` needs `raceDistance`.

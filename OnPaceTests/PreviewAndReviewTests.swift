@@ -282,3 +282,55 @@ final class WeeklyReviewViewModelTests: XCTestCase {
         XCTAssertEqual(m.state, .noPlan)
     }
 }
+
+// MARK: - Sample data realism
+
+@MainActor
+final class PreviewDataRealismTests: XCTestCase {
+    private func workouts() throws -> (all: [PlannedWorkout], container: ModelContainer) {
+        let container = PreviewData.container(.activePlan)
+        let plan = try XCTUnwrap(container.mainContext.fetch(FetchDescriptor<TrainingPlan>()).first)
+        return (plan.allWorkouts, container)
+    }
+
+    func testSampleQualityWorkoutsHaveWarmUpAndCoolDown() throws {
+        let (all, container) = try workouts()
+        defer { withExtendedLifetime(container) {} }
+        let quality = all.filter { [.tempo, .intervals, .hills].contains($0.type) }
+        XCTAssertFalse(quality.isEmpty)
+        for workout in quality {
+            let spec = try XCTUnwrap(WorkoutSpecAdjuster.decode(workout.specJSON), "\(workout.title)")
+            XCTAssertNotNil(spec.warmup, "\(workout.title) needs a warm-up")
+            XCTAssertNotNil(spec.cooldown, "\(workout.title) needs a cool-down")
+        }
+    }
+
+    func testSampleRationaleIsTheRealPerTypeCopy() throws {
+        let (all, container) = try workouts()
+        let plan = try XCTUnwrap(container.mainContext.fetch(FetchDescriptor<TrainingPlan>()).first)
+        for week in plan.weeks {
+            for workout in week.workouts {
+                XCTAssertEqual(workout.rationale, PlanCopy.rationale(for: workout.type, phase: week.phase) ?? "", "\(workout.title)")
+            }
+        }
+        let tempo = try XCTUnwrap(all.first { $0.type == .tempo })
+        XCTAssertEqual(tempo.rationale, "practice holding a strong, steady effort")
+    }
+
+    func testSampleWeeklyReviewMatchesTheSampleRunCounts() throws {
+        let (all, container) = try workouts()
+        let review = try XCTUnwrap(container.mainContext.fetch(FetchDescriptor<WeeklyReview>()).first)
+        let start = CalendarDay(date: review.weekStart, timeZoneIdentifier: PreviewData.timeZoneIdentifier)
+        let week = all.filter {
+            let day = CalendarDay(date: $0.date, timeZoneIdentifier: PreviewData.timeZoneIdentifier)
+            return !day.isBefore(start) && day.isBefore(start.dayOffset(7))
+        }
+        XCTAssertEqual(week.count, 4)
+        XCTAssertEqual(week.filter { $0.status == .completed }.count, 4)
+        let summary = try XCTUnwrap(review.summary)
+        XCTAssertTrue(summary.hasPrefix("All four runs done"), summary)
+        // Long run in that week: 40% of 22 km = 8.8 km = 5.5 mi.
+        XCTAssertEqual(try XCTUnwrap(week.first { $0.type == .long }).targetDistanceMeters, 8_800)
+        XCTAssertTrue(review.takeaways.contains("Long run up to 5.5 mi"))
+    }
+}

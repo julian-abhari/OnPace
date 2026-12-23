@@ -32,6 +32,13 @@ extension Strings {
         static let emptyMessage = "Ask about your week, today's run, or how to make a session easier. Your plan stays yours: nothing changes unless you say so."
         static let offlineBanner = "Coach is offline. Your plan and workouts still work."
         static let offlineBannerHint = "Open Tailscale and try again."
+        /// Shown in place of a chat reply that gave calorie targets or medical advice (hard rules 5 and 6).
+        static let replyWithheld = "I held back that reply because it strayed into calorie or medical advice, which Next Mile doesn't give. For food questions, talk with a doctor or dietitian. For pain, dizziness or illness, rest and see a clinician. Ask me about your training and I'm glad to help."
+        static let todaySuggestionHeadline = "Coach suggestion for today"
+        static let todayNoteLabel = "Coach note"
+        static let askAboutRun = "Ask coach about this run"
+        static let askingAboutRun = "Asking your coach"
+        static let runCommentUnavailable = "Your coach couldn't comment just now. Try again later."
         static let offlineCantReach = "Can't reach your coach. Is Tailscale on?"
         static let notSetUpTitle = "Coach is optional"
         static let notSetUpMessage = "Connect a coach to chat, get weekly reviews and workout ideas. Everything else in Next Mile works without one."
@@ -168,7 +175,6 @@ extension Strings {
         static let selected = "Selected"
         static let fetchModels = "Fetch models"
         static let fetchingModels = "Fetching models..."
-        static let modelsFound = "Models on your server"
         static let noModels = "The server didn't list any models. You can type a name."
         static let contextSize = "Context size (tokens)"
         static let temperature = "Temperature"
@@ -223,23 +229,23 @@ extension Strings {
         static let recheckHelp = "To change access, open Settings, then Health, then Data Access and Devices, then Next Mile."
         static let intakeSource = "Intake source"
         static let intakeSourceAuto = "Automatic"
-        static let intakeSourceNone = "Not used"
         static let watchSection = "Apple Watch"
         static let keepSevenDays = "Keep the next 7 days on my Watch"
         static let keepSevenDaysHelp = "Next Mile keeps your coming week of workouts on your Watch, and refreshes it as your plan changes."
         static let paceGuard = "Easy-day pace guard"
-        static let paceGuardHelp = "Adds a gentle alert to easy runs when you drift faster than planned."
+        static let paceGuardHelp = "Adds a heart-rate zone 2 alert to easy and long runs on your Watch, so easy days stay easy."
         static let resetWatch = "Reset Watch workouts"
         static let resetWatchHelp = "Removes every scheduled workout from your Watch. Turn on the 7-day toggle or send workouts again any time."
         static let watchResetDone = "Watch workouts removed"
         static let watchResetFailed = "Couldn't reach your Watch workouts. Try again."
         static let watchUnavailable = "Watch workouts need a device with WorkoutKit."
+        static let watchNotAuthorized = "Next Mile doesn't have permission to schedule workouts on your Watch yet. Check Next Mile in Settings and try again."
+        static let watchSyncFailed = "Couldn't update your Watch workouts. We'll try again next time you open the app."
 
         // Profile & goals
-        static let profileSection = "You"
         static let units = "Units"
-        static let unitsImperial = "Miles and pounds"
-        static let unitsMetric = "Kilometers and kilograms"
+        static let unitsImperial = "Miles, lb"
+        static let unitsMetric = "Kilometers, kg"
         static let easyPace = "Easy pace"
         static let easyPaceNotSet = "Not set"
         static let easyPaceHelp = "A pace you can hold in conversation. Used to set your zones."
@@ -267,6 +273,13 @@ extension Strings {
         static let errLongRunBlocked = "Your long run day can't also be a day you can't run."
         static let errTooManyDays = "That's more run days than you have free. Lower the count or free up a day."
         static let errWeight = "Enter a weight between 30 and 300 kg (66 to 660 lb)."
+        static let currentWeight = "Current weight"
+        static func currentWeightValue(_ value: String, unit: String, date: String) -> String { "\(value) \(unit), logged \(date)" }
+        static let currentWeightNone = "No weight yet. Weight comes from Apple Health. To check, open Health, tap your profile picture, then Apps, Next Mile, and look at Weight."
+        static let errWeightTooFast = "That is faster than we can plan for. Pick a smaller change, or a later date in the plan builder."
+        static let errWeightFasterThanUsual = "That is faster than the usual pace of up to 0.5% of your body weight a week. Pick a smaller change, or set it up in the plan builder, where you can confirm a faster pace."
+        static let errWeightTargetTooLow = "That target is below a healthy range. Pick a higher target."
+        static func errRunDays(max: Int) -> String { "Plans use up to \(max) run days a week, so you always have rest days." }
         static let canRun = "Can run"
         static let cantRun = "Can't run"
         static let noProfile = "Finish setting up to edit your profile."
@@ -276,12 +289,12 @@ extension Strings {
 
         // Data
         static let export = "Export my data"
-        static let exportHelp = "A JSON file with your plan, runs and settings. Your API key is never included."
-        static let exportReady = "Export ready"
+        static let exportHelp = "A readable JSON summary of your profile, goals, plan and runs. It isn't a full backup and can't be imported. Your API key is never included."
         static let exportFailed = "Couldn't create the export. Try again."
         static let deleteAll = "Delete all data"
-        static let deleteHelp = "Removes your plan, runs and coach chats from this phone, and your saved coach key. Apple Health isn't touched."
+        static let deleteHelp = "Removes your plan, runs, coach chats, settings and saved coach key from this phone, and the workouts Next Mile put on your Watch. Apple Health isn't touched."
         static let deleted = "All data deleted"
+        static let deletedWatchRemains = "Data deleted. Next Mile couldn't clear your Watch, so remove its workouts in the Watch app."
         static let deleteFailed = "Couldn't delete everything. Try again."
 
         // About
@@ -290,6 +303,5 @@ extension Strings {
         static func aboutVersion(_ version: String, build: String) -> String { "Version \(version) (\(build))" }
         static let disclaimerTitle = "Not medical advice"
         static let disclaimer = "Next Mile is not medical advice. If you feel pain or illness, rest and see a clinician."
-        static let planSection = "Plan"
     }
 }

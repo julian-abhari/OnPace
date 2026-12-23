@@ -368,10 +368,11 @@ final class TemplateEngineRampAndModifierTests: XCTestCase {
         XCTAssertEqual(try generate(params(gapDays: 3)).modifiers, [])
     }
 
-    func test_returningFlagWithoutADayCount_assumesALongGap() throws {
+    func test_returningFlagWithoutADayCount_addsNoRamp() throws {
+        // Owner decision (Dec 22): unknown history never adds a ramp, even when the runner is flagged as returning.
         let generated = try generate(params(flagged: true))
-        XCTAssertEqual(generated.modifiers, [.returnRamp(weeks: 3)])
-        XCTAssertEqual(generated.plan.weeks.count, 17)
+        XCTAssertEqual(generated.modifiers, [])
+        XCTAssertEqual(generated.plan.weeks.count, 14)
     }
 
     func test_rampWithARaceDate_replacesTheFirstWeeksAndKeepsTheRaceDate() throws {

@@ -61,23 +61,24 @@ struct TrainingProgressView: View {
             .buttonStyle(.plain)
             .foregroundStyle(ThemeColors.accent)
 
-            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.lg)) : AnyLayout(HStackLayout(alignment: .center, spacing: Spacing.lg))
-            layout {
-                VStack(alignment: .leading, spacing: Spacing.xs) {
-                    HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
-                        Text(model.weekDistanceValue).numeral(model.weekDistanceUnit == nil ? .title3 : .largeTitle, weight: .bold)
-                        if let unit = model.weekDistanceUnit { Text(unit).font(AppFont.numeral(.callout, weight: .medium)).foregroundStyle(ThemeColors.textSecondary) }
-                    }
-                    Text(model.weekCaption).font(AppFont.callout).foregroundStyle(ThemeColors.textSecondary)
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
+                    Text(model.weekDistanceValue).numeral(model.weekDistanceUnit == nil ? .title3 : .largeTitle, weight: .bold)
+                    if let unit = model.weekDistanceUnit { Text(unit).font(AppFont.numeral(.callout, weight: .medium)).foregroundStyle(ThemeColors.textSecondary) }
                 }
-                .accessibilityElement(children: .combine)
-                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                VStack(spacing: Spacing.xs) {
+                Text(model.weekCaption).font(AppFont.callout).foregroundStyle(ThemeColors.textSecondary)
+            }
+            .accessibilityElement(children: .combine)
+            Divider()
+            // A separate, labelled block: the ring covers the last four weeks, not the week selected above.
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.md)) : AnyLayout(HStackLayout(alignment: .center, spacing: Spacing.lg))
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                Text(Strings.ProgressUI.adherencePeriod).font(AppFont.headline).accessibilityAddTraits(.isHeader)
+                layout {
                     AdherenceRing(fraction: model.fourWeekAdherence.ratio, centerText: model.adherencePercent.map { "\($0)%" } ?? "–", caption: model.adherenceCaption)
-                    Text(Strings.ProgressUI.adherencePeriod).font(AppFont.caption).foregroundStyle(ThemeColors.textSecondary)
+                    Text(model.adherenceCaption).font(AppFont.callout).foregroundStyle(ThemeColors.textSecondary)
                 }
             }
-            Text(model.adherenceCaption).font(AppFont.caption).foregroundStyle(ThemeColors.textSecondary)
             Divider()
             Label(model.streakText, systemImage: model.streak > 0 ? "flame.fill" : "sparkles")
                 .font(AppFont.label).foregroundStyle(model.streak > 0 ? ThemeColors.accent : ThemeColors.textSecondary)

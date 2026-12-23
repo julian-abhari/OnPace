@@ -10,6 +10,7 @@ import SwiftUI
 
 struct GoalsStepView: View {
     @Bindable var model: PlanSetupModel
+    @Environment(DependencyContainer.self) private var deps
     @State private var weightText = ""
 
     var body: some View {
@@ -18,6 +19,8 @@ struct GoalsStepView: View {
             raceSection
             focusSection
         }
+        // Reads the latest weight (no prompt) whenever the step opens, so a grant made earlier is picked up here.
+        .task { await model.loadWeight(from: deps.healthDataSource) }
     }
 
     // MARK: Race
@@ -90,6 +93,25 @@ struct GoalsStepView: View {
         }
     }
 
+    @ViewBuilder private var weightFromHealth: some View {
+        let unit = model.units == .imperial ? Strings.Units.pounds : Strings.Units.kilograms
+        if let latest = model.latestWeight {
+            let shown = model.units == .imperial ? Weight(kg: latest.kg).pounds : latest.kg
+            Text(Strings.Setup.latestWeightWithDate(String(format: "%.1f", shown), unit: unit,
+                                                    date: Formatting.dayWithYear(latest.date, timeZoneIdentifier: model.timeZoneIdentifier)))
+                .font(AppFont.caption).foregroundStyle(ThemeColors.textSecondary)
+            if model.latestWeightIsStale {
+                Text(Strings.Setup.weightTooOld).font(AppFont.caption).foregroundStyle(ThemeColors.textSecondary)
+            }
+        } else if model.weightLookup == .notFound {
+            Text(Strings.Setup.weightNotFound).font(AppFont.caption).foregroundStyle(ThemeColors.textSecondary)
+            if model.health != .requested {
+                Button(Strings.Setup.connectHealth) { Task { await model.requestHealth(from: deps.healthDataSource) } }
+                    .buttonStyle(.secondary)
+            }
+        }
+    }
+
     private var weightFields: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -100,19 +122,23 @@ struct GoalsStepView: View {
                     .onChange(of: weightText) { _, text in
                         let value = Double(text.replacingOccurrences(of: ",", with: "."))
                         model.targetWeightKg = value.map { model.units == .imperial ? Weight(pounds: $0).kg : $0 }
+                        model.weightInputsChanged()
                     }
-                if let current = model.currentWeightKg {
-                    let shown = model.units == .imperial ? Weight(kg: current).pounds : current
-                    Text(Strings.Setup.currentWeightFromHealth(String(format: "%.1f", shown), unit: model.units == .imperial ? Strings.Units.pounds : Strings.Units.kilograms))
-                        .font(AppFont.caption).foregroundStyle(ThemeColors.textSecondary)
-                }
+                weightFromHealth
             }
             DatePicker(Strings.Setup.targetDate,
-                       selection: Binding(get: { model.targetWeightDate ?? model.today.dayOffset(90).date }, set: { model.targetWeightDate = $0 }),
+                       selection: Binding(get: { model.targetWeightDate ?? model.today.dayOffset(90).date }, set: { model.targetWeightDate = $0; model.weightInputsChanged() }),
                        in: model.today.date..., displayedComponents: .date)
                 .environment(\.timeZone, TimeZone(identifier: model.timeZoneIdentifier) ?? .current)
                 .frame(minHeight: Spacing.minTap)
             Text(Strings.Setup.weightPaceNote).font(AppFont.caption).foregroundStyle(ThemeColors.textSecondary)
+            if let warning = model.weightGuardrailText {
+                Text(warning).font(AppFont.callout).foregroundStyle(ThemeColors.textPrimary)
+                if model.weightRateIsAggressive {
+                    Toggle(Strings.Setup.weightConfirmFaster, isOn: Binding(get: { model.confirmedAggressiveWeightLoss }, set: { model.confirmAggressiveWeightLoss($0) }))
+                        .frame(minHeight: Spacing.minTap)
+                }
+            }
         }
         .padding(Spacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)

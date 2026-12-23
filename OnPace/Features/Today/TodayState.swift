@@ -39,6 +39,8 @@ struct TodayState: Equatable {
         case rest(tomorrow: WorkoutCardModel?, tomorrowID: UUID?)
         case workout(WorkoutCardModel, id: UUID, onWatch: Bool)
         case completed(WorkoutCardModel, id: UUID, actual: ActualSummary?)
+        /// Today's workout was skipped, moved, missed or paused: no Send to Watch, no actions, just a calm note and tomorrow.
+        case closed(WorkoutCardModel, id: UUID, tomorrow: WorkoutCardModel?, tomorrowID: UUID?)
     }
 
     struct MissedBanner: Equatable { let workoutID: UUID; let dayName: String }
@@ -79,7 +81,7 @@ enum TodayStateBuilder {
 
         let weekDays = weekStrip(plan: plan, today: today, workouts: workouts)
         let weekWorkouts = workouts.filter { w in weekDays.contains { $0.day == day(of: w) } }
-        let target = weekWorkouts.filter { $0.type != .rest }.reduce(0) { $0 + $1.targetDistanceMeters }
+        let target = weekWorkouts.filter { $0.type != .rest && $0.status.isLive }.reduce(0) { $0 + $1.targetDistanceMeters }
         let done = weekWorkouts.filter { $0.status == .completed }.reduce(0) { sum, workout in
             sum + (runs.first { $0.id == workout.matchedRunID }?.distanceMeters ?? workout.targetDistanceMeters)
         }
@@ -97,6 +99,9 @@ enum TodayStateBuilder {
         } else if let todays = workouts.first(where: { day(of: $0) == today }), todays.type != .rest {
             if todays.status == .completed {
                 content = .completed(card(todays), id: todays.id, actual: actualSummary(todays, runs: runs, units: units))
+            } else if todays.status != .planned {
+                let tomorrow = workouts.first { day(of: $0) == today.nextDay && $0.type != .rest }
+                content = .closed(card(todays), id: todays.id, tomorrow: tomorrow.map { card($0, showDate: true) }, tomorrowID: tomorrow?.id)
             } else {
                 content = .workout(card(todays), id: todays.id, onWatch: todays.watchScheduledAt != nil)
             }

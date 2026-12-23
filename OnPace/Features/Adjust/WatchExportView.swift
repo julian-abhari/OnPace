@@ -78,9 +78,8 @@ private struct WatchExportContent: View {
             Text(Strings.WatchSheet.explainerTitle).font(AppFont.title).accessibilityAddTraits(.isHeader)
             Text(Strings.WatchSheet.explainerBody).font(AppFont.body).foregroundStyle(ThemeColors.textSecondary)
             VStack(alignment: .leading, spacing: Spacing.md) {
-                step(1, Strings.WatchSheet.step1)
-                step(2, Strings.WatchSheet.step2)
-                step(3, Strings.WatchSheet.step3)
+                step(1, Strings.WatchSheet.step2)
+                step(2, Strings.WatchSheet.step3)
             }
             .padding(Spacing.md).frame(maxWidth: .infinity, alignment: .leading).card()
         }

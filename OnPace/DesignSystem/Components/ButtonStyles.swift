@@ -13,12 +13,13 @@ struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(AppFont.headline)
-            .foregroundStyle(ThemeColors.onAccent)
+            .foregroundStyle(isEnabled ? ThemeColors.onAccent : ThemeColors.textSecondary)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, minHeight: 52)
             .padding(.horizontal, Spacing.md)
-            .background(ThemeColors.accent, in: RoundedRectangle(cornerRadius: Radius.card - 4, style: .continuous))
-            .opacity(isEnabled ? (configuration.isPressed ? 0.9 : 1) : 0.4)
+            // Disabled keeps a readable label: muted surface and secondary text instead of a faded accent fill.
+            .background(isEnabled ? ThemeColors.accent : ThemeColors.surfaceMuted, in: RoundedRectangle(cornerRadius: Radius.card - 4, style: .continuous))
+            .opacity(isEnabled && configuration.isPressed ? 0.9 : 1)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .animation(reduceMotion ? nil : Motion.quick, value: configuration.isPressed)
             .contentShape(Rectangle())
@@ -33,13 +34,12 @@ struct SecondaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(AppFont.headline)
-            .foregroundStyle(ThemeColors.accent)
+            .foregroundStyle(isEnabled ? ThemeColors.accent : ThemeColors.textSecondary)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, minHeight: 52)
             .padding(.horizontal, Spacing.md)
-            .background(ThemeColors.accent.opacity(configuration.isPressed ? 0.20 : 0.12),
+            .background(isEnabled ? ThemeColors.accent.opacity(configuration.isPressed ? 0.20 : 0.12) : ThemeColors.surfaceMuted,
                         in: RoundedRectangle(cornerRadius: Radius.card - 4, style: .continuous))
-            .opacity(isEnabled ? 1 : 0.4)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .animation(reduceMotion ? nil : Motion.quick, value: configuration.isPressed)
             .contentShape(Rectangle())

@@ -8,6 +8,7 @@
 import Foundation
 import HealthKit
 import Observation
+import SwiftData
 
 // MARK: - Shared Chat Types
 
@@ -82,9 +83,20 @@ final class DependencyContainer {
         let client = llmClient
         let id = ObjectIdentifier(client as AnyObject)
         if let cached = cachedCoachService, cached.clientID == id { return cached.service }
-        let service = CoachService(client: client, validator: nil, stripThinking: llmConfig.stripThinking)
+        let source = CoachValidatorSource(self)
+        let service = CoachService(client: client, validatorProvider: { await source.validator() },
+                                   stripThinking: llmConfig.stripThinking, budget: llmConfig.tokenBudget)
         cachedCoachService = (id, service)
         return service
+    }
+
+    /// The store the coach validates proposals against (set by the app at launch; nil only in bare test containers).
+    @ObservationIgnored var modelContainer: ModelContainer?
+
+    /// A validator over a fresh plan snapshot and the full context, or nil when there is no plan to check against.
+    @MainActor func makeCoachValidator() -> PlanValidating? {
+        guard let modelContainer else { return nil }
+        return CoachValidation(container: modelContainer, missDetector: missDetector, clock: clock).validator()
     }
 
     /// Applies new connection settings: stores the key-free snapshot and, in the live app, rebuilds the client.
@@ -99,6 +111,12 @@ final class DependencyContainer {
     /// Re-publishes `llmClient` so views reading `connectionStatus` refresh after a connection test
     /// (the client's own status is not observable).
     func coachStatusDidChange() { llmClient = llmClient }
+
+    /// Cheap status probe (launch, foreground, chip tap) so the chip is not stuck on "Not checked yet".
+    func refreshCoachStatus() async {
+        await llmClient.probeConnection()
+        coachStatusDidChange()
+    }
     
     // MARK: - Initialization
     
@@ -109,9 +127,14 @@ final class DependencyContainer {
         #endif
     }
     
-    /// Configure live services (called once at app launch)
-    func configureLiveServices(planTimeZoneIdentifier: String = "America/Chicago") {
-        healthDataSource = RealHealthDataSource.live(planTimeZoneIdentifier: planTimeZoneIdentifier)
+    /// Runs Health sync and the Watch reconcile (live app only; nil in previews and tests that do not need it).
+    var syncCoordinator: SyncCoordinator?
+    
+    /// Configure live services (called once at app launch). Health services start on the device zone only because
+    /// no plan exists yet; `SyncCoordinator` rebuilds them from the active plan's time zone on its first pass.
+    @MainActor func configureLiveServices(modelContainer: ModelContainer) {
+        let planlessZone = TimeZone.current.identifier
+        healthDataSource = RealHealthDataSource.live(planTimeZoneIdentifier: planlessZone)
         
         // Load persisted LLM config snapshot from UserDefaults (the API key lives in the Keychain, never here)
         apiKeyStorage = KeychainAPIKeyStorage()
@@ -122,9 +145,10 @@ final class DependencyContainer {
         llmClient = OpenAICompatibleClient(config: llmConfig, apiKeyStorage: apiKeyStorage)
         watchExporter = WatchExporterFactory.live()
         clock = SystemClock()
-        energyAggregator = EnergyAggregator(healthDataSource: healthDataSource, clock: clock, planTimeZoneIdentifier: planTimeZoneIdentifier)
+        energyAggregator = EnergyAggregator(healthDataSource: healthDataSource, clock: clock, planTimeZoneIdentifier: planlessZone)
         runMatcher = RunMatcher()
-        missDetector = MissDetector(clock: clock, planTimeZoneIdentifier: planTimeZoneIdentifier)
+        missDetector = MissDetector(clock: clock, planTimeZoneIdentifier: planlessZone)
+        syncCoordinator = SyncCoordinator(container: modelContainer, deps: self)
     }
 }
 
@@ -135,6 +159,8 @@ protocol HealthDataSource: Sendable {
     var authorizationStatus: HealthAuthState { get }
     
     func requestAuthorization() async -> Bool
+    /// Re-reads the authorization state from Health without prompting (launch, foreground).
+    func refreshAuthorizationStatus() async
     func queryWorkouts(
         after: Date,
         limit: Int
@@ -148,6 +174,10 @@ protocol HealthDataSource: Sendable {
     func queryWeight(
         around date: Date
     ) async throws -> WeightSample?
+
+    /// The most recent body mass sample however old (for display with its date). Never used for guardrail maths
+    /// unless it is within `weightLookbackDays`.
+    func queryLatestWeight(around date: Date) async throws -> WeightSample?
     
     /// Query dietary energy by source with entry counts (for multi-source handling).
     func queryDietaryEnergyBySource(
@@ -170,6 +200,11 @@ protocol HealthDataSource: Sendable {
     
     /// Anchored incremental read of body mass samples, including deletions.
     func bodyMassChanges(since anchor: Data?) async throws -> HealthChanges<WeightSample>
+}
+
+extension HealthDataSource {
+    func queryLatestWeight(around date: Date) async throws -> WeightSample? { try await queryWeight(around: date) }
+    func refreshAuthorizationStatus() async {}
 }
 
 enum HealthAuthState: Sendable {
@@ -290,7 +325,10 @@ final class MockHealthDataSource: HealthDataSource, @unchecked Sendable {
         return scriptedWorkoutChanges
     }
 
+    private(set) var bodyMassChangeAnchorsRequested: [Data?] = []
+
     func bodyMassChanges(since anchor: Data?) async throws -> HealthChanges<WeightSample> {
+        bodyMassChangeAnchorsRequested.append(anchor)
         if shouldThrowOnChanges { throw FakeError.scriptedFailure }
         return scriptedBodyMassChanges
     }
@@ -342,13 +380,7 @@ final class MockLLMClient: LLMClient, @unchecked Sendable {
         return ConnectionTestResult(success: false, latencyMs: nil, errorMessage: "Mock client - no real connection", detectedJSONMode: nil)
     }
     
-    func generateAdjustmentProposal(context: AdjustmentContext) async throws -> AdjustmentProposal {
-        throw MockError.notConfigured
-    }
     
-    func generateWorkout(context: WorkoutGenerationContext) async throws -> GeneratedWorkout {
-        throw MockError.notConfigured
-    }
     
     func chatStream(
         messages: [ChatMessage],
@@ -357,25 +389,13 @@ final class MockLLMClient: LLMClient, @unchecked Sendable {
         return ChatResponse(text: "Mock stream", structuredPayload: nil)
     }
     
-    func generateWeeklyReview(context: WeeklyReviewContext) async throws -> WeeklyReviewOut {
-        throw MockError.notConfigured
-    }
     
-    func generateTodayRecommendation(context: TodayRecommendationContext) async throws -> TodayRec {
-        throw MockError.notConfigured
-    }
     
-    func generateRunComment(context: RunCommentContext) async throws -> RunComment {
-        throw MockError.notConfigured
-    }
     
     func summarizeThread(context: ThreadSummarizationContext) async throws -> String {
         throw MockError.notConfigured
     }
     
-    func generatePlanPersonalization(context: PlanPersonalizationContext) async throws -> PlanTweaks {
-        throw MockError.notConfigured
-    }
     
     func rawStructuredCompletion(task: CoachTask, snapshot: String, repair: RepairRequest?) async throws -> String {
         throw MockError.notConfigured
@@ -392,21 +412,15 @@ final class UnimplementedLLMClient: LLMClient, @unchecked Sendable {
 
     func chat(messages: [ChatMessage]) async throws -> String { throw LLMError.notConfigured }
 
-    func generateAdjustmentProposal(context: AdjustmentContext) async throws -> AdjustmentProposal { throw LLMError.notConfigured }
 
-    func generateWorkout(context: WorkoutGenerationContext) async throws -> GeneratedWorkout { throw LLMError.notConfigured }
 
     func chatStream(messages: [ChatMessage], onChunk: @Sendable (String) -> Void) async throws -> ChatResponse { throw LLMError.notConfigured }
 
-    func generateWeeklyReview(context: WeeklyReviewContext) async throws -> WeeklyReviewOut { throw LLMError.notConfigured }
 
-    func generateTodayRecommendation(context: TodayRecommendationContext) async throws -> TodayRec { throw LLMError.notConfigured }
 
-    func generateRunComment(context: RunCommentContext) async throws -> RunComment { throw LLMError.notConfigured }
 
     func summarizeThread(context: ThreadSummarizationContext) async throws -> String { throw LLMError.notConfigured }
 
-    func generatePlanPersonalization(context: PlanPersonalizationContext) async throws -> PlanTweaks { throw LLMError.notConfigured }
 
     func rawStructuredCompletion(task: CoachTask, snapshot: String, repair: RepairRequest?) async throws -> String { throw LLMError.notConfigured }
 }
@@ -423,33 +437,56 @@ final class MockWatchExporter: WatchExporting, @unchecked Sendable {
     private let lock = NSLock()
     private var _scheduled: [UUID: (spec: WorkoutSpec, day: CalendarDay)] = [:]
     var resultOverride: WatchExportResult?
+    /// Scripted scheduling permission. Like the real service, `reconcile` schedules nothing unless `.authorized`.
+    var schedulingAuthorization: WatchSchedulingAuthorization = .authorized
+    private(set) var authorizationRequests = 0
+    /// Every `desired` set passed to `reconcile`, in order.
+    private(set) var reconcileCalls: [[DesiredWatchWorkout]] = []
+    
+    func requestSchedulingAuthorization() async -> WatchSchedulingAuthorization { recordAuthorizationRequest() }
+    
+    private func recordAuthorizationRequest() -> WatchSchedulingAuthorization {
+        lock.withLock {
+            authorizationRequests += 1
+            return schedulingAuthorization
+        }
+    }
     
     var scheduledWorkouts: [UUID: (spec: WorkoutSpec, day: CalendarDay)] {
-        lock.lock(); defer { lock.unlock() }
-        return _scheduled
+        lock.withLock { _scheduled }
     }
     
     func scheduleWorkout(_ spec: WorkoutSpec, workoutID: UUID, on day: CalendarDay) async -> WatchExportResult {
         if let override = resultOverride { return override }
-        lock.lock(); defer { lock.unlock() }
-        _scheduled[workoutID] = (spec, day)
+        lock.withLock { _scheduled[workoutID] = (spec, day) }
         return .scheduled(workoutPlanID: workoutID, droppedAlerts: [])
     }
     
     func removeScheduledWorkout(workoutID: UUID) async -> WatchRemoveResult {
-        lock.lock(); defer { lock.unlock() }
-        return _scheduled.removeValue(forKey: workoutID) == nil ? .notScheduled : .removed
+        lock.withLock { _scheduled.removeValue(forKey: workoutID) == nil ? .notScheduled : .removed }
     }
     
     func isScheduled(workoutID: UUID) async -> Bool? {
-        lock.lock(); defer { lock.unlock() }
-        return _scheduled[workoutID] != nil
+        lock.withLock { _scheduled[workoutID] != nil }
     }
     
     func reconcile(desired: [DesiredWatchWorkout]) async -> ReconciliationResult {
-        lock.lock(); defer { lock.unlock() }
-        let desiredIDs = Set(desired.map(\.id))
+        lock.withLock { reconcileLocked(desired: desired) }
+    }
+
+    private func reconcileLocked(desired: [DesiredWatchWorkout]) -> ReconciliationResult {
+        reconcileCalls.append(desired)
         var result = ReconciliationResult()
+        switch schedulingAuthorization {
+        case .authorized: break
+        case .notAuthorized:
+            result.errors = ["Watch scheduling is not authorized"]; result.notAuthorized = true
+            return result
+        case .unavailable:
+            result.errors = [WatchExportResult.unavailableMessage]
+            return result
+        }
+        let desiredIDs = Set(desired.map(\.id))
         for id in _scheduled.keys where !desiredIDs.contains(id) {
             _scheduled.removeValue(forKey: id)
             result.removedCount += 1
@@ -462,8 +499,7 @@ final class MockWatchExporter: WatchExporting, @unchecked Sendable {
     }
     
     func clear() {
-        lock.lock(); defer { lock.unlock() }
-        _scheduled.removeAll()
+        lock.withLock { _scheduled.removeAll() }
     }
 }
 
@@ -659,7 +695,7 @@ protocol MissDetecting: Sendable {
         plannedWorkouts: [PlannedWorkout],
         matchedRunIDs: Set<UUID>,
         unknownHistory: Bool
-    ) async -> [MissDetectionEvent]
+    ) -> [MissDetectionEvent]
     
     /// Count consecutive misses per spec §10: walk backward from latest, skip paused/skipped/sick/injured,
     /// STOP at any completed run, count trailing .missed.
@@ -675,7 +711,7 @@ final class MockMissDetector: MissDetecting, @unchecked Sendable {
         plannedWorkouts: [PlannedWorkout],
         matchedRunIDs: Set<UUID>,
         unknownHistory: Bool
-    ) async -> [MissDetectionEvent] {
+    ) -> [MissDetectionEvent] {
         
         if unknownHistory {
             return []  // Don't auto-mark when history is unknown

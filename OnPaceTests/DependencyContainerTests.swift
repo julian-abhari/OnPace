@@ -113,4 +113,50 @@ final class DependencyContainerTests: XCTestCase {
         XCTAssertNotNil(container.watchExporter as? MockWatchExporter)
         XCTAssertNotNil(container.clock as? MockClock)
     }
+
+    // MARK: Coach wiring (T7)
+
+    @MainActor
+    func test_coachValidator_isBuiltPerCall_fromTheStoreTheAppSet() throws {
+        let deps = DependencyContainer.mock()
+        XCTAssertNil(deps.makeCoachValidator(), "bare containers have no store, so nothing is validated against the wrong data")
+        deps.modelContainer = try ModelContainerFactory.makeInMemoryContainer()
+        XCTAssertNil(deps.makeCoachValidator(), "no active plan: still no validator, and the service then refuses operations")
+        let context = deps.modelContainer!.mainContext
+        _ = AdjustmentFixtures.materialize(AdjustmentFixtures.layout(), in: context)
+        let first = deps.makeCoachValidator()
+        XCTAssertNotNil(first)
+    }
+
+    @MainActor
+    func test_snapshotSentToTheCoach_carriesNoKeyAndNoURL() throws {
+        let deps = DependencyContainer.mock()
+        let container = try ModelContainerFactory.makeInMemoryContainer()
+        deps.modelContainer = container
+        _ = AdjustmentFixtures.materialize(AdjustmentFixtures.layout(), in: container.mainContext)
+        deps.applyCoachConfig(LLMConfig(baseURL: "https://secret-box.tail1234.ts.net/v1", modelName: "secret-model"))
+        let json = CoachContextLoader(context: container.mainContext, clock: deps.clock, missDetector: deps.missDetector).snapshotJSON()
+        for forbidden in ["secret-box", "tail1234", "secret-model", "apiKey", "Bearer"] {
+            XCTAssertFalse(json.contains(forbidden), forbidden)
+        }
+    }
+
+    @MainActor
+    func test_refreshCoachStatus_probesTheCurrentClient() async {
+        let deps = DependencyContainer.mock()
+        let probing = ProbeCountingClient()
+        deps.llmClient = probing
+        await deps.refreshCoachStatus()
+        XCTAssertEqual(probing.probes, 1)
+    }
+}
+
+private final class ProbeCountingClient: LLMClient, @unchecked Sendable {
+    var probes = 0
+    var connectionStatus: CoachConnectionStatus { .unknown }
+    func probeConnection() async { probes += 1 }
+    func testConnection() async -> ConnectionTestResult { ConnectionTestResult(success: true, latencyMs: 1, errorMessage: nil, detectedJSONMode: nil) }
+    func chatStream(messages: [ChatMessage], onChunk: @Sendable (String) -> Void) async throws -> ChatResponse { throw LLMError.notConfigured }
+    func rawStructuredCompletion(task: CoachTask, snapshot: String, repair: RepairRequest?) async throws -> String { throw LLMError.notConfigured }
+    func summarizeThread(context: ThreadSummarizationContext) async throws -> String { throw LLMError.notConfigured }
 }

@@ -539,10 +539,11 @@ final class CoachSchemasTests: XCTestCase {
     
     func test_mapper_stepBackWeek_requiresReductionFactor() {
         XCTAssertEqual(PlanOperationMapper.convert(PlanOperationDTO(op: .insertStepBackWeek, afterWeek: 6, volumeFactor: 0.75), refs: refs, today: today),
-                       .success(.insertStepBackWeek(afterWeekIndex: 6, volumeFactor: 0.75)))
+                       .success(.insertStepBackWeek(afterWeekIndex: 5, volumeFactor: 0.75)), "afterWeek is 1-based: week 6 is index 5")
         XCTAssertTrue(PlanOperationMapper.convert(PlanOperationDTO(op: .insertStepBackWeek, afterWeek: 6), refs: refs, today: today).isError)
         XCTAssertTrue(PlanOperationMapper.convert(PlanOperationDTO(op: .insertStepBackWeek, afterWeek: 6, volumeFactor: 1.2), refs: refs, today: today).isError)
         XCTAssertTrue(PlanOperationMapper.convert(PlanOperationDTO(op: .insertStepBackWeek, afterWeek: -1, volumeFactor: 0.75), refs: refs, today: today).isError)
+        XCTAssertTrue(PlanOperationMapper.convert(PlanOperationDTO(op: .insertStepBackWeek, afterWeek: 0, volumeFactor: 0.75), refs: refs, today: today).isError, "there is no week 0")
     }
     
     func test_mapper_pausePlan_openEndedAndBounded_untilBeforeFromRejected() {
@@ -700,14 +701,7 @@ final class CoachSchemasTests: XCTestCase {
         let proposal = AdjustmentProposal(headline: "Test", rationale: "Test", operations: [])
         XCTAssertEqual(proposal.schemaVersion, 1)
         
-        let workoutDTO = WorkoutSpecDTO(
-            displayName: "Test",
-            location: .outdoor,
-            warmup: nil,
-            blocks: [],
-            cooldown: nil
-        )
-        // WorkoutSpecDTO doesn't have schemaVersion - it's nested in GeneratedWorkout
+        // WorkoutSpecDTO has no schemaVersion: it is nested in GeneratedWorkout.
         
         let weekly = WeeklyReviewOut(
             summary: "Test",

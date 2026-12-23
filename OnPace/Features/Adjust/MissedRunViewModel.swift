@@ -47,7 +47,10 @@ final class MissedRunViewModel {
     private(set) var inlineProposal: PlanAdjustViewModel?
 
     var isIllness: Bool { reason == .sick || reason == .injured }
-    var showsSecondMiss: Bool { inlineProposal != nil && !isIllness }
+    /// Only when there is a validated proposal to show; otherwise the normal options stay on screen (never a dead end).
+    var showsSecondMiss: Bool { inlineProposal?.proposal != nil && !isIllness }
+    /// Second miss, but no safe change was found: the options screen explains that and keeps its actions.
+    var secondMissWithoutProposal: Bool { inlineProposal != nil && inlineProposal?.proposal == nil && !isIllness }
 
     private let context: ModelContext
     private let deps: DependencyContainer
@@ -63,7 +66,8 @@ final class MissedRunViewModel {
         self.context = context
         self.deps = deps
         self.undoStore = undoStore
-        self.applier = AdjustmentApplier(context: context, watch: deps.watchExporter, clock: deps.clock, undoStore: undoStore)
+        self.applier = AdjustmentApplier(context: context, watch: deps.watchExporter, clock: deps.clock, undoStore: undoStore,
+                                    watchSettings: deps.watchSettingsStore)
     }
 
     // MARK: Load
@@ -141,13 +145,22 @@ final class MissedRunViewModel {
         let draft = AdjustmentDraft(kind: .missedMove, trigger: .manual, headline: Strings.MissedRun.moveIt,
                                     rationale: Strings.Miss.moveWithinWeek(), operations: ops,
                                     changes: AdjustmentChangeBuilder.changes(for: ops, in: snapshot), signals: signalsForAudit(plan))
+        var recorded: PlanAdjustment?
         do {
             let record = try applier.record(draft, replacingPending: false)
+            recorded = record
             let event = ensureEvent()
             let eventID = event.id, before = event.resolution, reasonBefore = event.reason
             let original = workout
-            _ = try await applier.apply(record, to: plan, validation: validationContext(plan), excludingFromValidation: [workout.id]) { _, log in
+            _ = try await applier.apply(record, to: plan, validation: validationContext(plan), excludingFromValidation: [workout.id]) { plan, log in
                 log.edited.append(.init(original))
+                // The copy on the new day inherits "on my Watch", so a run the user sent does not vanish when moved.
+                if original.watchScheduledAt != nil {
+                    for copy in plan.allWorkouts where log.added.contains(copy.id) {
+                        copy.watchScheduledAt = original.watchScheduledAt
+                        copy.watchWorkoutID = copy.id
+                    }
+                }
                 log.missEventID = eventID
                 log.missResolutionBefore = before
                 log.missReasonBefore = reasonBefore
@@ -155,7 +168,10 @@ final class MissedRunViewModel {
                 event.resolution = .moved
             }
             finish(.moved)
-        } catch { errorText = Strings.MissedRun.errorMessage }
+        } catch {
+            discardIfStillProposed(recorded)
+            errorText = Strings.MissedRun.errorMessage
+        }
     }
 
     // MARK: I did it
@@ -183,15 +199,28 @@ final class MissedRunViewModel {
                                     rationale: Strings.MissedRun.pauseMessage, operations: ops,
                                     changes: AdjustmentChangeBuilder.changes(for: ops, in: PlanSnapshot(plan: plan)),
                                     signals: signalsForAudit(plan))
+        var recorded: PlanAdjustment?
         do {
             let record = try applier.record(draft, replacingPending: false)
+            recorded = record
             let event = ensureEvent()
             _ = try await applier.apply(record, to: plan, validation: validationContext(plan)) { _, _ in
                 if workout.status == .planned { workout.status = .missed }
                 event.resolution = .paused
             }
             finish(.paused)
-        } catch { errorText = Strings.MissedRun.errorMessage }
+        } catch {
+            discardIfStillProposed(recorded)
+            errorText = Strings.MissedRun.errorMessage
+        }
+    }
+
+    /// A move/pause is recorded before it is applied. If applying failed the record must not linger as a `.proposed`
+    /// rules adjustment, or Today would show it as a "suggestion" the user never asked for.
+    func discardIfStillProposed(_ record: PlanAdjustment?) {
+        guard let record, record.status == .proposed else { return }
+        record.status = .invalid
+        try? context.save()
     }
 
     // MARK: Helpers
@@ -221,7 +250,12 @@ final class MissedRunViewModel {
     private func builder() -> AdjustmentInputBuilder { AdjustmentInputBuilder(missDetector: deps.missDetector) }
 
     private func validationContext(_ plan: TrainingPlan) -> PlanValidationContext {
-        builder().validationContext(today: today(plan), energyDays: (try? context.fetch(FetchDescriptor<EnergyDay>())) ?? [])
+        let goals = ((try? context.fetch(FetchDescriptor<Goal>())) ?? []).filter { $0.status == .active }
+        return builder().validationContext(
+            today: today(plan), energyDays: (try? context.fetch(FetchDescriptor<EnergyDay>())) ?? [],
+            weightGoal: goals.first { $0.targetWeightKg != nil },
+            weights: (try? context.fetch(FetchDescriptor<BodyMassSample>())) ?? [],
+            heightCm: (try? context.fetch(FetchDescriptor<UserProfile>()))?.first?.heightCm)
     }
 
     private func signalsForAudit(_ plan: TrainingPlan) -> AdjustmentSignals {

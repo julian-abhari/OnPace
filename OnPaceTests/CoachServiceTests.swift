@@ -29,31 +29,26 @@ final class ScriptedLLMClient: LLMClient, @unchecked Sendable {
     convenience init(raw: [String]) { self.init(raw.map { .success($0) }) }
     
     func rawStructuredCompletion(task: CoachTask, snapshot: String, repair: RepairRequest?) async throws -> String {
-        lock.lock(); defer { lock.unlock() }
-        calls.append(Call(task: task, snapshot: snapshot, repair: repair))
-        guard !queue.isEmpty else { throw LLMError.networkError("script exhausted") }
-        return try queue.removeFirst().get()
+        try lock.withLock {
+            calls.append(Call(task: task, snapshot: snapshot, repair: repair))
+            guard !queue.isEmpty else { throw LLMError.networkError("script exhausted") }
+            return try queue.removeFirst().get()
+        }
     }
     
     func chatStream(messages: [ChatMessage], onChunk: @Sendable (String) -> Void) async throws -> ChatResponse {
-        lock.lock(); chatPrompts.append(messages); lock.unlock()
+        lock.withLock { chatPrompts.append(messages) }
         let response = try chatResult.get()
         onChunk(response.text)
         return response
     }
     
     func summarizeThread(context: ThreadSummarizationContext) async throws -> String {
-        lock.lock(); summarizeContexts.append(context); lock.unlock()
+        lock.withLock { summarizeContexts.append(context) }
         return try summaryResult.get()
     }
     
     func testConnection() async -> ConnectionTestResult { ConnectionTestResult(success: true, latencyMs: 1, errorMessage: nil, detectedJSONMode: nil) }
-    func generateAdjustmentProposal(context: AdjustmentContext) async throws -> AdjustmentProposal { fatalError("CoachService must use rawStructuredCompletion") }
-    func generateWorkout(context: WorkoutGenerationContext) async throws -> GeneratedWorkout { fatalError() }
-    func generateWeeklyReview(context: WeeklyReviewContext) async throws -> WeeklyReviewOut { fatalError() }
-    func generateTodayRecommendation(context: TodayRecommendationContext) async throws -> TodayRec { fatalError() }
-    func generateRunComment(context: RunCommentContext) async throws -> RunComment { fatalError() }
-    func generatePlanPersonalization(context: PlanPersonalizationContext) async throws -> PlanTweaks { fatalError() }
 }
 
 final class FakeValidator: PlanValidating, @unchecked Sendable {
@@ -62,7 +57,7 @@ final class FakeValidator: PlanValidating, @unchecked Sendable {
     private(set) var seen: [[PlanOperation]] = []
     init(_ rule: @escaping ([PlanOperation]) -> [String] = { _ in [] }) { self.rule = rule }
     func violations(for operations: [PlanOperation]) -> [String] {
-        lock.lock(); seen.append(operations); lock.unlock()
+        lock.withLock { seen.append(operations) }
         return rule(operations)
     }
 }

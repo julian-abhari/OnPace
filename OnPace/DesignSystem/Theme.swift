@@ -3,7 +3,7 @@
 //  OnPace
 //
 //  Design tokens: colour, spacing, radius, shadow, typography, motion.
-//  One accent colour (coral) with light/dark variants from Assets.xcassets.
+//  One accent colour (leaf green) with light/dark variants from Assets.xcassets.
 //  Every view in the app should build from these tokens, not raw numbers or colours.
 //
 
@@ -26,7 +26,8 @@ enum ThemeColors {
 
     // Text levels
     static let textPrimary = Color.primary
-    static let textSecondary = Color.secondary
+    /// Darker than the system secondary label so body-size secondary text clears 4.5:1 on cards and canvas (light and dark).
+    static let textSecondary = Color("TextSecondary")
     static let textTertiary = Color(.tertiaryLabel)
 
     // Semantic status. Never use these alone: pair with an icon and a label.

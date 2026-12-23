@@ -64,6 +64,7 @@ enum Strings {
         static let sendToWatchFailure = "Couldn't send to Watch. Try again or use the preview."
         static let details = "Details"
         static let more = "More"
+        static let moreActions = "More actions"
         static let swap = "Swap"
         static let move = "Move"
         static let skip = "Skip"
@@ -232,31 +233,10 @@ enum Strings {
     // MARK: Settings
     
     enum Settings {
-        static let title = "Settings"
-        
-        // Sections
+        // Section titles still read by the Settings screens. About and the disclaimer live in `SettingsUI`.
         static let profileAndGoals = "Profile & Goals"
         static let coachConnection = "Coach Connection"
         static let healthAndWatch = "Health & Watch"
-        static let plan = "Plan"
-        static let data = "Data"
-        static let about = "About"
-        
-        // Health & Watch toggles
-        static let keepNext7DaysOnWatch = "Keep the next 7 days on my Watch"
-        static let easyDayPaceGuard = "Easy-day pace guard"
-        static let resetWatchWorkouts = "Reset Watch Workouts"
-        
-        // Data actions
-        static let exportData = "Export Data"
-        static let deleteLocalData = "Delete Local Data"
-        
-        // About
-        static func version(_ version: String) -> String {
-            "Version \(version)"
-        }
-        
-        static let disclaimer = "Next Mile is not medical advice. Consult a physician before starting any exercise program."
     }
     
     // MARK: Onboarding
@@ -410,6 +390,7 @@ enum Strings {
         static let notSetUp = "Not set up"
         static let checking = "Not checked yet"
         static let offlineHint = "Open Tailscale and try again."
+        static let checkNowHint = "Checking your coach now."
         static let notSetUpHint = "Add your coach server in Settings. Everything else works without it."
         static func accessibility(_ label: String) -> String { "Coach status: \(label)" }
     }
@@ -430,15 +411,9 @@ enum Strings {
         static let coachReadyTitle = "Ask your coach"
         static let coachReadyMessage = "Chat, weekly reviews and workout ideas will live here."
         static let restDayMessage = "Rest is part of the plan. Recover well and come back ready."
-        static func weeksCount(_ n: Int) -> String { "\(n) weeks" }
         static func weekNumber(_ n: Int) -> String { "Week \(n)" }
         static let thisWeek = "This week"
-        static let runsLogged = "Runs logged"
-        static let totalDistance = "Total distance"
         static let coachWorksWithout = "Works without a coach"
-
-        static let progressEmptyTitle = "Your first run lands here"
-        static let progressEmptyMessage = "Weekly volume, pace and consistency build up as you run. Start a plan and we'll track it."
 
         static let settingsHealthAndWatch = "Apple Health and Watch"
         static let settingsHealthAndWatchDetail = "Choose what Next Mile reads and sends"
@@ -469,6 +444,7 @@ enum Strings {
         static func whyLine(_ why: String) -> String { "Why: \(why)" }
         static let missedLabel = "Missed"
         static let movedLabel = "Moved"
+        static let noDataYet = "No data yet"
         static let skippedLabel = "Skipped"
         static let pausedLabel = "Paused"
         static let loadingAccessibility = "Loading"
@@ -503,6 +479,8 @@ enum Strings {
         static let watchMessage = "Allow Next Mile to schedule workouts so they appear in the Workout app on your Apple Watch."
         static let watchHowTo = "You can change this in Settings under Next Mile."
         static let continueAnyway = "Continue without it"
+        static let connectHealth = "Connect Health"
+        static let connecting = "Connecting…"
     }
 
     // MARK: Toasts (accessibility)

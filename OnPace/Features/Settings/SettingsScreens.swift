@@ -66,8 +66,12 @@ struct SettingsRootScreen: View {
     @Environment(\.modelContext) private var modelContext
 
     var body: some View {
-        SettingsRootContent(data: LocalDataService(context: modelContext, keyStorage: deps.apiKeyStorage, configStore: deps.llmConfigStore,
-                                                   watch: deps.watchExporter, clock: deps.clock))
+        SettingsRootContent(data: LocalDataService(
+            context: modelContext, keyStorage: deps.apiKeyStorage, configStore: deps.llmConfigStore, watch: deps.watchExporter, clock: deps.clock,
+            resetInMemoryState: { [deps] in
+                deps.applyCoachConfig(LLMConfig())   // back to "not set up": new client, empty chat, no saved endpoint in memory
+                deps.coachStatusDidChange()
+            }))
     }
 }
 
@@ -85,7 +89,7 @@ private struct SettingsRootContent: View {
         SettingsScaffold(title: Strings.Tab.settings) {
             SettingsGroup(title: Strings.SettingsUI.sectionCoach) {
                 NavRow(symbol: "bubble.left.and.text.bubble.right", title: Strings.Shell.settingsCoach, detail: nil,
-                       trailing: AnyView(CoachStatusChip(status: deps.llmClient.connectionStatus))) { router.push(.coachConnection) }
+                       trailing: AnyView(CoachStatusChip(status: deps.llmClient.connectionStatus, isTappable: false))) { router.push(.coachConnection) }
             }
             SettingsGroup(title: Strings.SettingsUI.sectionPlanning) {
                 NavRow(symbol: "person.crop.circle", title: Strings.Shell.settingsProfileAndGoals, detail: Strings.Shell.settingsProfileAndGoalsDetail) { router.push(.profileAndGoals) }
@@ -112,8 +116,10 @@ private struct SettingsRootContent: View {
             Button(role: .destructive) {
                 router.confirmDestructive(.deleteAllData {
                     Task {
-                        if await model.deleteAll() {
-                            deps.coachStatusDidChange()
+                        guard let outcome = await model.deleteAll() else { return }
+                        if outcome.watchWorkoutsRemain {
+                            router.showToast(.info(Strings.SettingsUI.deletedWatchRemains, symbol: "exclamationmark.triangle.fill"))
+                        } else {
                             router.showToast(.success(Strings.SettingsUI.deleted))
                         }
                     }
@@ -170,7 +176,8 @@ private struct HealthWatchContent: View {
 
     init(deps: DependencyContainer, context: ModelContext) {
         _model = State(initialValue: HealthWatchViewModel(health: deps.healthDataSource, watch: deps.watchExporter,
-                                                          store: deps.watchSettingsStore, context: context, clock: deps.clock))
+                                                          store: deps.watchSettingsStore, context: context, clock: deps.clock,
+                                                          sync: deps.syncCoordinator))
     }
 
     var body: some View {
@@ -255,7 +262,8 @@ private struct HealthWatchContent: View {
 
 struct ProfileGoalsScreen: View {
     @Environment(\.modelContext) private var modelContext
-    var body: some View { ProfileGoalsContent(context: modelContext) }
+    @Environment(DependencyContainer.self) private var deps
+    var body: some View { ProfileGoalsContent(context: modelContext, clock: deps.clock) }
 }
 
 private struct ProfileGoalsContent: View {
@@ -264,7 +272,7 @@ private struct ProfileGoalsContent: View {
     @FocusState private var focus: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    init(context: ModelContext) { _model = State(initialValue: ProfileGoalsViewModel(context: context)) }
+    init(context: ModelContext, clock: Clock) { _model = State(initialValue: ProfileGoalsViewModel(context: context, clock: clock)) }
 
     var body: some View {
         SettingsScaffold(title: Strings.Settings.profileAndGoals, inline: true) {
@@ -308,7 +316,7 @@ private struct ProfileGoalsContent: View {
 
     private var scheduleGroup: some View {
         SettingsGroup(title: Strings.SettingsUI.daysPerWeek, footer: model.scheduleError ?? Strings.SettingsUI.schedulePlanNote) {
-            Stepper(value: $model.daysPerWeek, in: 1...7) {
+            Stepper(value: $model.daysPerWeek, in: ProfileGoalsViewModel.runDaysRange) {
                 Text(Strings.SettingsUI.daysPerWeekValue(model.daysPerWeek)).numeral(.title3, weight: .semibold)
             }
             .settingsRowChrome()
@@ -362,6 +370,9 @@ private struct ProfileGoalsContent: View {
                 ValueRow(title: goal.title, value: goal.detail ?? (goal.isPrimary ? Strings.SettingsUI.primaryGoal : ""),
                          symbol: goal.isPrimary ? "star.fill" : "circle", detail: goal.isPrimary && goal.detail != nil ? Strings.SettingsUI.primaryGoal : nil)
             }
+            SettingsDivider()
+            ValueRow(title: Strings.SettingsUI.currentWeight, value: model.currentWeightText ?? "", symbol: "scalemass",
+                     detail: model.currentWeightText == nil ? Strings.SettingsUI.currentWeightNone : nil)
             if model.hasWeightGoal {
                 SettingsDivider()
                 FieldRow(title: "\(Strings.SettingsUI.targetWeight) (\(model.units == .imperial ? Strings.Units.pounds : Strings.Units.kilograms))", error: model.targetWeightError) {

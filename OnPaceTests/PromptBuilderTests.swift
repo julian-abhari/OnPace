@@ -435,7 +435,8 @@ final class PromptBuilderTests: XCTestCase {
         
         let messages = PromptBuilder.buildAdjustmentProposalPrompt(
             snapshotJSON: snapshotJSON,
-            schemaJSON: schemaJSON
+            schemaJSON: schemaJSON,
+            units: "imperial"
         )
         
         XCTAssertEqual(messages.count, 2)
@@ -451,6 +452,33 @@ final class PromptBuilderTests: XCTestCase {
         XCTAssertTrue(userContent.contains("CONTEXT SNAPSHOT"))
     }
     
+    func test_taskPrompts_useTheAthletesUnits_metricAndImperial() {
+        let builders: [(String, String, String) -> [ChatMessage]] = [
+            { PromptBuilder.buildAdjustmentProposalPrompt(snapshotJSON: $0, schemaJSON: $1, units: $2) },
+            { PromptBuilder.buildWorkoutGenerationPrompt(snapshotJSON: $0, schemaJSON: $1, units: $2) },
+            { PromptBuilder.buildWeeklyReviewPrompt(snapshotJSON: $0, schemaJSON: $1, units: $2) },
+            { PromptBuilder.buildTodayRecommendationPrompt(snapshotJSON: $0, schemaJSON: $1, units: $2) },
+            { PromptBuilder.buildPlanPersonalizationPrompt(snapshotJSON: $0, schemaJSON: $1, units: $2) },
+            { PromptBuilder.buildRunCommentPrompt(snapshotJSON: $0, schemaJSON: $1, units: $2) }
+        ]
+        for build in builders {
+            let metric = build("{}", "{}", "metric")[0].content
+            XCTAssertTrue(metric.contains("Use the athlete's units (metric)."))
+            XCTAssertFalse(metric.contains("imperial"))
+            let imperial = build("{}", "{}", "imperial")[0].content
+            XCTAssertTrue(imperial.contains("Use the athlete's units (imperial)."))
+            XCTAssertFalse(imperial.contains("metric"))
+        }
+    }
+
+    func test_unitsFromSnapshot_readsTheSnapshotField_defaultsToImperial() {
+        XCTAssertEqual(PromptBuilder.units(fromSnapshot: #"{"schemaVersion":1,"units":"metric"}"#), "metric")
+        XCTAssertEqual(PromptBuilder.units(fromSnapshot: #"{"units":"imperial"}"#), "imperial")
+        XCTAssertEqual(PromptBuilder.units(fromSnapshot: #"{"units":"furlongs"}"#), "imperial")
+        XCTAssertEqual(PromptBuilder.units(fromSnapshot: "not json"), "imperial")
+        XCTAssertEqual(PromptBuilder.units(fromSnapshot: "{}"), "imperial")
+    }
+
     func test_buildWorkoutGenerationPrompt_includesSnapshotAndSchema() {
         let snapshotJSON = #"{"schemaVersion":1}"#
         let schemaDict = CoachSchemas.generatedWorkoutSchema
@@ -464,7 +492,8 @@ final class PromptBuilderTests: XCTestCase {
         
         let messages = PromptBuilder.buildWorkoutGenerationPrompt(
             snapshotJSON: snapshotJSON,
-            schemaJSON: schemaJSON
+            schemaJSON: schemaJSON,
+            units: "imperial"
         )
         
         XCTAssertEqual(messages.count, 2)
@@ -487,7 +516,8 @@ final class PromptBuilderTests: XCTestCase {
         
         let messages = PromptBuilder.buildWeeklyReviewPrompt(
             snapshotJSON: snapshotJSON,
-            schemaJSON: schemaJSON
+            schemaJSON: schemaJSON,
+            units: "imperial"
         )
         
         XCTAssertEqual(messages.count, 2)
@@ -508,7 +538,8 @@ final class PromptBuilderTests: XCTestCase {
         
         let messages = PromptBuilder.buildTodayRecommendationPrompt(
             snapshotJSON: snapshotJSON,
-            schemaJSON: schemaJSON
+            schemaJSON: schemaJSON,
+            units: "imperial"
         )
         
         XCTAssertEqual(messages.count, 2)
@@ -528,7 +559,8 @@ final class PromptBuilderTests: XCTestCase {
         
         let messages = PromptBuilder.buildPlanPersonalizationPrompt(
             snapshotJSON: snapshotJSON,
-            schemaJSON: schemaJSON
+            schemaJSON: schemaJSON,
+            units: "imperial"
         )
         
         XCTAssertEqual(messages.count, 2)
@@ -548,7 +580,8 @@ final class PromptBuilderTests: XCTestCase {
         
         let messages = PromptBuilder.buildRunCommentPrompt(
             snapshotJSON: snapshotJSON,
-            schemaJSON: schemaJSON
+            schemaJSON: schemaJSON,
+            units: "imperial"
         )
         
         XCTAssertEqual(messages.count, 2)

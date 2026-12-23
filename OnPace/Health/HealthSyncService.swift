@@ -96,7 +96,10 @@ actor HealthSyncService: ModelActor {
         // 1. Workouts (anchored, with deletions)
         var workoutsRead = false
         do {
-            let changes = try await health.workoutChanges(since: state.anchor(forType: AnchorKey.workouts))
+            // No local rows means nothing to be incremental from: a type the user enabled in Health later (or that
+            // was empty or denied at the first read) must not be skipped by a saved anchor, so read it from scratch.
+            let hasRuns = ((try? modelContext.fetchCount(FetchDescriptor<CompletedRun>())) ?? 0) > 0
+            let changes = try await health.workoutChanges(since: hasRuns ? state.anchor(forType: AnchorKey.workouts) : nil)
             applyWorkoutChanges(changes, isFirstSync: isFirstSync, backfillStart: backfillStart, summary: &summary)
             if let anchor = changes.newAnchor { state.setAnchor(anchor, forType: AnchorKey.workouts) }
             try modelContext.save()
@@ -108,7 +111,8 @@ actor HealthSyncService: ModelActor {
         
         // 2. Body mass (anchored, with deletions)
         do {
-            let changes = try await health.bodyMassChanges(since: state.anchor(forType: AnchorKey.bodyMass))
+            let hasWeights = ((try? modelContext.fetchCount(FetchDescriptor<BodyMassSample>())) ?? 0) > 0
+            let changes = try await health.bodyMassChanges(since: hasWeights ? state.anchor(forType: AnchorKey.bodyMass) : nil)
             applyBodyMassChanges(changes, isFirstSync: isFirstSync, backfillStart: backfillStart, summary: &summary)
             if let anchor = changes.newAnchor { state.setAnchor(anchor, forType: AnchorKey.bodyMass) }
             try modelContext.save()
@@ -132,7 +136,7 @@ actor HealthSyncService: ModelActor {
             matchRuns(summary: &summary)
             // A failed workout read means the run list may be stale: never record misses from it.
             let canDetectMisses = workoutsRead && summary.runHistoryKnown
-            await detectMisses(canDetect: canDetectMisses, summary: &summary)
+            detectMisses(canDetect: canDetectMisses, summary: &summary)
             try modelContext.save()
         } catch {
             modelContext.rollback()
@@ -230,10 +234,12 @@ actor HealthSyncService: ModelActor {
         backfillStart: Date,
         summary: inout HealthSyncSummary
     ) {
+        // The newest sample is always kept, even older than the backfill window: "current weight" shows it with its date.
+        let newest = changes.added.filter { $0.hkUUID != nil }.max { $0.date < $1.date }
         for sample in changes.added {
             // Samples without a Health UUID cannot be de-duplicated or deleted later: not mirrored.
             guard let uuid = sample.hkUUID else { continue }
-            if isFirstSync && sample.date < backfillStart { continue }
+            if isFirstSync && sample.date < backfillStart && uuid != newest?.hkUUID { continue }
             let existing = try? modelContext.fetch(FetchDescriptor<BodyMassSample>(
                 predicate: #Predicate { $0.hkUUID == uuid })).first
             if let row = existing {
@@ -291,7 +297,7 @@ actor HealthSyncService: ModelActor {
     
     private func matchRuns(summary: inout HealthSyncSummary) {
         let runs = ((try? modelContext.fetch(FetchDescriptor<CompletedRun>(
-            predicate: #Predicate { $0.matchedPlannedWorkoutID == nil },
+            predicate: #Predicate { $0.matchedPlannedWorkoutID == nil && $0.userUnmatched == false },
             sortBy: [SortDescriptor(\.startDate)]))) ?? [])
         guard !runs.isEmpty else { return }
         
@@ -319,7 +325,8 @@ actor HealthSyncService: ModelActor {
                 summary.matches.append(.init(runID: runID, plannedWorkoutID: workoutID,
                                              completionRatio: ratio, isPartial: ratio < 0.5))
             case .adjacentDayPrompt(let promptRunID, let workoutID, _, _):
-                // Never auto-matched: the UI asks "Did this count for Tuesday's run?".
+                // Never auto-matched: the UI asks "Did this count for Tuesday's run?". A "No" is remembered.
+                if runsByID[promptRunID]?.adjacentPromptDeclined == true { continue }
                 summary.adjacentDayPrompts.append(.init(runID: promptRunID, plannedWorkoutID: workoutID))
             case .extraRun:
                 summary.extraRunIDs.append(runID)
@@ -331,11 +338,11 @@ actor HealthSyncService: ModelActor {
     
     // MARK: Misses
     
-    private func detectMisses(canDetect: Bool, summary: inout HealthSyncSummary) async {
+    private func detectMisses(canDetect: Bool, summary: inout HealthSyncSummary) {
         let workouts = (try? modelContext.fetch(FetchDescriptor<PlannedWorkout>(sortBy: [SortDescriptor(\.date)]))) ?? []
         let matchedRunIDs = Set(workouts.compactMap(\.matchedRunID))
         
-        let events = await missDetector.detectMisses(
+        let events = missDetector.detectMisses(
             plannedWorkouts: workouts,
             matchedRunIDs: matchedRunIDs,
             unknownHistory: !canDetect
@@ -347,12 +354,17 @@ actor HealthSyncService: ModelActor {
             // The detector's default label ("busy") is not user input; an auto-detected miss is
             // recorded as `.other` and PlannedWorkout.missReason stays nil until the user answers.
             let reason = workout.missReason ?? .other
-            modelContext.insert(MissEvent(
-                plannedWorkoutID: workout.id,
-                detectedAt: clock.now,
-                reason: reason
-            ))
-            summary.newMissWorkoutIDs.append(workout.id)
+            // One event per workout: a workout that flips back to planned (unmatch, manual undo) and is
+            // missed again reopens its existing event instead of adding a duplicate.
+            let workoutID = workout.id
+            let existing = (try? modelContext.fetch(FetchDescriptor<MissEvent>(
+                predicate: #Predicate { $0.plannedWorkoutID == workoutID })))?.first
+            if let existing {
+                if existing.resolution == .markedDone { existing.resolution = nil }
+            } else {
+                modelContext.insert(MissEvent(plannedWorkoutID: workoutID, detectedAt: clock.now, reason: reason))
+            }
+            summary.newMissWorkoutIDs.append(workoutID)
         }
         
         let consecutive = missDetector.countConsecutiveMisses(plannedWorkouts: workouts, upToDate: clock.now)

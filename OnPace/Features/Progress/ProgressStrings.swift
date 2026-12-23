@@ -39,6 +39,7 @@ extension Strings {
         static let nextWeek = "Next week"
         static func weekRange(_ start: String, _ end: String) -> String { "\(start) – \(end)" }
         static let noRunsThisWeek = "No runs logged"
+        static let noRunsYetThisWeek = "No runs yet"
         static func ofPlanned(_ planned: String) -> String { "of \(planned) planned" }
         static let noPlanThisWeek = "No planned runs this week"
         static func runCount(_ n: Int) -> String { n == 1 ? "1 run" : "\(n) runs" }

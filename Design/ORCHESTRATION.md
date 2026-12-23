@@ -6,7 +6,7 @@ This file only covers *how the work is split and how agents must behave*.
 ## Naming decisions (resolve spec drift — these override the spec text)
 - Product name is **Next Mile**; tagline **Keep Moving Forward**. The Xcode project, target, scheme and source folder keep the repo name **OnPace** (`OnPace.xcodeproj`, `OnPace/`). The specs say `NextMile` — read that as `OnPace` for paths/targets/schemes. App *display name* is "Next Mile".
 - Test targets: `OnPaceTests` (unit), `OnPaceUITests` (smoke).
-- Bundle ID stays `julian-abhari.OnPace` (neutral, not company-branded).
+- Bundle ID is `com.julian-abhari.next-mile` (neutral, not company-branded; owner decision Dec 22 2026).
 - Min iOS 17.0. Swift language mode 5 with strict concurrency checking enabled (`SWIFT_STRICT_CONCURRENCY = complete`) where practical.
 - Build/test command. Parallel agents MUST NOT share a simulator (concurrent runs fail with "Busy"). Each agent is assigned its own simulator UDID in its brief (devices NM-A..NM-D exist on this machine; list with `xcrun simctl list devices | grep NM-`):
   `xcodebuild -project OnPace.xcodeproj -scheme OnPace -destination 'platform=iOS Simulator,id=<YOUR-UDID>' -only-testing:OnPaceTests test`
@@ -40,6 +40,11 @@ The owner is unavailable; these keep the stricter/safer reading. Spec files are 
 4. **FeasibilityChecker:** follow §4 exactly (D2/D1 > 4 → low confidence; 8-week effort window with dated efforts; best = fastest Riegel-equivalent; round to 5 s/mi; no-data → T-derived estimate with low confidence + "do a time trial" prompt, never a bare "unlikely").
 5. **Plan time zone** is an explicit field on `PlanParameters`/`TrainingPlan`; never `TimeZone.current`/`Calendar.current` for plan days.
 6. **WorkoutKit stub must never report success:** until the real mapper/exporter exists the stub returns a failure ("WorkoutKit unavailable"), never `.scheduled`.
+7. **Return ramp (owner, Dec 22):** a ramp applies only when run history shows a real gap (spec §10 table); choosing or defaulting to `experience = returning` with unknown history adds no ramp. A ramp that applies is shown in the plan preview.
 
 ## Reviewer findings (Sonnet 5.5, Dec 21): Design/review/review-{planning,health,coach}.md
 Blockers/majors are mandatory work items; each branch's handoff lists them. Reviews were taken against branch snapshots that predate the Phase 1 CalendarDay fix — re-verify against merged code (merge `main` into the branch before starting).
+
+## Owner decisions (Dec 22 2026)
+- **Moved runs and consecutive misses:** a `.moved` workout does NOT count toward consecutive misses and does not break the streak (same as paused/skipped). Tuesday missed and moved, then the Thursday copy missed, counts as 1 (HEALTHKIT_WORKOUTKIT §5.3: "moving counts as handling the first miss"). Implemented in `MissDetector.countConsecutiveMisses`; tests in `MissDetectorTests`.
+
