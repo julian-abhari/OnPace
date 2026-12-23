@@ -55,14 +55,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		C0FFEE000000000000000008 = {
+		C0FFEE000000000000000008 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		C0FFEE000000000000000013 = {
+		C0FFEE000000000000000013 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -119,7 +119,7 @@
 		};
 		C0FFEE000000000000000001 /* OnPaceTests */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = C0FFEE000000000000000004;
+			buildConfigurationList = C0FFEE000000000000000004 /* Build configuration list for PBXNativeTarget "OnPaceTests" */;
 			buildPhases = (
 				C0FFEE000000000000000007 /* Sources */,
 				C0FFEE000000000000000008 /* Frameworks */,
@@ -142,7 +142,7 @@
 		};
 		C0FFEE00000000000000000C /* OnPaceUITests */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = C0FFEE00000000000000000F;
+			buildConfigurationList = C0FFEE00000000000000000F /* Build configuration list for PBXNativeTarget "OnPaceUITests" */;
 			buildPhases = (
 				C0FFEE000000000000000012 /* Sources */,
 				C0FFEE000000000000000013 /* Frameworks */,
@@ -215,14 +215,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		C0FFEE000000000000000009 = {
+		C0FFEE000000000000000009 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		C0FFEE000000000000000014 = {
+		C0FFEE000000000000000014 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -239,14 +239,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		C0FFEE000000000000000007 = {
+		C0FFEE000000000000000007 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		C0FFEE000000000000000012 = {
+		C0FFEE000000000000000012 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -395,14 +395,15 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = OnPace/OnPace.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 8GBHUQX7AF;
+				DEVELOPMENT_TEAM = 2S9UYJEJQ8;
 				ENABLE_PREVIEWS = YES;
-				INFOPLIST_FILE = Config/OnPace-Info.plist;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/OnPace-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "Next Mile";
-				CODE_SIGN_ENTITLEMENTS = OnPace/OnPace.entitlements;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Next Mile reads your running workouts, energy burned, weight, heart rate, and (optionally) dietary intake from Apple Health to build and adapt your training plan. Nothing is written to Health.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -413,7 +414,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "julian-abhari.OnPace";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.julian-abhari.next-mile";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -430,14 +431,15 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = OnPace/OnPace.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 8GBHUQX7AF;
+				DEVELOPMENT_TEAM = 2S9UYJEJQ8;
 				ENABLE_PREVIEWS = YES;
-				INFOPLIST_FILE = Config/OnPace-Info.plist;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/OnPace-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "Next Mile";
-				CODE_SIGN_ENTITLEMENTS = OnPace/OnPace.entitlements;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Next Mile reads your running workouts, energy burned, weight, heart rate, and (optionally) dietary intake from Apple Health to build and adapt your training plan. Nothing is written to Health.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -448,7 +450,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "julian-abhari.OnPace";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.julian-abhari.next-mile";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -463,18 +465,18 @@
 		C0FFEE000000000000000005 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 8GBHUQX7AF;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MARKETING_VERSION = 1.0;
-				CURRENT_PROJECT_VERSION = 1;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SWIFT_VERSION = 5.0;
-				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
-				TARGETED_DEVICE_FAMILY = 1;
-				CODE_SIGN_STYLE = Automatic;
-				BUNDLE_LOADER = "$(TEST_HOST)";
 				PRODUCT_BUNDLE_IDENTIFIER = "julian-abhari.OnPaceTests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OnPace.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/OnPace";
 			};
 			name = Debug;
@@ -482,18 +484,18 @@
 		C0FFEE000000000000000006 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 8GBHUQX7AF;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MARKETING_VERSION = 1.0;
-				CURRENT_PROJECT_VERSION = 1;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SWIFT_VERSION = 5.0;
-				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
-				TARGETED_DEVICE_FAMILY = 1;
-				CODE_SIGN_STYLE = Automatic;
-				BUNDLE_LOADER = "$(TEST_HOST)";
 				PRODUCT_BUNDLE_IDENTIFIER = "julian-abhari.OnPaceTests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OnPace.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/OnPace";
 			};
 			name = Release;
@@ -501,17 +503,17 @@
 		C0FFEE000000000000000010 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 8GBHUQX7AF;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MARKETING_VERSION = 1.0;
-				CURRENT_PROJECT_VERSION = 1;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SWIFT_VERSION = 5.0;
-				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
-				TARGETED_DEVICE_FAMILY = 1;
-				CODE_SIGN_STYLE = Automatic;
 				PRODUCT_BUNDLE_IDENTIFIER = "julian-abhari.OnPaceUITests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
 				TEST_TARGET_NAME = OnPace;
 			};
 			name = Debug;
@@ -519,17 +521,17 @@
 		C0FFEE000000000000000011 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 8GBHUQX7AF;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MARKETING_VERSION = 1.0;
-				CURRENT_PROJECT_VERSION = 1;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SWIFT_VERSION = 5.0;
-				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
-				TARGETED_DEVICE_FAMILY = 1;
-				CODE_SIGN_STYLE = Automatic;
 				PRODUCT_BUNDLE_IDENTIFIER = "julian-abhari.OnPaceUITests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
 				TEST_TARGET_NAME = OnPace;
 			};
 			name = Release;
