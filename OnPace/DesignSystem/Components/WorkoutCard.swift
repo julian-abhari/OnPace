@@ -54,12 +54,23 @@ extension WorkoutStatus {
     }
 }
 
+/// One entry of a card's overflow menu (Move, Mark done, Skip). Kept out of the card body so the single filled button stays the only strong action.
+struct CardMenuItem: Identifiable {
+    let id = UUID()
+    let title: String
+    let symbol: String
+    var isDestructive = false
+    let action: () -> Void
+}
+
 /// Today's / a day's workout. Primary action is optional ("Send to Watch"); the whole card opens details.
+/// Overflow actions live in an ellipsis menu in the header, Details is a quiet text link.
 struct WorkoutCard: View {
     let model: WorkoutCardModel
     var onDetails: (() -> Void)?
     var primaryTitle: String?
     var onPrimary: (() -> Void)?
+    var menu: [CardMenuItem] = []
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -98,17 +109,43 @@ struct WorkoutCard: View {
                 }
             }
             Spacer(minLength: 0)
+            if !menu.isEmpty { overflowMenu }
         }
     }
 
+    private var overflowMenu: some View {
+        Menu {
+            ForEach(menu) { item in
+                Button(role: item.isDestructive ? .destructive : nil, action: item.action) { Label(item.title, systemImage: item.symbol) }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle").font(.title3).foregroundStyle(ThemeColors.textSecondary)
+                .frame(width: Spacing.minTap, height: Spacing.minTap).contentShape(Rectangle())
+        }
+        .accessibilityLabel(Strings.Workout.moreActions)
+        .accessibilityIdentifier("card-more-actions")
+    }
+
     @ViewBuilder private var actions: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Spacing.sm)) : AnyLayout(HStackLayout(spacing: Spacing.sm))
-        layout {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
             if let primaryTitle, let onPrimary {
                 Button(primaryTitle, action: onPrimary).buttonStyle(.primary)
             }
             if let onDetails {
-                Button(Strings.Workout.details, action: onDetails).buttonStyle(.secondary)
+                if primaryTitle != nil {
+                    Button(action: onDetails) {
+                        HStack(spacing: Spacing.xs) {
+                            Text(Strings.Workout.details)
+                            Image(systemName: "chevron.right").font(AppFont.caption.weight(.semibold)).accessibilityHidden(true)
+                        }
+                        .font(AppFont.label).foregroundStyle(ThemeColors.accent)
+                        .frame(maxWidth: .infinity, minHeight: Spacing.minTap, alignment: .center)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button(Strings.Workout.details, action: onDetails).buttonStyle(.secondary)
+                }
             }
         }
     }

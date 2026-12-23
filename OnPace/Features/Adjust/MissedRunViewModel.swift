@@ -47,7 +47,10 @@ final class MissedRunViewModel {
     private(set) var inlineProposal: PlanAdjustViewModel?
 
     var isIllness: Bool { reason == .sick || reason == .injured }
-    var showsSecondMiss: Bool { inlineProposal != nil && !isIllness }
+    /// Only when there is a validated proposal to show; otherwise the normal options stay on screen (never a dead end).
+    var showsSecondMiss: Bool { inlineProposal?.proposal != nil && !isIllness }
+    /// Second miss, but no safe change was found: the options screen explains that and keeps its actions.
+    var secondMissWithoutProposal: Bool { inlineProposal != nil && inlineProposal?.proposal == nil && !isIllness }
 
     private let context: ModelContext
     private let deps: DependencyContainer

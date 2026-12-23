@@ -138,6 +138,7 @@ extension Strings {
         static let issueGeneric = "We couldn't build a plan from these numbers. Check them and try again."
         static func warnBaselineCapped(_ cap: String) -> String { "Your weekly distance is above what this plan starts at, so it begins near \(cap)." }
         static func warnCompressed(from: Int, to: Int) -> String { "Race day is close, so the plan is \(to) weeks instead of \(from). Early base weeks were skipped." }
+        static let cautionTitle = "Worth a look before you start"
         static func warnBelowMinimum(weeks: Int, minimum: Int) -> String { "\(weeks) weeks is shorter than the \(minimum) we recommend. Consider a later race or a gentler goal." }
         static func warnExtended(extra: Int) -> String { "You have time to spare, so \(extra) easy base weeks come first." }
         static func warnLongRunMoved(_ day: String) -> String { "Your long run moved to \(day) so the plan ends on race day." }
@@ -240,6 +241,14 @@ extension Strings {
     enum Today {
         static let restTitle = "Rest day"
         static let tomorrow = "Tomorrow"
+        static func closedNote(_ status: WorkoutStatus) -> String {
+            switch status {
+            case .skipped: "Skipped. Tomorrow stays as planned."
+            case .moved: "Moved to another day. Tomorrow stays as planned."
+            case .missed: "This one didn't happen. Tomorrow stays as planned."
+            default: "On hold. Tomorrow stays as planned."
+            }
+        }
         static let pausedTitle = "Your plan is paused"
         static let pausedMessage = "Take the time you need. When you're ready, we'll ease you back in."
         static let endedTitle = "You finished this plan"

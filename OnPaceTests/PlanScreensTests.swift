@@ -50,6 +50,13 @@ final class TodayStateTests: XCTestCase {
         XCTAssertEqual(s.dateText, "Mon, Dec 21")
     }
 
+    func testSkippedTodayIsClosedAndOffersNoWatchSend() throws {
+        try XCTUnwrap(plan.workout(on: PreviewData.today)).status = .skipped
+        let s = state(on: PreviewData.today)
+        guard case .closed(let card, _, _, _) = s.content else { return XCTFail("expected closed, got \(s.content)") }
+        XCTAssertEqual(card.status, .skipped)
+    }
+
     func testTuesdayIsRestWithWednesdayPreview() {
         let s = state(on: PreviewData.today.dayOffset(1))
         guard case .rest(let tomorrow, _) = s.content else { return XCTFail("expected rest") }

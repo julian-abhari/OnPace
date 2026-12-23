@@ -89,7 +89,7 @@ private struct SettingsRootContent: View {
         SettingsScaffold(title: Strings.Tab.settings) {
             SettingsGroup(title: Strings.SettingsUI.sectionCoach) {
                 NavRow(symbol: "bubble.left.and.text.bubble.right", title: Strings.Shell.settingsCoach, detail: nil,
-                       trailing: AnyView(CoachStatusChip(status: deps.llmClient.connectionStatus))) { router.push(.coachConnection) }
+                       trailing: AnyView(CoachStatusChip(status: deps.llmClient.connectionStatus, isTappable: false))) { router.push(.coachConnection) }
             }
             SettingsGroup(title: Strings.SettingsUI.sectionPlanning) {
                 NavRow(symbol: "person.crop.circle", title: Strings.Shell.settingsProfileAndGoals, detail: Strings.Shell.settingsProfileAndGoalsDetail) { router.push(.profileAndGoals) }

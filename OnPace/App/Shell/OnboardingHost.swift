@@ -17,7 +17,6 @@ struct OnboardingHost: View {
             WelcomeView(onStart: { started = true }, onLater: { router.deferOnboarding() })
                 .navigationDestination(isPresented: $started) {
                     ScreenRegistry.onboarding(onFinish: { router.syncOnboarding(hasActivePlan: true) })
-                        .navigationBarBackButtonHidden(false)
                 }
         }
     }

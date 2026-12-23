@@ -77,6 +77,14 @@ struct SetupIssue: Equatable {
 
 /// Non-fatal engine notes, in plain language.
 enum SetupWarningText {
+    /// True for notes that change how achievable the goal is (shown as a warning); false for plain information.
+    static func isCaution(_ warning: PlanWarning) -> Bool {
+        switch warning {
+        case .belowRecommendedMinimum, .compressed, .baselineReducedToCap, .targetLongRunNotReachable: true
+        case .longRunMovedToRaceWeekday, .daysPerWeekSetByTemplate, .extendedWithBaseBlock: false
+        }
+    }
+
     static func text(_ warning: PlanWarning, units: UnitSystem) -> String {
         switch warning {
         case .baselineReducedToCap(let cap):

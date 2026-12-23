@@ -64,6 +64,7 @@ enum Strings {
         static let sendToWatchFailure = "Couldn't send to Watch. Try again or use the preview."
         static let details = "Details"
         static let more = "More"
+        static let moreActions = "More actions"
         static let swap = "Swap"
         static let move = "Move"
         static let skip = "Skip"
@@ -443,6 +444,7 @@ enum Strings {
         static func whyLine(_ why: String) -> String { "Why: \(why)" }
         static let missedLabel = "Missed"
         static let movedLabel = "Moved"
+        static let noDataYet = "No data yet"
         static let skippedLabel = "Skipped"
         static let pausedLabel = "Paused"
         static let loadingAccessibility = "Loading"
@@ -477,6 +479,8 @@ enum Strings {
         static let watchMessage = "Allow Next Mile to schedule workouts so they appear in the Workout app on your Apple Watch."
         static let watchHowTo = "You can change this in Settings under Next Mile."
         static let continueAnyway = "Continue without it"
+        static let connectHealth = "Connect Health"
+        static let connecting = "Connecting…"
     }
 
     // MARK: Toasts (accessibility)

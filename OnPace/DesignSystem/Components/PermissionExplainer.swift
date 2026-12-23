@@ -18,13 +18,18 @@ enum PermissionKind: Hashable {
 struct PermissionExplainer: View {
     let kind: PermissionKind
     var onDismiss: () -> Void = {}
+    /// When set, the primary action asks for access (Health still "not determined": the system prompt is the only way in,
+    /// Settings does not list the app until it has asked). Otherwise the primary action opens Settings.
+    var connect: (() async -> Void)?
 
     @Environment(\.openURL) private var openURL
+    @State private var isConnecting = false
 
     var body: some View {
         ScrollView {
             EmptyState(symbol: kind.symbol, title: kind.title, message: kind.message,
-                       actionTitle: Strings.Common.openSettings, action: openSettings)
+                       actionTitle: connect == nil ? Strings.Common.openSettings : (isConnecting ? Strings.Permission.connecting : Strings.Permission.connectHealth),
+                       action: primaryAction)
             VStack(spacing: Spacing.md) {
                 Text(kind.howTo).font(AppFont.callout).foregroundStyle(ThemeColors.textSecondary).multilineTextAlignment(.center)
                 Button(Strings.Permission.continueAnyway, action: onDismiss).buttonStyle(.secondary)
@@ -35,8 +40,41 @@ struct PermissionExplainer: View {
         .screenBackground()
     }
 
+    private func primaryAction() {
+        guard let connect else { return openSettings() }
+        guard !isConnecting else { return }
+        isConnecting = true
+        Task {
+            await connect()
+            isConnecting = false
+        }
+    }
+
     private func openSettings() {
         if let url = URL(string: "app-settings:") { openURL(url) }
+    }
+}
+
+/// The sheet the router presents: a Close control, a working "Continue without it", and for Health that has not been asked yet a real "Connect Health".
+struct PermissionExplainerSheet: View {
+    let kind: PermissionKind
+    @Environment(AppRouter.self) private var router
+    @Environment(DependencyContainer.self) private var deps
+
+    var body: some View {
+        PermissionExplainer(kind: kind, onDismiss: { router.dismissSheet() }, connect: connectAction)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(Strings.Common.close) { router.dismissSheet() } } }
+    }
+
+    private var connectAction: (() async -> Void)? {
+        guard kind == .health, deps.healthDataSource.authorizationStatus == .notDetermined else { return nil }
+        return { [deps, router] in
+            _ = await deps.healthDataSource.requestAuthorization()
+            await deps.healthDataSource.refreshAuthorizationStatus()
+            await deps.syncCoordinator?.run(.healthAuthorized)
+            router.dismissSheet()
+        }
     }
 }
 
