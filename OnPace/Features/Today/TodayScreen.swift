@@ -150,12 +150,12 @@ struct TodayScreen: View {
         }
     }
 
-    /// SCREENS C5: the coach's line for today, or the template "why" when the coach is off.
+    /// SCREENS C5: the coach's line for today. Without one the card is hidden, because the workout card
+    /// above already shows the template "why".
     @ViewBuilder private var coachNoteView: some View {
-        if let note = coachNote.note {
+        if let note = coachNote.note, note.isCoach {
             VStack(alignment: .leading, spacing: Spacing.xs) {
-                Label(note.isCoach ? Strings.CoachUI.todayNoteLabel : Strings.CoachUI.todayWhyLabel,
-                      systemImage: note.isCoach ? "sparkles" : "lightbulb")
+                Label(Strings.CoachUI.todayNoteLabel, systemImage: "sparkles")
                     .font(AppFont.label).foregroundStyle(ThemeColors.textSecondary)
                 Text(note.text).font(AppFont.callout).fixedSize(horizontal: false, vertical: true)
             }

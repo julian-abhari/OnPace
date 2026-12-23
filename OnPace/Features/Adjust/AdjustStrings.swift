@@ -127,7 +127,7 @@ extension Strings {
         static let reasonTitle = "What happened?"
         static let moveIt = "Move it"
         static let moveHint = "Pick a day later this week."
-        static let noAutoChange = "No automatic change fits within safe limits right now. Move this one or let it go; the rest of your plan stays as it is."
+        static let noAutoChange = "No automatic change fits within safe limits right now. The rest of your plan stays as it is."
         static let moveNone = "Nothing fits later this week without crowding your rest days. Letting it go is a good choice."
         static let moveWhen = "Move to"
         static let confirmMove = "Move run"
