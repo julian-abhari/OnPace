@@ -4,7 +4,8 @@ Updated at the end of the second orchestration session (Dec 22-23, 2026). Read t
 
 ## 1. Where things stand (end of second session, Dec 22-23 2026)
 - **Branch:** all work is on `julian-abhari/next-mile-orchestrator-handoff` (worktree `greenling`). Local `main` is still the first session's state. **Nothing has been pushed.** The repo is public and `Design/` mentions SkinCheck.
-- **Done:** Sonnet 5.5 reviews (planning, health/watch, coach/settings, UI/a11y, design) and fix cycles; all coach surfaces; Apple Health sync wired into the running app; weight from Health; green palette; app icon and launch screen; real XCUITest smoke tests; a Haiku test pass (no confirmed bugs, partial coverage).
+- **Done:** Sonnet 5.5 reviews (planning, health/watch, coach/settings, UI/a11y, design) and fix cycles; all coach surfaces; Apple Health sync wired into the running app; weight from Health; green palette; app icon and launch screen; real XCUITest smoke tests; two Haiku test passes (units now apply on selection; no other confirmed bugs, partial coverage); an end-to-end miss → sheet → apply → Watch test.
+- **Last full run:** 1,262 unit and 10 UI tests, 0 failures (UI tests last run before the end-to-end unit test was added). The simulator sometimes refuses to launch the UI runner; erase and boot it, then rerun.
 - **Screenshots:** `/Users/julian/Desktop/NextMile-Previews/refresh.sh [ref]` (recreated this session; merges `preview-shots` into a throwaway worktree).
 
 ## 2. Merging into the main checkout

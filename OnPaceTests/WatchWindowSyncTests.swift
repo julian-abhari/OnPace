@@ -114,6 +114,48 @@ final class WatchWindowSyncTests: XCTestCase {
         XCTAssertNil(tempo.watchScheduledAt == nil ? nil : mock.scheduledWorkouts[tempoID])
     }
 
+    // MARK: End to end: miss -> sheet -> proposal -> apply -> Watch
+
+    func testSecondMiss_applyingTheSheetProposal_reschedulesTheWatch() async throws {
+        let deps = DependencyContainer.mock()
+        let mock = MockWatchExporter()
+        deps.watchExporter = mock
+        deps.clock = clock
+        deps.missDetector = MissDetector(clock: clock, planTimeZoneIdentifier: F.tz)
+        context.delete(plan)     // setUp's plan: the sheet must see only one current plan
+        try context.save()
+        // Fri Dec 18 and Sun Dec 20 both missed: two in a row.
+        let missLayout = F.layout(statuses: [1: [0: .completed, 1: .completed, 2: .missed, 3: .missed]])
+        let missPlan = F.materialize(missLayout, in: context)
+        // The coming week was already sent to the Watch.
+        for w in WatchWindow.desired(plan: missPlan, today: F.today) {
+            let planned = try XCTUnwrap(missPlan.allWorkouts.first { $0.id == w.id })
+            _ = await mock.scheduleWorkout(try XCTUnwrap(WorkoutSpecAdjuster.decode(planned.specJSON)), workoutID: w.id, on: w.day)
+            planned.watchScheduledAt = clock.now
+        }
+        func watchState() throws -> [UUID: String] {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            return try mock.scheduledWorkouts.mapValues { "\($0.day.iso8601) " + String(decoding: try encoder.encode($0.spec), as: UTF8.self) }
+        }
+        let before = try watchState()
+        XCTAssertFalse(before.isEmpty)
+
+        let sheet = MissedRunViewModel(workoutID: missLayout.id(week: 1, slot: 3), context: context, deps: deps,
+                                       undoStore: InMemoryAdjustmentUndoStore())
+        sheet.load()
+        let adjust = try XCTUnwrap(sheet.inlineProposal)
+        XCTAssertNotNil(adjust.proposal)
+        XCTAssertEqual(try watchState(), before, "showing a proposal changes nothing")
+
+        await adjust.apply()
+        guard case .applied = adjust.phase else { return XCTFail("not applied: \(adjust.phase)") }
+        XCTAssertNotEqual(try watchState(), before, "the Watch must follow the applied change")
+        let desired = WatchWindow.desired(plan: missPlan, today: F.today, keepWindow: false)
+        XCTAssertEqual(Set(mock.scheduledWorkouts.keys), Set(desired.map(\.id)))
+        for run in desired { XCTAssertEqual(mock.scheduledWorkouts[run.id]?.day, run.day) }
+    }
+
     // MARK: Scheduling permission when the toggle turns on (M5)
 
     private func healthWatch(_ watch: MockWatchExporter, settings: WatchSettings = WatchSettings()) -> (HealthWatchViewModel, InMemoryWatchSettingsStore) {
