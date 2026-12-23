@@ -169,7 +169,7 @@ Summary (distance, time, pace, avg HR, active kcal), plan-vs-actual card, splits
 
 ## H. Settings (tab 5)
 
-- **Profile & goals**: edit goals, weight goal, easy pace, schedule, units (mi/km, lb/kg). Editing the weight target runs the same G7 checks as onboarding (rate to the target date, target BMI); a pace of 0.5–1.0%/week is accepted only if it was already confirmed in the plan builder.
+- **Profile & goals**: edit goals, weight goal, easy pace, schedule, units (mi/km, lb/kg; applies as soon as it is picked, everything else on Save). Editing the weight target runs the same G7 checks as onboarding (rate to the target date, target BMI); a pace of 0.5–1.0%/week is accepted only if it was already confirmed in the plan builder.
 - **Coach connection** (H1).
 - **Health & Watch**: permission statuses, preferred intake source, "Re-check permissions" help, toggle **Keep the next 7 days on my Watch** (default off), toggle **Easy-day pace guard** (default off; adds an HR-zone or pace alert to easy runs), **Reset Watch workouts** (removes all scheduled workouts and re-sends).
 - **Plan**: archived plans, reset plan.

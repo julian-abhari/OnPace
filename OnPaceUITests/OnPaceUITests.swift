@@ -62,6 +62,20 @@ final class OnPaceUITests: XCTestCase {
         XCTAssertFalse(app.buttons["card-more-actions"].exists)
     }
 
+    // MARK: Units
+
+    func testUnitsApplyWithoutSave() {
+        let app = launch()
+        tab(app, "Settings").tap()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Profile'")).firstMatch.tap()
+        let km = app.buttons["Kilometers, kg"]
+        XCTAssertTrue(km.waitForExistence(timeout: 5))
+        km.tap()
+        tab(app, "Today").tap()
+        let distance = app.staticTexts.matching(NSPredicate(format: "label CONTAINS ' km'")).firstMatch
+        XCTAssertTrue(distance.waitForExistence(timeout: 5), "Today still shows miles")
+    }
+
     // MARK: Accessibility sizes
 
     func testTodayKeepsItsControlsReachableAtAccessibilityTextSize() {

@@ -182,7 +182,7 @@ final class ProfileGoalsViewModel {
 
     var hasChanges: Bool {
         guard let profile else { return false }
-        if units != profile.units || daysPerWeek != profile.weeklyRunDaysAvailable || longRunWeekday != profile.longRunWeekday
+        if daysPerWeek != profile.weeklyRunDaysAvailable || longRunWeekday != profile.longRunWeekday
             || blockedWeekdays != Set(profile.blockedWeekdays) { return true }
         return paceChanged || weightChanged
     }
@@ -220,16 +220,30 @@ final class ProfileGoalsViewModel {
         }
     }
 
-    // MARK: Units switching keeps what the user typed meaningful
+    // MARK: Units apply at once
 
-    /// Switching units re-expresses the typed values in the new units instead of reinterpreting the digits.
+    /// The units choice is saved as soon as it is picked, so leaving the screen can't silently drop it. Edited
+    /// fields are re-expressed in the new units (still unsaved); untouched ones are redrawn from the stored value,
+    /// so switching never turns rounding into an edit.
     func changeUnits(to newUnits: UnitSystem) {
         guard newUnits != units else { return }
+        let paceEdited = paceChanged, weightEdited = weightChanged
         let pace = Self.parsePace(easyPaceText, units: units)
         let kg = Self.parseWeightKg(targetWeightText, units: units)
         units = newUnits
-        if let pace { easyPaceText = Self.paceText(secPerKm: pace, units: newUnits) }
-        if let kg { targetWeightText = Self.weightText(kg: kg, units: newUnits) }
+        if !paceEdited {
+            easyPaceText = Self.paceText(secPerKm: profile?.easyPaceSecPerKm, units: newUnits)
+        } else if let pace {
+            easyPaceText = Self.paceText(secPerKm: pace, units: newUnits)
+        }
+        if !weightEdited {
+            targetWeightText = Self.weightText(kg: weightGoal?.targetWeightKg, units: newUnits)
+        } else if let kg {
+            targetWeightText = Self.weightText(kg: kg, units: newUnits)
+        }
+        profile?.units = newUnits
+        try? context.save()
+        loadGoals()
     }
 
     // MARK: Save
@@ -237,7 +251,6 @@ final class ProfileGoalsViewModel {
     @discardableResult
     func save() -> Bool {
         guard canSave, let profile else { return false }
-        profile.units = units
         profile.weeklyRunDaysAvailable = daysPerWeek
         profile.longRunWeekday = longRunWeekday
         profile.blockedWeekdays = blockedWeekdays.sorted()

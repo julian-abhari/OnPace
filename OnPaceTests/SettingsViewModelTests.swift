@@ -210,7 +210,8 @@ final class SettingsViewModelTests: XCTestCase {
         vm.changeUnits(to: .imperial)
         XCTAssertEqual(vm.easyPaceText, "8:51")   // 330 * 1.609344 = 531.1 s
         XCTAssertNil(vm.easyPaceError)
-        XCTAssertTrue(vm.hasChanges, "units differ from the saved profile")
+        XCTAssertFalse(vm.hasChanges, "switching units alone is not an unsaved edit")
+        XCTAssertEqual(try! context.fetch(FetchDescriptor<UserProfile>()).first?.units, .imperial, "saved at once")
     }
 
     func test_scheduleValidation() {

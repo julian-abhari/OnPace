@@ -244,8 +244,8 @@ extension Strings {
 
         // Profile & goals
         static let units = "Units"
-        static let unitsImperial = "Miles and pounds"
-        static let unitsMetric = "Kilometers and kilograms"
+        static let unitsImperial = "Miles, lb"
+        static let unitsMetric = "Kilometers, kg"
         static let easyPace = "Easy pace"
         static let easyPaceNotSet = "Not set"
         static let easyPaceHelp = "A pace you can hold in conversation. Used to set your zones."
