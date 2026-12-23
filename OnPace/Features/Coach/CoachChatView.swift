@@ -211,12 +211,12 @@ private struct CoachChatContent: View {
                             .foregroundStyle(ThemeColors.accent)
                     }
                     .disabled(!model.isEnabled(chip))
-                    .opacity(model.isEnabled(chip) ? 1 : 0.4)
+                    .opacity(model.isEnabled(chip) ? 1 : 0.55)
                     .accessibilityHint(chip.needsCoach && model.availability != .ready ? Strings.CoachUI.chipNeedsCoach : "")
-                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 }
             }
         }
+        .scrollClipDisabled()
         .accessibilityLabel(Strings.CoachUI.chipsLabel)
     }
 }

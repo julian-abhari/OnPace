@@ -62,6 +62,24 @@ final class OnPaceUITests: XCTestCase {
         XCTAssertFalse(app.buttons["card-more-actions"].exists)
     }
 
+    // MARK: Accessibility sizes
+
+    func testTodayKeepsItsControlsReachableAtAccessibilityTextSize() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-scenario", "sample", "-ui-skip-onboarding",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        let send = app.buttons["Send to Watch"]
+        XCTAssertTrue(send.waitForExistence(timeout: 10))
+        var swipes = 0
+        while !send.isHittable && swipes < 4 { app.swipeUp(); swipes += 1 }   // the card is taller than the screen at this size
+        XCTAssertTrue(send.isHittable, "Send to Watch unreachable at accessibility text size")
+        app.swipeDown(); app.swipeDown(); app.swipeDown()
+        let more = app.buttons["More actions"]
+        XCTAssertTrue(more.exists, "overflow menu needs a spoken label")
+        XCTAssertGreaterThanOrEqual(more.frame.height, 44)
+    }
+
     // MARK: Plan to Workout Detail
 
     func testPlanOpensWorkoutDetail() {

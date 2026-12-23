@@ -160,7 +160,6 @@ extension Strings {
         static let title = "Send to Watch"
         static let explainerTitle = "Put this run on your Apple Watch"
         static let explainerBody = "Next Mile sends the workout to the Workout app on your Apple Watch. Allow Workout scheduling when asked, then open Workout on your watch and tap the workout name."
-        static let step1 = "Tap Send to Watch."
         static let step2 = "Open Workout on your Apple Watch."
         static let step3 = "Tap the workout at the top to start."
         static let send = "Send to Watch"
